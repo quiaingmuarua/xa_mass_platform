@@ -89,7 +89,7 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
                     models.put(id, actual.modelProvider());
                 }
                 result.put(channel, new Consumption.EligibleChannel(target.displayName(), Map.copyOf(models), grant.multiplier,
-                        target.newApiVideo() ? com.xa.mass.shortsse.NewApiVideo.OPTIONS : null));
+                        target.video() ? !target.singleVideoLookup() : null));
             });
             return Map.copyOf(result);
         }

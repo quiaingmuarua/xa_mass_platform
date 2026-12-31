@@ -1829,8 +1829,7 @@ it("uses the selected video Key's channel options for native examples and suppor
   const demo = createDemo({ strict: true });
   const model = "doubao-seedance-2-0-fast-260128";
   const video = demo.data.value.directory.apiProviders.video;
-  video.protocol = "newapi_video";
-  video.endpoint = "https://video.example.com/v1/video/generations";
+  video.endpoint = "https://cheapi.cc/doubao/api/v3/contents/generations/tasks";
   const catalog = await demo
     .source("first", false, false)
     .catalog(new AbortController().signal);
@@ -1854,14 +1853,14 @@ it("uses the selected video Key's channel options for native examples and suppor
     demo
   );
   await vi.waitFor(() => expect(host.textContent).toContain("暂不支持取消或删除"));
-  expect(host.querySelector("pre")?.textContent).toContain('resolution="720p"');
+  expect(host.querySelector("pre")?.textContent).toContain('resolution="480p"');
   expect(host.querySelector("pre")?.textContent).toContain("duration=4");
-  expect(host.textContent).not.toContain("base64.b64encode");
+  expect(host.textContent).toContain("base64.b64encode");
   byLabel(host, "cURL").click();
   await nextTick();
   expect(host.querySelector("pre")?.textContent).toContain('"duration":4');
   expect(host.querySelector("pre")?.textContent).toContain("/ark/v3");
-  expect(host.textContent).not.toContain("/v1/video/generations");
+  expect(host.textContent).not.toContain("cheapi.cc");
   byLabel(host, "视频 API").click();
   await nextTick();
   expect(host.textContent).not.toContain("DELETE");
@@ -4616,31 +4615,26 @@ describe("Claude Desktop in API channels", () => {
     );
     return host.querySelector(".channel-dialog")!;
   }
-  it.each(["seedance", "newapi_video"])(
-    "offers video mappings for %s and excludes them from chat",
-    async (kind) => {
-      const host = await newChannel(createDemo({ strict: true }));
-      const protocol = "select[aria-label='接口协议']";
-      const maker = () =>
-        host.querySelector<HTMLButtonElement>(
-          '[aria-label="按厂商选择模型"] button[value="ByteDance"]'
-        );
-      expect(maker()).toBeNull();
-      await set(host, protocol, kind);
-      if (kind === "newapi_video") {
-        await set(host, "#channel-address", "https://video.example.com/v1");
-        expect(host.textContent).toContain(
-          "https://video.example.com/v1/video/generations"
-        );
-      }
-      await vi.waitFor(() => expect(maker()).not.toBeNull());
-      maker()!.click();
-      await nextTick();
-      const choice = host.querySelector('[aria-label="移除 Seedance 2.0 Fast"]')!;
-      expect(choice.textContent).toContain("doubao-seedance-2-0-fast-260128");
-      expect(choice.getAttribute("title")).toContain("视频");
-    }
-  );
+  it("shows the actual Seedance ID and video label only for a video channel", async () => {
+    const host = await newChannel(createDemo({ strict: true }));
+    const protocol = "select[aria-label='接口协议']";
+    const maker = () =>
+      host.querySelector<HTMLButtonElement>(
+        '[aria-label="按厂商选择模型"] button[value="ByteDance"]'
+      );
+    expect(maker()).toBeNull();
+    await set(host, protocol, "seedance");
+    await set(host, "#channel-address", "https://cheapi.cc/doubao/api/v3");
+    expect(host.textContent).toContain(
+      "https://cheapi.cc/doubao/api/v3/contents/generations/tasks"
+    );
+    await vi.waitFor(() => expect(maker()).not.toBeNull());
+    maker()!.click();
+    await nextTick();
+    const choice = host.querySelector('[aria-label="移除 Seedance 2.0 Fast"]')!;
+    expect(choice.textContent).toContain("doubao-seedance-2-0-fast-260128");
+    expect(choice.getAttribute("title")).toContain("视频");
+  });
   it("reviews a namespaced upstream name before a strict channel write and allows a distinct upstream name", async () => {
     const demo = createDemo({ strict: true });
     const actual = "team/flash";

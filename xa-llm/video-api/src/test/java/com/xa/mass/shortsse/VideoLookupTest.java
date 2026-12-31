@@ -22,7 +22,7 @@ class VideoLookupTest {
                     "provider" + i, "running", 1, 1, Map.of(), null, null, null);
         }).toList();
         when(store.restore()).thenReturn(pending);
-        when(exchange.newApi("film")).thenReturn(true);
+        when(exchange.singleLookup("film")).thenReturn(true);
         var reads = new ArrayList<String>();
         when(exchange.query(any(), any(), any())).thenAnswer(call -> {
             List<String> ids = call.getArgument(2);
@@ -32,7 +32,7 @@ class VideoLookupTest {
             reads.add(id);
             if (reads.size() == 33) return new Reply(429, 60, "");
             return new Reply(200, 0, """
-                    {"code":"success","data":{"task_id":"%s","status":"IN_PROGRESS","completed_at":1}}
+                    {"id":"%s","status":"running"}
                     """.formatted(id));
         });
         when(store.advance(any(), any())).thenAnswer(call -> call.getArgument(0));
@@ -44,6 +44,7 @@ class VideoLookupTest {
             assertThat(reads.subList(0, 32)).containsExactlyInAnyOrderElementsOf(pending.stream().map(Task::upstream).toList());
             lookup.tick();
             assertThat(reads).hasSize(33);
+            verify(store, times(32)).advance(any(), argThat(s -> s.state().equals("running")));
         }
     }
 }

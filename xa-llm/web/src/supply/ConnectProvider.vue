@@ -659,9 +659,7 @@ function details(tab: "instances" | "channels") {
                   : !models.get(m)?.allowed
                     ? "本人未获准，联系管理员"
                     : instance.video
-                      ? def?.protocol === "newapi_video"
-                        ? "视频内测 · New API Video"
-                        : "视频内测 · Seedance Native"
+                      ? "视频内测 · Seedance Native"
                       : !directory.actualModels[m]?.modelProvider && personal
                         ? "请在实际模型中补齐厂商"
                         : models.get(m)?.codingOnly

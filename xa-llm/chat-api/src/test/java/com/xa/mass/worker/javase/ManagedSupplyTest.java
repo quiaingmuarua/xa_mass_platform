@@ -190,6 +190,37 @@ class ManagedSupplyTest {
         } finally { MessagesProvider.close(http); }
     }
 
+    @Test void doubaoChecksTheMappedModelWithoutListingOrCreatingTasks() {
+        String root = "https://video.example.org";
+        String path = "/doubao/api/v3/contents/generations/tasks";
+        var endpoint = URI.create(root + path);
+        ManagedOrigin.validate(endpoint);
+        for (var bad : List.of("/other" + path, "/doubao/.." + path,
+                "/doubao%2fapi/v3/contents/generations/tasks", path + "?key=test", path + "/id"))
+            assertThatThrownBy(() -> ManagedOrigin.validate(URI.create(root + bad)))
+                    .isInstanceOf(IllegalArgumentException.class);
+        var channel = new ApiProviderConfig("video", endpoint, "bearer", Map.of("actual", "upstream"), "video", 1L);
+        var provider = ProviderConfig.configured(HOST, "one", Map.of("models", List.of("actual"),
+                "apiProvider", "video", "maxParallel", 1L), Map.of("video", channel), 0, SECRET);
+        for (String model : List.of("upstream", "actual")) {
+            var calls = new java.util.concurrent.atomic.AtomicInteger();
+            var client = ManagedOrigin.client().newBuilder().addInterceptor(chain -> {
+                calls.incrementAndGet();
+                var request = chain.request();
+                assertThat(request.method()).isEqualTo("GET");
+                assertThat(request.url().toString()).isEqualTo(root + "/v1/models");
+                assertThat(request.header("Authorization")).isEqualTo("Bearer " + SECRET);
+                String response = "{\"data\":[{\"id\":\"" + model + "\"}]}";
+                return new okhttp3.Response.Builder().request(request).code(200).protocol(okhttp3.Protocol.HTTP_1_1)
+                        .message("response").header("content-type", "application/json")
+                        .body(okhttp3.ResponseBody.create(response, okhttp3.MediaType.get("application/json"))).build();
+            }).build();
+            var result = ManagedBuiltInChatHost.verify(provider, "actual", client);
+            assertThat(calls).hasValue(1);
+            assertThat(result.result()).isEqualTo(model.equals("upstream") ? "verified" : "not_found");
+        }
+    }
+
     @Test void validationRequestIsBoundedOneShotAndNeverReflectsTheCredential() {
         var channels = ApiProviderConfig.read(ProviderConfig.object(EMPTY));
         var provider = ProviderConfig.configured(HOST, "one", Map.of("models", List.of("actual"),

@@ -87,8 +87,8 @@ final class VideoLookup implements AutoCloseable {
             try {
                 // Distinct models on one credential share an account lock and rate limit. Skipping a
                 // contended lock here could indefinitely starve the second model after a restart.
-                // Each immutable instance points to one channel. New API has no batch endpoint.
-                if (exchange.newApi(models.keySet().iterator().next().channel())) {
+                // Each immutable instance points to one channel. The /doubao endpoint only accepts single task reads.
+                if (exchange.singleLookup(models.keySet().iterator().next().channel())) {
                     var ready = models.values().stream().flatMap(List::stream)
                             .sorted(java.util.Comparator.comparing(Task::id)).toList();
                     int start = 0;
@@ -164,14 +164,10 @@ final class VideoLookup implements AutoCloseable {
             defer(account, Math.max(10, reply.retryAfter()));
             return null;
         }
-        if (exchange.newApi(task.channel())) {
-            var result = NewApiVideo.result(reply.body(), task.upstream());
-            if (result == null) account.ignored(1);
-            else account.largestBatch = Math.max(1, account.largestBatch);
-            return result;
-        }
-        return SeedanceProtocol.results(reply.body(), false, Set.of(task.upstream()), account::ignored)
+        var result = SeedanceProtocol.results(reply.body(), false, Set.of(task.upstream()), account::ignored)
                 .get(task.upstream());
+        if (result != null) account.largestBatch = Math.max(1, account.largestBatch);
+        return result;
     }
 
     private void apply(Account account, Task task, SeedanceProtocol.Status result) {
@@ -216,7 +212,7 @@ final class VideoLookup implements AutoCloseable {
     }
 
     void delete(Task task) {
-        if (exchange.newApi(task.channel())) throw new Failure(409, "video_delete_unsupported");
+        if (exchange.singleLookup(task.channel())) throw new Failure(409, "video_delete_unsupported");
         boolean cancel = task.state().equals("queued") && exchange.cancelsQueued(task.origin());
         if (task.active() && !cancel) throw new Failure(400, "video_not_terminal");
         var account = account(task.origin());

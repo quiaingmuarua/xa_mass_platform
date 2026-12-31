@@ -50,7 +50,7 @@ public final class ApiProviderConfig {
                 || endpoint.getPort() == 0 || endpoint.getPort() > 65535
                 || !endpoint.getRawPath().endsWith("/v1/messages") && !(videoEndpoint(endpoint)
                 && !hostAddress && definitionId != null && "bearer".equals(authentication)))
-            throw invalid("use /v1/messages for chat or a managed fixed HTTPS video task endpoint");
+            throw invalid("use /v1/messages for chat or a managed fixed HTTPS Seedance task endpoint");
         if (!Set.of("bearer", "x-api-key").contains(authentication)
                 && !(definitionId != null && (local || hostAddress) && "none".equals(authentication))) throw invalid("authentication");
         this.id = id;
@@ -60,17 +60,15 @@ public final class ApiProviderConfig {
         review = definitionId == null ? null : ChannelReview.capture(this);
     }
 
-    static String videoProtocol(URI endpoint) {
-        if (!"https".equals(endpoint.getScheme())) return null;
-        return switch (endpoint.getRawPath()) {
-            case "/api/v3/contents/generations/tasks" -> "seedance";
-            case "/v1/video/generations" -> "newapi_video";
-            default -> null;
-        };
+    private static final String VIDEO_TASKS = "/api/v3/contents/generations/tasks";
+    static final String DOUBAO_TASKS = "/doubao" + VIDEO_TASKS;
+
+    static boolean videoEndpoint(URI endpoint) {
+        return "https".equals(endpoint.getScheme()) &&
+                (VIDEO_TASKS.equals(endpoint.getRawPath()) || DOUBAO_TASKS.equals(endpoint.getRawPath()));
     }
 
-    static boolean videoEndpoint(URI endpoint) { return videoProtocol(endpoint) != null; }
-    boolean newApiVideo() { return "newapi_video".equals(videoProtocol(endpoint)); }
+    boolean singleVideoLookup() { return DOUBAO_TASKS.equals(endpoint.getRawPath()); }
 
     boolean video() { return videoEndpoint(endpoint); }
 

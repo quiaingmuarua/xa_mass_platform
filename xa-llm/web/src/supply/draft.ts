@@ -3,13 +3,8 @@ import { presets } from "./references";
 import { capacity, validId, validMapping, type Declaration } from "./summary";
 
 export type Mode = "built-in" | "remote";
-export const protocols = ["anthropic_messages", "seedance", "newapi_video"] as const;
-export type Protocol = (typeof protocols)[number];
-export const isVideoProtocol = (kind?: Protocol) =>
-  kind === "seedance" || kind === "newapi_video";
-export const newApiModel = "doubao-seedance-2-0-fast-260128";
 export type ChannelDraft = {
-  protocol?: Protocol;
+  protocol?: "seedance" | "anthropic_messages";
   customId?: boolean;
   id: string;
   endpoint: string;
@@ -89,19 +84,23 @@ export function messagesAddress(input: string, complete = false, local = false) 
     return "";
   return base + (base.endsWith("/v1") ? "/messages" : "/v1/messages");
 }
-export function videoAddress(value: string, protocol: Protocol = "seedance") {
+const taskPath = "/api/v3/contents/generations/tasks";
+const doubaoPath = "/doubao" + taskPath;
+export function singleVideoLookup(endpoint?: string | null) {
+  return !!endpoint?.endsWith(doubaoPath);
+}
+export function videoAddress(value: string) {
   const raw = value.trim().replace(/\/+$/, "");
   const url = address(raw);
   if (!url || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*$/i.test(url.hostname))
     return "";
   const origin = raw.split("/").slice(0, 3).join("/");
   if (!/^https:\/\/[a-z0-9.-]+(?::443)?$/i.test(origin)) return "";
-  const [base, suffix] =
-    protocol === "newapi_video"
-      ? ["/v1", "/video/generations"]
-      : ["/api/v3", "/contents/generations/tasks"];
-  const endpoint = origin + base + suffix;
-  return raw === origin || raw === origin + base || raw === endpoint ? endpoint : "";
+  const path = raw.slice(origin.length);
+  if (!path) return origin + (url.hostname === "cheapi.cc" ? doubaoPath : taskPath);
+  if (path === "/api/v3" || path === taskPath) return origin + taskPath;
+  if (path === "/doubao/api/v3" || path === doubaoPath) return origin + doubaoPath;
+  return "";
 }
 export function validEndpoint(value: string) {
   const url = address(value);

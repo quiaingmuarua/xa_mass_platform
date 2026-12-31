@@ -452,9 +452,12 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
           updatedAt: Math.floor(Date.now() / 1000) - 30 - index,
           completionTokens: 50638,
           totalTokens: 50638,
-          details: choices[key.assignments.ByteDance]?.videoOptions
-            ? { duration: 4, resolution: "720p", ratio: "16:9", generate_audio: false }
-            : { duration: 5, resolution: "480p", ratio: "16:9" },
+          details: {
+            duration: 4,
+            resolution: "480p",
+            ratio: "16:9",
+            generate_audio: false
+          },
           ...(global
             ? { userId, host: demo.managed().hostKey, instance: "video-01" }
             : {})

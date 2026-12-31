@@ -75,7 +75,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     }
     public record EligibleChannel(String displayName, Map<String, String> models, String multiplier,
                                   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                                  com.xa.mass.shortsse.NewApiVideo.VideoOptions videoOptions) {}
+                                  Boolean videoDeleteSupported) {}
     public record Terms(UUID groupIdentity, String groupId, String groupName, int multiplierUnits,
                         boolean chargeCredits, int userConcurrency) {
         public Terms(UUID groupIdentity, String groupId, String groupName, int multiplierUnits) {

@@ -23,7 +23,7 @@ tasks = client.content_generation.tasks
 ticket = tasks.create(
     model="doubao-seedance-2-0-fast-260128",
     content=[{"type": "text", "text": "A blue paper boat drifts across a quiet lake."}],
-    resolution="720p", ratio="16:9", duration=4, generate_audio=False,
+    resolution="480p", ratio="16:9", duration=4, generate_audio=False, watermark=False,
 )
 print(ticket.id)
 while True:
@@ -49,7 +49,7 @@ performed. Two independent creates with identical input are two tasks.
 | `POST /contents/generations/tasks` | Returns `{"id":"cgt-…"}` only after a verified upstream ID and original instance binding are committed. |
 | `GET /contents/generations/tasks/{id}` | Reads confirmed status. A successful result may include `content.video_url`, `last_frame_url` and usage. |
 | `GET /contents/generations/tasks` | Last seven days, newest first. `page_num` starts at 1, `page_size` defaults to 10 and may be at most 500. Repeat `filter.task_ids`. Also supports `filter.status`, `filter.model` and `filter.service_tier`. Use detail to refresh a missing link. |
-| `DELETE /contents/generations/tasks/{id}` | On Beijing Ark, cancellation of a queued task requires a fresh queued status and verified cancellation. A cancelled task remains queryable. Krill requires a terminal task. New API Video rejects cancellation and deletion. A confirmed terminal deletion on native supply hides the record and preserves its usage. |
+| `DELETE /contents/generations/tasks/{id}` | On Beijing Ark, cancellation of a queued task requires a fresh queued status and verified cancellation. A cancelled task remains queryable. Krill requires a terminal task. CheAPI rejects cancellation and deletion. A confirmed terminal deletion on native supply hides the record and preserves its usage. |
 
 Use the [Ark creation API](https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh)
 for model-specific options on **Seedance Native** channels. Text, first and last frame images, multiple references,
@@ -67,42 +67,27 @@ callbacks and undeclared extension fields fail closed. Native aliases do not
 add new grants. Video models are excluded from Messages discovery, Desktop
 mappings, coding recommendations and the chat Playground.
 
-## New API Video supply
+## CheAPI native supply
 
-In **模型服务 → 自定义服务** select **视频 · New API Video** for a relay
-implementing the Seedance metadata contract. For CheAPI enter
-`https://luo.cheapi.cc/v1`. Review the final `/v1/video/generations` path
-before adding the account. A read-only check looks for the mapped ID in
-`GET /v1/models`. Visibility alone cannot establish permission to generate,
-the effective resolution, or anonymous access to a result.
+Use **模型服务 → 自定义服务 → 视频 · Seedance Native**. For the
+[CheAPI main site](https://cheapi.cc/docs/seedance) enter
+`https://cheapi.cc/doubao/api/v3`. The editor also completes the bare
+`https://cheapi.cc` origin. Confirm the exact destination
+`https://cheapi.cc/doubao/api/v3/contents/generations/tasks` before adding
+the main site's Bearer credential to a built-in account. Credentials for
+another site may fail here. Never give this credential to the customer.
 
-The pilot maps to `doubao-seedance-2-0-fast-260128`. The client's model can
-be an authorized local alias. Select the personal Key in **视频接入指南**
-to see the actual channel limits from `videoOptions`. Clients still use
-the Ark base URL above.
+The `/doubao/api/v3` mount accepts the SDK's native creation body and returns
+a task ID. Verification checks the mapped upstream ID in the same origin's
+`GET /v1/models`. It costs no generation and establishes model visibility
+only. The Fast example above uses four seconds at 480p with audio off.
+Other models and inputs depend on the provider's actual grants and support.
 
-| Request | Accepted New API Video options |
-| --- | --- |
-| Text | One non-empty text part. 4 seconds, 16:9, 720p by default or explicit 480p. Audio and watermark off. |
-| First frame | Text and one HTTPS `image_url`, optionally marked `first_frame`. 720p only. |
-| Both frames | Text and two HTTPS images explicitly marked `first_frame` and `last_frame`. 720p only. |
-| Other options | HTTP 400 before supplier submission. No Base64, reference video, additional text parts, extensions or automatic changes to the requested tier. |
-
-Only the adapter sends `model`, `prompt` and `metadata` upstream.
-The metadata carries native content, integer duration, ratio, resolution,
-audio and watermark. Sending those settings at the top level can silently
-select the supplier's default tier. The final encoded size, including
-the duplicate text in the provider request, must fit the input budget.
-
-A successful submission binds the supplier task ID to the original account.
-Read `GET /v1/video/generations/{id}` on that same account. Compare
-`data.task_id`, never the numeric database ID or a nested provider ID.
-Use the confirmed status even when a completion timestamp arrives early.
-Only reported generation facts enter history. The gateway projects a direct
-HTTPS result into `content.video_url`. A provider-only `/content` URL
-requires a supplier credential and cannot be handed to customers.
-If a supplier changes its output tier or requires authenticated downloads,
-stop new orders on that account and check existing receipts before resuming.
+XA LLM serves the customer's list from owned task records. It only sends
+individual status requests to this upstream. Unsupported cancellation and
+deletion return HTTP 409 locally. The guide uses `videoDeleteSupported`
+for the selected Key's channel. A submission with an unknown outcome must
+be reconciled on the original account before considering another order.
 
 ## Enable a pilot
 
@@ -118,10 +103,10 @@ binding. Remote video Hosts are outside this pilot.
    are `https://ark.cn-beijing.volces.com/api/v3` for Beijing Ark and
    `https://api.kbsfdxc.net/api/v3` for Krill. Confirm the final task endpoint.
    Never enter credentials as URL parameters. Protocol, trust target and model
-   kind cannot be switched in place. For a New API channel use the
-   [New API Video settings](#new-api-video-supply) instead.
-2. Add a separate built-in account. Connection verification reads a page of
-   tasks for native supply or the model list for New API Video. It never
+   kind cannot be switched in place. See [CheAPI native supply](#cheapi-native-supply)
+   for the main site's prefixed endpoint.
+2. Add a separate built-in account. Verification reads one page of tasks
+   for the standard Ark path or the model catalog for CheAPI. It never
    generates a video. Enable the account after checking the result.
 3. Grant the model and channel to a test group. Each member must be on the
    deployment pilot list, authorized for `chat` with `chat.use`, and have an
@@ -166,8 +151,8 @@ stream receipt. The video itself runs asynchronously at the provider.
 
 One fixed-delay lookup runs per enabled Runtime. It restores only unfinished
 records at startup, has no idle database scan and groups work by account and
-model. At most four accounts poll concurrently. Native batches use up to 20 task IDs.
-The New API route supports exact reads only. Each round visits at most
+model. At most four accounts poll concurrently. Standard Ark batches use up to 20 task IDs.
+The CheAPI route supports exact reads only. Each round visits at most
 20 IDs per account, one request per ID, resuming after the last attempted
 ID. Rate limiting defers that account. Large queues can span several rounds.
 The service accepts only matching, unambiguous IDs and can read a missing ID
@@ -185,7 +170,7 @@ cannot replace a confirmed terminal result.
 | `video_not_dispatched` | Check enabled accounts, matching dimensions, delivery and refill coverage. No private delivery was confirmed. |
 | `video_submission_unknown`, interrupted POST or missing response | Save `X-XA-Video-Id` if present. Inspect the owner history and original account before deciding whether to make a new request. Do not automatically repeat the POST. |
 | `video_lookup_missing` or no progress | Check the original instance and account. The last confirmed state remains visible, with a missing-task diagnostic after repeated misses. Never switch accounts to recover. |
-| `video_delete_unsupported` | New API Video cannot cancel or delete. Query the original ID to track the job. |
+| `video_delete_unsupported` | CheAPI cannot cancel or delete. Query the original ID to track the job. |
 | `video_media_unavailable` or missing media | Try a detail read after the link expires. An expired or deleted vendor file cannot be restored by XA LLM. |
 | `video_state_changed` or an unconfirmed cancellation | Read the state again. Repeating DELETE after cancellation could delete the terminal record. |
 

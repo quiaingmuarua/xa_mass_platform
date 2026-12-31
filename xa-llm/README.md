@@ -345,7 +345,7 @@ personal grants and session preferences. It never resubmits the prompt.
 Usage keeps the physical ID for runtime observers within the existing in-memory
 history limit, even after the Task itself has been purged.
 
-**Text inference uses Anthropic Messages.** For video, both native and [New API supply](video-api/README.md#new-api-video-supply) use the same Ark client.
+**Text inference uses Anthropic Messages.** Video uses the same Ark client with standard and [CheAPI](video-api/README.md#cheapi-native-supply) Seedance endpoints.
 Use the deployed Base URL `https://<console>/api/v1/llm` or the
 [local Preview address](#interactive-preview), your XA Mass
 personal API key as a Bearer token and an authorized model ID. The caller needs

@@ -9,13 +9,14 @@ from urllib.parse import parse_qs
 from . import Problem
 
 PATH = "/api/v3/contents/generations/tasks"
-NEW_API = "/v1/video/generations"
+DOUBAO = "/doubao" + PATH
 FAST = "doubao-seedance-2-0-fast-260128"
 MODELS = (
     "fake-seedance",
     FAST,
     "doubao-seedance-2-0-260128",
     "doubao-seedance-2-5-260628",
+    "doubao-seedance-2-5-flash-261115",
     "doubao-seedance-2-0-mini-260615",
 )
 TERMINAL = {"succeeded", "failed", "expired", "cancelled"}
@@ -88,38 +89,14 @@ class Videos:
                     break
             return dict(recent=recent, modes=dict(self.modes), count=len(self.tasks))
 
-    def new_api(self, account, method, path, data, origin):
-        # Same clock, task storage and account isolation. Only metadata controls the actual tier.
-        if method == "POST" and path == NEW_API:
-            if not isinstance(data, dict) or data.get("model") != FAST or not isinstance(data.get("prompt"), str):
-                raise Problem(400, "invalid_video")
-            meta = data.get("metadata", {})
-            if not isinstance(meta, dict):
-                raise Problem(400, "invalid_video")
-            spec = dict(resolution="720p", duration=4, generate_audio=True,
-                        content=[dict(type="text", text=data["prompt"])])
-            spec.update(meta)
-            spec["model"] = FAST
-            ack = self.request(account, "POST", PATH, spec, origin)
-            return dict(id=ack["id"], task_id=ack["id"], status="queued")
-        if method != "GET" or not path.startswith(NEW_API + "/"):
-            raise Problem(404, "not_found")
-        item = self.request(account, "GET", PATH + path[len(NEW_API):], None, origin)
-        state = {"queued": "SUBMITTED", "running": "IN_PROGRESS", "succeeded": "SUCCESS",
-                 "failed": "FAILURE"}.get(item["status"], item["status"].upper())
-        task_id = item.pop("id")
-        row = dict(id=7, task_id=task_id, status=state, created_at=item["created_at"],
-                   updated_at=item["updated_at"], data=dict(item, id="upstream-private"))
-        if state == "SUCCESS":
-            row["result_url"] = item["content"]["video_url"]
-        elif state == "IN_PROGRESS":
-            row["completed_at"] = item["updated_at"]
-        return dict(code="success", data=row)
-
     def request(self, account, method, path, data, origin):
         base, _, query = path.partition("?")
-        if base == NEW_API or base.startswith(NEW_API + "/"):
-            return self.new_api(account, method, path, data, origin)
+        # The /doubao mount accepts the native body and returns the same task shape, but has no list/delete.
+        doubao = base == DOUBAO or base.startswith(DOUBAO + "/")
+        if doubao:
+            if method != ("POST" if base == DOUBAO else "GET"):
+                raise Problem(405, "method_not_allowed")
+            base = base.removeprefix("/doubao")
         with self.lock:
             now = self.clock()
             mode = self.modes.get(account, "normal")
@@ -140,7 +117,7 @@ class Videos:
                             break
                     else:
                         raise Problem(429, "video_capacity")
-                key = "cgt-" + secrets.token_hex(16)
+                key = ("task_" if doubao else "cgt-") + secrets.token_hex(16)
                 options = dict(duration=5, ratio="16:9", resolution="480p", service_tier="default")
                 if data.get("resolution") in ("480p", "720p", "1080p"):
                     options["resolution"] = data["resolution"]
@@ -162,7 +139,7 @@ class Videos:
                 raise Problem(404, "video_not_found")
             key = base[len(PATH) + 1 :]
             task = self.tasks.get(key)
-            if task is None or task.account != account:
+            if task is None or task.account != account or key.startswith("task_") != doubao:
                 raise Problem(404, "video_not_found")
             task.advance(now, mode)
             if method == "GET":
@@ -199,7 +176,7 @@ class Videos:
         matches = []
         candidates = (self.tasks.get(i) for i in sorted(ids)) if ids else reversed(self.tasks.values())
         for task in candidates:
-            if task is None or task.account != account:
+            if task is None or task.account != account or task.id.startswith("task_"):
                 continue
             task.advance(now, mode)
             item = task.view(origin)

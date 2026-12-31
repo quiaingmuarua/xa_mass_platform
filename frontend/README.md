@@ -593,7 +593,9 @@ associations can supply model details. Manually entered IDs may need registratio
 Review the generated channel ID under **高级设置**.
 Only the global channel list offers **由 Host 提供** for file deployment.
 Saving a channel never submits an account credential. Choose Anthropic Messages
-for chat. For video, choose Seedance Native or New API Video according to the supplier. The Ark guide uses the selected personal Key to show supported inputs, resolution and duration. Client instructions
+for chat. Choose Seedance Native for video, including the CheAPI main site at
+`https://cheapi.cc/doubao/api/v3`. The Ark guide hides unsupported cancellation
+and deletion for the selected Key. Client instructions
 live in **接入指南**.
 
 The model library lists the current upstream name per channel. In chat call

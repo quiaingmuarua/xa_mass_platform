@@ -48,7 +48,7 @@ public final class VideoController implements AutoCloseable {
     @Capability("chat.use")
     @PostMapping(value=VIDEO_TASKS, consumes="application/json")
     @Operation(summary="Create an Ark video generation task", description=NATIVE +
-            " Native text, image_url, audio_url and video_url input where supported. Check channel videoOptions for restricted text and HTTPS frame inputs. Callbacks, assets and drafts are unavailable. "
+            " Native text, image_url, audio_url and video_url input where supported. Callbacks, assets and drafts are unavailable. "
             + "X-XA-Video-Id identifies the submission even on uncertain delivery. Do not resubmit unknown outcomes.",
             requestBody=@io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,
                     content=@Content(schema=@Schema(implementation=Creation.class))))
@@ -72,7 +72,7 @@ public final class VideoController implements AutoCloseable {
     @Capability("chat.use")
     @DeleteMapping(VIDEO_TASKS + "/{id}")
     @Operation(summary="Cancel an Ark queued task or delete a terminal video", description=NATIVE +
-            " Only Beijing Ark supports queued cancellation. Krill requires a terminal task. New API Video cannot cancel or delete. Usage facts remain after deletion.")
+            " Only Beijing Ark supports queued cancellation. Krill requires a terminal task. CheAPI cannot cancel or delete. Usage facts remain after deletion.")
     public Map<String,Object> deleteVideo(@Parameter(hidden=true) TaskCaller caller, @PathVariable String id,
                                           HttpServletRequest req, HttpServletResponse res) {
         res.setHeader("x-should-retry", "false");
@@ -203,8 +203,7 @@ public final class VideoController implements AutoCloseable {
             case "video_content_rejected" -> "The provider rejected this content.";
             case "video_disabled" -> "Video generation is disabled.";
             case "video_model_required" -> "Choose an authorized video model.";
-            case "unsupported_video_option" -> "Check the channel's supported duration, resolution, ratio and frame inputs in the video guide.";
-            case "invalid_video_request" -> "Use native text and HTTPS or Base64 media. No callbacks, assets or draft references.";
+            case "unsupported_video_option", "invalid_video_request" -> "Use native text and HTTPS or Base64 media. No callbacks, assets or draft references.";
             default -> "Video operation unavailable.";
         };
         return ResponseEntity.status(failure.status).header("Cache-Control","no-store")

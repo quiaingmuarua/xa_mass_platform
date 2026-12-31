@@ -1,13 +1,6 @@
 import { z } from "zod";
 import { validId, validModel, validMapping, type Declaration } from "./summary";
-import {
-  protocols,
-  isVideoProtocol,
-  newApiModel,
-  validEndpoint,
-  videoAddress,
-  type ChannelDraft
-} from "./draft";
+import { validEndpoint, videoAddress, type ChannelDraft } from "./draft";
 import {
   managementSchema,
   supplyRequest,
@@ -28,7 +21,7 @@ const label = z
 const channel = z
   .strictObject({
     displayName: label,
-    protocol: z.enum(protocols).optional(),
+    protocol: z.enum(["anthropic_messages", "seedance"]).optional(),
     addressMode: z.enum(["host", "fixed"]),
     authentication: z.enum(["none", "bearer", "x-api-key"]),
     endpoint: z.string().nullish(),
@@ -36,13 +29,11 @@ const channel = z
     modelMapping: z.record(model, model).refine(validMapping)
   })
   .refine((c) =>
-    isVideoProtocol(c.protocol)
+    c.protocol === "seedance"
       ? c.addressMode === "fixed" &&
         c.authentication === "bearer" &&
         !!c.endpoint &&
-        videoAddress(c.endpoint, c.protocol) === c.endpoint &&
-        (c.protocol !== "newapi_video" ||
-          Object.values(c.modelMapping).every((v) => v === newApiModel))
+        videoAddress(c.endpoint) === c.endpoint
       : c.addressMode === "host"
         ? c.endpoint == null
         : !!c.endpoint?.startsWith("https:") &&
@@ -94,7 +85,7 @@ export const directorySchema = z
         Object.keys(c.modelMapping).every(
           (k) =>
             Object.hasOwn(d.actualModels, k) &&
-            (d.actualModels[k]?.kind === "video") === isVideoProtocol(c.protocol)
+            (d.actualModels[k]?.kind === "video") === (c.protocol === "seedance")
         )
       )
   );

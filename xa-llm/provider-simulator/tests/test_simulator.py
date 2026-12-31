@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT.parent / "acceptance"))
 from simulator.accounts import Call, Problem, Simulation
 from simulator.server import Server
-from simulator.video import NEW_API, FAST, PATH as VIDEO
+from simulator.video import DOUBAO, FAST, PATH as VIDEO
 import export_simulator_quota as exporter
 
 FLASH = "fake-flash"
@@ -205,36 +205,33 @@ class HTTPTest(unittest.TestCase):
         self.assertEqual(self.read()["videos"]["count"], 0)
         self.assertEqual(self.read()["stats"].get("executed", 0), 0)
 
-    def test_new_api_bills_and_reports_only_the_nested_video_parameters(self):
-        self.assertIn(FAST, [m["id"] for m in self.read("/v1/models")["data"]])
+    def test_doubao_only_accepts_native_create_and_owned_task_detail(self):
+        offered = {m["id"] for m in self.read("/v1/models")["data"]}
+        self.assertTrue({FAST, "doubao-seedance-2-5-flash-261115"}.issubset(offered))
         for who, headers in ((A, {"anthropic-version": "2023-06-01"}), (None, {"x-api-key": "sk-fake-" + A})):
             code, response = self.query("/v1/models", who=who, headers=headers)
             self.assertEqual(code, 200)
-            self.assertNotIn(FAST, [m["id"] for m in json.loads(response)["data"]])
-        for nested in (False, True):
-            options = dict(resolution="480p", generate_audio=False, duration=4, ratio="16:9")
-            body = dict(model=FAST, prompt=MARKER)
-            if nested:
-                body["metadata"] = dict(options, content=[dict(type="text", text=MARKER)])
-            else:
-                body.update(options)
-            self.control("video", account=A, mode="running")
-            code, raw = self.query(NEW_API, body)
-            self.assertEqual(code, 200)
-            tid = json.loads(raw)["id"]
-            path = NEW_API + "/" + tid
-            self.assertEqual(self.query(path, who=B)[0], 404)
-            self.assertEqual(self.query(path, method="DELETE")[0], 404)
-            pending = self.read(path)["data"]
-            self.assertEqual(pending["status"], "IN_PROGRESS")
-            self.assertIn("completed_at", pending)
-            self.control("video", account=A, mode="succeeded")
-            row = self.read(path)["data"]
-            self.assertEqual((row["task_id"], row["status"]), (tid, "SUCCESS"))
-            self.assertEqual(row["data"]["resolution"], "480p" if nested else "720p")
-            self.assertEqual(row["data"]["generate_audio"], not nested)
-            self.assertEqual(row["result_url"], self.server.origin + "/demo.mp4")
-            self.assertNotIn(MARKER, repr(self.server.sim.videos.tasks))
+            self.assertFalse(any("seedance" in m["id"] for m in json.loads(response)["data"]))
+        self.control("video", account=A, mode="running")
+        body = dict(model=FAST, content=[dict(type="text", text=MARKER)],
+                    resolution="480p", generate_audio=False, duration=4, ratio="16:9")
+        code, raw = self.query(DOUBAO, body)
+        self.assertEqual(code, 200)
+        tid = json.loads(raw)["id"]
+        path = DOUBAO + "/" + tid
+        self.assertEqual(self.query(DOUBAO + "?page_num=1&page_size=1")[0], 405)
+        self.assertEqual(self.query(path, who=B)[0], 404)
+        self.assertEqual(self.query(path, method="DELETE")[0], 405)
+        self.assertEqual(self.query(VIDEO + "/" + tid)[0], 404)
+        self.assertEqual(self.read(VIDEO)["total"], 0)
+        self.assertEqual(self.read(path)["status"], "running")
+        self.control("video", account=A, mode="succeeded")
+        row = self.read(path)
+        self.assertEqual((row["id"], row["status"]), (tid, "succeeded"))
+        self.assertEqual(row["resolution"], "480p")
+        self.assertIs(row["generate_audio"], False)
+        self.assertEqual(row["content"]["video_url"], self.server.origin + "/demo.mp4")
+        self.assertNotIn(MARKER, repr(self.server.sim.videos.tasks))
 
     def test_model_access_and_key_headers(self):
         self.assertEqual(self.query("/v1/models", who=None, headers={"x-api-key": "sk-fake-pro-a"})[0], 200)

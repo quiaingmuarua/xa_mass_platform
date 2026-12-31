@@ -5,7 +5,6 @@ import {
   type EditSupply,
   type Verification
 } from "../supply/managed";
-import { isVideoProtocol } from "../supply/draft";
 import { makers, presets } from "../supply/references";
 import { createGroupAccess } from "./groups";
 import type { PersonalKey } from "../consumption/keys";
@@ -911,10 +910,9 @@ export function createDemo({ prepared = true, official = false, strict = false }
             verifying: false,
             state: p.draining ? "draining" : p.disabled ? "disabled" : "enabled",
             installedWorkers: p.disabled ? 0 : p.count,
-            ...(isVideoProtocol(
-              state.directory.apiProviders[apiProviders[p.channel]?.definitionId ?? ""]
-                ?.protocol
-            )
+            ...(state.directory.apiProviders[
+              apiProviders[p.channel]?.definitionId ?? ""
+            ]?.protocol === "seedance"
               ? {
                   video: {
                     stopped: !!p.stopVideo,

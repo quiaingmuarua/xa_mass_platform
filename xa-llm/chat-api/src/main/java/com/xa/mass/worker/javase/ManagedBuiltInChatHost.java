@@ -85,7 +85,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
     /** Only the reviewed Ark origin documents queue cancellation. Compatible relays may delete terminal tasks only. */
     public boolean cancelsQueuedVideo(String id) {
         var instance = saved.providers.get(id);
-        return instance != null && instance.upstream().channel.video() && !instance.upstream().channel.newApiVideo()
+        return instance != null && instance.upstream().channel.video() && !instance.upstream().channel.singleVideoLookup()
                 && "ark.cn-beijing.volces.com".equalsIgnoreCase(instance.upstream().channel.endpoint.getHost());
     }
 
@@ -627,7 +627,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                         var message = object(response.body().string());
                         if (video) {
                             if (response.header("content-type", "").split(";")[0].trim().equalsIgnoreCase("application/json")) {
-                                if (p.upstream().channel.newApiVideo()) {
+                                if (p.upstream().channel.singleVideoLookup()) {
                                     if (message.get("data") instanceof List<?> rows) {
                                         String expected = upstream;
                                         result = rows.stream().anyMatch(row -> row instanceof Map<?,?> item

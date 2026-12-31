@@ -1173,7 +1173,7 @@
             "type" : "string"
           },
           "protocol" : {
-            "enum" : [ "anthropic_messages", "seedance", "newapi_video" ],
+            "enum" : [ "anthropic_messages", "seedance" ],
             "type" : "string"
           },
           "revision" : {
@@ -1526,8 +1526,8 @@
           "multiplier" : {
             "type" : "string"
           },
-          "videoOptions" : {
-            "$ref" : "#/components/schemas/VideoOptions"
+          "videoDeleteSupported" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"
@@ -6550,36 +6550,6 @@
         },
         "type" : "object"
       },
-      "VideoOptions" : {
-        "properties" : {
-          "duration" : {
-            "format" : "int32",
-            "type" : "integer"
-          },
-          "frameResolutions" : {
-            "items" : {
-              "type" : "string"
-            },
-            "type" : "array"
-          },
-          "generateAudio" : {
-            "type" : "boolean"
-          },
-          "ratio" : {
-            "type" : "string"
-          },
-          "resolutions" : {
-            "items" : {
-              "type" : "string"
-            },
-            "type" : "array"
-          },
-          "watermark" : {
-            "type" : "boolean"
-          }
-        },
-        "type" : "object"
-      },
       "VideoPage" : {
         "properties" : {
           "items" : {
@@ -8828,7 +8798,7 @@
         "tags" : [ "Tasks" ]
       },
       "post" : {
-        "description" : "Seedance pilot. Requires an enabled xllm_ personal Bearer, chat.use, chat Project and pilot membership. Only the originating Key can access a video. No XA wallet charge. Media links are temporary. Native text, image_url, audio_url and video_url input where supported. Check channel videoOptions for restricted text and HTTPS frame inputs. Callbacks, assets and drafts are unavailable. X-XA-Video-Id identifies the submission even on uncertain delivery. Do not resubmit unknown outcomes.",
+        "description" : "Seedance pilot. Requires an enabled xllm_ personal Bearer, chat.use, chat Project and pilot membership. Only the originating Key can access a video. No XA wallet charge. Media links are temporary. Native text, image_url, audio_url and video_url input where supported. Callbacks, assets and drafts are unavailable. X-XA-Video-Id identifies the submission even on uncertain delivery. Do not resubmit unknown outcomes.",
         "operationId" : "createVideo",
         "requestBody" : {
           "content" : {
@@ -8881,7 +8851,7 @@
     },
     "/api/v1/llm/ark/v3/contents/generations/tasks/{id}" : {
       "delete" : {
-        "description" : "Seedance pilot. Requires an enabled xllm_ personal Bearer, chat.use, chat Project and pilot membership. Only the originating Key can access a video. No XA wallet charge. Media links are temporary. Only Beijing Ark supports queued cancellation. Krill requires a terminal task. New API Video cannot cancel or delete. Usage facts remain after deletion.",
+        "description" : "Seedance pilot. Requires an enabled xllm_ personal Bearer, chat.use, chat Project and pilot membership. Only the originating Key can access a video. No XA wallet charge. Media links are temporary. Only Beijing Ark supports queued cancellation. Krill requires a terminal task. CheAPI cannot cancel or delete. Usage facts remain after deletion.",
         "operationId" : "deleteVideo",
         "parameters" : [ {
           "in" : "path",

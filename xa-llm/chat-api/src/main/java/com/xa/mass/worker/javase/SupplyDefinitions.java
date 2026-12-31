@@ -50,8 +50,9 @@ public final class SupplyDefinitions implements AutoCloseable {
                            Map<String,String> modelMapping, long definitionRevision) {
             this(displayName,addressMode,endpoint,authentication,modelMapping,definitionRevision,"anthropic_messages");
         }
-        public boolean video() { return "seedance".equals(protocol) || newApiVideo(); }
-        public boolean newApiVideo() { return "newapi_video".equals(protocol); }
+        public boolean video() { return "seedance".equals(protocol); }
+        // Fixed, validated endpoint. The /doubao variant exposes create and detail only.
+        public boolean singleVideoLookup() { return video() && endpoint.endsWith(ApiProviderConfig.DOUBAO_TASKS); }
         public ApiProvider { modelMapping = Map.copyOf(modelMapping); if (protocol == null) protocol = "anthropic_messages"; }
         @Override public String toString() { return "ApiProvider[redacted]"; }
     }
@@ -132,7 +133,7 @@ public final class SupplyDefinitions implements AutoCloseable {
                     !directory.actualModels.keySet().containsAll(channel.modelMapping.keySet()))
                 throw invalid("apiProvider");
             label(channel.displayName);
-            if (!"anthropic_messages".equals(channel.protocol) && !channel.video()
+            if (!Set.of("anthropic_messages","seedance").contains(channel.protocol)
                     || channel.modelMapping.keySet().stream().anyMatch(model ->
                     directory.actualModels.get(model).video() != channel.video())) throw invalid("protocol");
             if (channel.video() && (!"fixed".equals(channel.addressMode) || !"bearer".equals(channel.authentication)))
@@ -140,10 +141,7 @@ public final class SupplyDefinitions implements AutoCloseable {
             ApiProviderConfig.mapping(Map.of("modelMapping", channel.modelMapping));
             if ("fixed".equals(channel.addressMode)) {
                 var uri = ApiProviderConfig.endpoint(Map.of("endpoint", channel.endpoint));
-                if (!Objects.equals(ApiProviderConfig.videoProtocol(uri), channel.video() ? channel.protocol : null))
-                    throw invalid("protocol");
-                if (channel.newApiVideo() && !channel.modelMapping.values().stream().allMatch(
-                        com.xa.mass.shortsse.NewApiVideo.MODEL::equals)) throw invalid("modelMapping");
+                if (ApiProviderConfig.videoEndpoint(uri) != channel.video()) throw invalid("protocol");
                 ManagedOrigin.validate(uri);
             } else if (!"host".equals(channel.addressMode) || channel.endpoint != null) {
                 throw invalid("addressMode");

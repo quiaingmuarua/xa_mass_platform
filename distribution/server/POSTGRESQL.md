@@ -171,11 +171,6 @@ V9 adds `llm.usage_user_day` and `llm.usage_rollup_state` without copying
 calls during migration. After refreshing grants, verify that the Runtime
 role can select and insert `llm.usage_calls` and cannot update or delete it.
 
-V20 raises the minimum Runtime contract to 13. The same Flyway transaction
-replaces the channel protocol check with an expanded allow-list, validates it
-and advances the floor. The previous binary cannot resume New API video
-queries. Existing models, credentials, channel IDs, and task rows stay in place.
-
 V19 raises the minimum Runtime contract to 12. Stop admission, drain the
 Writer and keep one recovery point before migrating. The nullable final output,
 pricing reason and conditional rate fields leave existing calls untouched.

@@ -24,7 +24,7 @@ import {
   type Directory
 } from "./definitions";
 import { validId, validMapping, validModel } from "./summary";
-import { isVideoProtocol, newApiModel, validEndpoint, videoAddress } from "./draft";
+import { validEndpoint, videoAddress } from "./draft";
 import type { Model } from "../shared/observations";
 import ChannelCatalog from "../reference/ChannelCatalog.vue";
 import { inspect, type Pair } from "./onboarding";
@@ -145,7 +145,7 @@ function importRows(rows: Pair[]) {
       if (mappingEditor.value) mappingEditor.value.open = true;
     });
 }
-const video = computed(() => isVideoProtocol(protocol.value));
+const video = computed(() => protocol.value === "seedance");
 const service = computed(() =>
   presets.find((p) => p.endpoint === endpoint.value && p.auth === auth.value)
 );
@@ -265,7 +265,7 @@ const problem = computed(() => {
     mode.value === "fixed" &&
     (!endpoint.value.startsWith("https://") ||
       (video.value
-        ? videoAddress(endpoint.value, protocol.value) !== endpoint.value
+        ? videoAddress(endpoint.value) !== endpoint.value
         : !validEndpoint(endpoint.value)) ||
       new URL(endpoint.value).port)
   )
@@ -275,11 +275,6 @@ const problem = computed(() => {
     if (model && (model.kind === "video") !== video.value)
       return "模型类型与渠道协议不符，请核对 " + id;
   }
-  if (
-    protocol.value === "newapi_video" &&
-    pairs.value.some(([, upstream]) => upstream && upstream !== newApiModel)
-  )
-    return "New API Video 内测仅支持上游模型 " + newApiModel;
   if (service.value?.coding) {
     const conflict = pairs.value.find(
       ([model]) => byId.value.get(model)?.codingOnly === false
@@ -485,7 +480,7 @@ async function save(extraId?: string) {
           {
             displayName: name.value,
             addressMode: mode.value,
-            ...(video.value ? { protocol: protocol.value } : {}),
+            ...(video.value ? { protocol: "seedance" } : {}),
             authentication: auth.value,
             ...(mode.value === "fixed" ? { endpoint: endpoint.value } : {}),
             modelMapping: Object.fromEntries(pairs.value)
