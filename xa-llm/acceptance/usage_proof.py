@@ -139,9 +139,11 @@ def verify_business(ui, run, http, admin, member, agent, calls, upstream):
     require(table.evaluate("t => t.parentElement.scrollWidth <= t.parentElement.clientWidth"),
             "Business amounts require horizontal scrolling on mobile")
     toolbar = page.locator(".gateway-bar")
-    require(toolbar.get_by_role("button", name="登录方式").evaluate("b => b.scrollWidth <= b.clientWidth")
-            and toolbar.locator(".credit-badge").evaluate("b => b.scrollWidth <= b.clientWidth"),
-            "Account tools obscure wallet balance")
+    for width in (320, 375, 390):
+        page.set_viewport_size({"width": width, "height": 844})
+        for button in (toolbar.get_by_role("button", name="登录方式"), toolbar.locator(".credit-badge")):
+            require(button.evaluate("b => b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().right <= innerWidth"),
+                    f"Account tools obscure wallet balance at {width}px")
     click(report, "进入钱包对账")
     wallet = page.get_by_role("region", name="钱包对账")
     wallet.get_by_role("table", name="按日核对").wait_for()

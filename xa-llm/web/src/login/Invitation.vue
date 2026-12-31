@@ -155,8 +155,7 @@ onMounted(() => {
         <p>
           已加入 {{ plan?.group }}。<template v-if="done.giftPoints !== '0'"
             >已获得
-            <strong>{{ done.giftPoints }} 积分</strong>
-            Credits，存入你的平台钱包。</template
+            <strong>{{ done.giftPoints }} 积分</strong>，已存入你的平台钱包。</template
           >
         </p>
         <template v-if="signedIn">

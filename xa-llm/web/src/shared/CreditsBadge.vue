@@ -108,7 +108,7 @@ function label(raw?: string | null) {
           (value.balance.availablePoints === '0' ||
             value.balance.availablePoints?.startsWith('-'))
         "
-        >余额不足，请联系管理员为平台钱包补充 Credits。</span
+        >余额不足，请联系管理员为平台钱包补充积分。</span
       >
       <button type="button" class="llm-text" @click="load">刷新余额</button>
     </div>

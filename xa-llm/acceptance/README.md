@@ -67,7 +67,9 @@ A separate paid fixture checks disabled grants, runtime group activation,
 the guide quote and a real SDK order. It retries the same request, changes
 the multiplier, disables generation, restarts during a hold and checks the
 original tariff, Key limit, released hold, committed debit, posting day and
-wallet receipt. A disconnected request must remain held through an owner
+wallet receipt. With `--browser`, the member reads the settled video during a
+pause. The administrator reopens the group and drills into that same task's
+debit by posting date and source in Console. A disconnected request must remain held through an owner
 recheck and an audited, idempotent waiver. No live credentials are required.
 The standard Ark channel
 receives a near-8-MiB synthetic Base64 field to check private delivery and rejects a larger one before the provider. This checks

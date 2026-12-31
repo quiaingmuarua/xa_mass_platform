@@ -127,7 +127,7 @@ onMounted(() => load());
 <template>
   <section aria-label="平台钱包" class="points-account">
     <header>
-      <h2>{{ identityLabel(userId) }} · Credits</h2>
+      <h2>{{ identityLabel(userId) }} · 积分钱包</h2>
       <router-link
         v-if="canReconcileWallets(caller) && !busy && !pending"
         :to="{ path: '/', query: { view: 'reconciliation', userId } }"
@@ -193,7 +193,7 @@ onMounted(() => load());
     </div>
     <strong>人工调整记录</strong>
     <p>
-      各应用共享钱包中的 Credits。模型扣款请在 XA LLM
+      各应用共享同一份积分余额。模型扣款请在 XA LLM
       使用情况中核对，批量检查费用请查看任务启动回执。
     </p>
     <p v-if="!history?.rows.length">暂无调整记录。</p>

@@ -412,7 +412,18 @@
 }
 @media (max-width: 600px) {
   .gateway-bar h1 {
+    flex: 1 1 0;
     font-size: 14px;
+  }
+  .gateway-bar .gateway-spacer {
+    display: none;
+  }
+  .gateway-bar .methods-trigger {
+    flex-shrink: 0;
+    padding-inline: 5px;
+  }
+  .gateway-bar .credit-badge {
+    padding-inline: 2px;
   }
   .gateway-bar .crumb {
     padding-inline: 4px;
@@ -422,7 +433,8 @@
     padding: 3px 5px;
   }
   .gateway-bar {
-    gap: 4px;
+    gap: 3px;
+    padding-inline: 8px;
   }
   .gateway-bar button {
     min-width: 28px;

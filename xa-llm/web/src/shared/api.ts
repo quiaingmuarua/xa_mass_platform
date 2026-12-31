@@ -4,7 +4,7 @@ import { callerHeaders, HttpOriginError, type TaskCaller } from "@/task-caller";
 import { captureTaskCaller, expireLogin, llmIdentity, recheckLogin } from "../identity";
 
 export const accessReasons: Record<string, string> = {
-  insufficient_credits: "余额不足，请联系管理员补充 Credits。免费渠道仍可使用。",
+  insufficient_credits: "余额不足，请联系管理员补充积分。免费渠道仍可使用。",
   user_concurrency_exceeded: "已达到此账号的共享并发上限，请等其他请求完成。",
   settlement_unavailable: "消费结算暂时不可用，请稍后再试。",
   model_price_unavailable: "模型缺少标准单价，请联系管理员核对或使用其他模型。",

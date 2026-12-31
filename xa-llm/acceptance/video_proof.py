@@ -588,7 +588,7 @@ def exercise(args, root, runtime, live=None):
         )
         doubao_proof(change, origin, buyer, save, stack, run, witness, official)
         points_proof(gate, logins["outsider"], admin, member, outside, outside_key["key"],
-                     origin, run, save, configure, witness, ui if args.browser else None, api.key)
+                     origin, run, save, configure, witness, ui if args.browser else None, api.key, args.screenshots)
         if args.browser:
             from playwright.sync_api import expect
 
@@ -707,7 +707,7 @@ def doubao_proof(change, origin, buyer, save, stack, run, witness, official):
     print("PASS CheAPI native: model probe, unset fields, references, returned frame, 480p draft, recovery", flush=True)
 
 
-def points_proof(gate, login, admin, member, tasks, key, origin, run, save, configure, witness, ui, operator):
+def points_proof(gate, login, admin, member, tasks, key, origin, run, save, configure, witness, ui, operator, screenshots):
     """An existing key outside the old deployment list. This function is isolated-only."""
     user = "outsider"
     wallet = "/api/v1/credits/accounts/" + user
@@ -782,6 +782,20 @@ def points_proof(gate, login, admin, member, tasks, key, origin, run, save, conf
         from operator_journey.browser import click
         from playwright.sync_api import expect
 
+        # With generation still paused, the buyer must be able to read the original
+        # tariff and debit. A projection using the current 0.5 multiplier fails here.
+        buyer = ui.login(login)
+        buyer.goto(run.url + "/llm/usage?kind=video")
+        line = buyer.get_by_role("row").filter(has_text=task)
+        click(line, "已结算")
+        panel = buyer.get_by_role("dialog").filter(has_text=task)
+        for label in (f"创建时预留 {held} 积分", "实际生成 821 Token", "倍率 0.9",
+                      "标准价值 0.030377", f"消费计价 {debit}", f"钱包实扣 {debit} 积分",
+                      "记账日 " + receipt["postingDay"]):
+            expect(panel).to_contain_text(label)
+        if screenshots:
+            buyer.screenshot(path=str(screenshots / "video-receipt.png"), animations="disabled")
+        buyer.context.close()
         page = ui.login(operator)
         page.goto(run.url + "/llm/providers?tab=model-groups")
         card = page.locator(".group-panel article").filter(has_text="Video paid")
@@ -795,7 +809,21 @@ def points_proof(gate, login, admin, member, tasks, key, origin, run, save, conf
         expect(editor).to_contain_text("1 位成员")
         click(editor, "确认编辑分组")
         expect(card).not_to_contain_text("视频未开放")
+        day = receipt["postingDay"]
+        page.goto(run.url + f"/?view=reconciliation&userId={user}&from={day}&to={day}")
+        report = page.get_by_role("region", name="钱包对账")
+        daily = report.get_by_role("table", name="按日核对")
+        click(daily.get_by_role("row").filter(has_text=day), "凭证")
+        report.get_by_label("凭证来源").select_option("video")
+        vouchers = report.get_by_role("table", name="原始凭证").locator("tbody tr")
+        expect(vouchers).to_have_count(1)
+        for label in ("XA LLM · 视频", task, str(-debit), day):
+            expect(vouchers).to_contain_text(label)
+        if screenshots:
+            vouchers.scroll_into_view_if_needed()
+            page.screenshot(path=str(screenshots / "wallet-video.png"))
         page.context.close()
+        print("PASS buyer receipt while paused and Console video posting by the same task ID", flush=True)
     else:
         configure("video-paid", True, True, "0.5")
     require(submit(tasks, duration=4, request=request) == task, "Restart lost a task identity")
