@@ -593,7 +593,7 @@ associations can supply model details. Manually entered IDs may need registratio
 Review the generated channel ID under **高级设置**.
 Only the global channel list offers **由 Host 提供** for file deployment.
 Saving a channel never submits an account credential. Choose Anthropic Messages
-for chat or Seedance Native for the authorized video pilot. Client instructions
+for chat. For video, choose Seedance Native or New API Video according to the supplier. The Ark guide uses the selected personal Key to show supported inputs, resolution and duration. Client instructions
 live in **接入指南**.
 
 The model library lists the current upstream name per channel. In chat call

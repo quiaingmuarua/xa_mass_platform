@@ -140,6 +140,11 @@ Check changed prices, missing offers and zero multipliers with the Project admin
 Drain paid usage before backup. Verify balances, adjustment receipts and the last paid calls
 after a restore. Contract 5 prevents returning to binaries that do not charge.
 
+V20 requires Runtime contract 13. It permits an additional managed video
+protocol without changing existing channels. Keep the original accounts
+available to finish outstanding video tasks. No new credential or paid
+generation is required for the upgrade.
+
 V19 requires Runtime contract 12. Preserve call history and drain the Usage
 Writer before upgrading. Resume with the same package and recovery point if
 migration committed before validation. The background report rebuild publishes

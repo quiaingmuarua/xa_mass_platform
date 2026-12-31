@@ -66,8 +66,10 @@ the pilot fleet and configure an explicit model or channel refill target.
 In one controlled setup, 112 shared candidates covered 100 chat and
 11 video replicas. This is a topology example, not a capacity guarantee.
 
-In **模型服务** choose Seedance Native, a fixed public HTTPS target and
-Bearer. Install the supplier credential only in the account editor. For
+In **模型服务** choose Seedance Native or New API Video with a fixed public
+HTTPS target and Bearer. New API Video uses the relay base URL ending in
+`/v1` and checks the mapped Fast model in its catalog. Install the supplier
+credential only in the account editor. For
 Beijing Ark use `https://ark.cn-beijing.volces.com/api/v3`. For Krill use
 `https://api.kbsfdxc.net/api/v3`. Do not interchange credentials. The
 connection check validates list access only. After enabling the account,

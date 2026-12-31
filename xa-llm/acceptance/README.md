@@ -55,8 +55,11 @@ to exercise member discovery, SDK examples, account-scoped navigation and
 owner-only media. The isolated proof includes disconnects after acceptance,
 terminal deletion, queued cancellation on a simulated official endpoint,
 wrong-Key rejection, stopped and disabled supply, throttled lookups, incomplete
-batches, unrelated task identities, revocation and restart. It sends a near-8-MiB synthetic Base64 field to check
-private delivery and rejects a larger one before the provider. This checks
+batches, unrelated task identities, revocation and restart. The New API
+channel uses a mapped upstream Fast ID, validates metadata and image roles,
+recovers exact lookups after restart, rejects unsupported options and
+checks that the wallet and Key spend stay unchanged. The native channel
+receives a near-8-MiB synthetic Base64 field to check private delivery and rejects a larger one before the provider. This checks
 the encoded request size, not the supplier's image decoder. It never needs
 external credentials.
 
@@ -94,7 +97,17 @@ environment variable, use the verified ZIP and supply a new private
 Nginx and loopback listener access. Omit `unshare -n` for the authorized
 live caller. Use `--live-ark` with `ARK_API_KEY` for one 4-second 480p Fast
 generation, or `--live-krill fast` with `KRILL_API_KEY` for one 5-second Fast
-generation. `--live-krill multimodal` uses Pillow to produce synthetic frames
+generation. For New API Video use `CHEAPI_API_KEY` and **one** of
+`--live-cheapi 480p`, `--live-cheapi 720p`, `--live-cheapi first` or
+`--live-cheapi ends`. Each command submits one paid four-second Fast task.
+Install Pillow and imageio-ffmpeg for this optional proof. The two frame
+cases send public synthetic colour cards to the supplier. The proof checks
+reported options, anonymously downloads the MP4, decodes size and duration
+and checks the requested boundary colours. Match the actual tier on the
+supplier's bill separately. Stop on an uncertain submission. Check the
+original receipt before considering any further charge.
+
+`--live-krill multimodal` uses Pillow to produce synthetic frames
 and creates three separate tasks with restart. The optional `--public-dns`
 uses public DNS over HTTPS for the approved test and download hostnames when
 the local resolver returns synthetic addresses. Hostnames and TLS checks

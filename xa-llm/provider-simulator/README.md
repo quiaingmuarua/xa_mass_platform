@@ -98,6 +98,14 @@ task, or remove a terminal result. Running tasks cannot be deleted. Repeated
 `filter.task_ids` select a batch. Free, exhausted and invalid test accounts
 have no video access. Only use the fake credentials on loopback.
 
+The same simulator accepts New API Video on `POST /v1/video/generations`
+and `GET /v1/video/generations/{id}`. Its eligible test accounts list Fast
+at `GET /v1/models`. For this protocol the resolution and audio flags come
+from `metadata`. Top-level options intentionally leave the defaults
+(720p and audio enabled) intact. The authenticated result wraps an
+independent task ID and a direct synthetic clip. Its pixels do not prove
+that a real provider honoured the input.
+
 In the **Seedance 视频** panel choose an account, change the simulated outcome
 or create a sample. Normal tasks are queued for two seconds and running
 until six seconds on the existing experiment clock. The simulator projects
