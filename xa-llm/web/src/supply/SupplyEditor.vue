@@ -11,7 +11,7 @@ import InstanceFields from "./InstanceFields.vue";
 import ProtocolField from "./ProtocolField.vue";
 import AccountChannel from "./AccountChannel.vue";
 import { validId, validMapping } from "./summary";
-import { validEndpoint } from "./draft";
+import { singleVideoLookup, validEndpoint } from "./draft";
 import {
   online,
   SupplyFailure,
@@ -1026,7 +1026,9 @@ async function submit(stop = false) {
                 demo
                   ? "模拟请求，不连接供应商。"
                   : old?.video
-                    ? "仅读取任务列表并检查响应结构，不生成视频。生成能力需要单独验证。"
+                    ? singleVideoLookup(route?.endpoint)
+                      ? "只核对凭据和上游模型列表，不生成视频。可见的模型仍需单独验证生成能力。"
+                      : "仅读取任务列表并检查响应结构，不生成视频。生成能力需要单独验证。"
                     : "将发送一次固定的模型验证请求，最多输出 8 个 Token，可能产生实际费用。"
               }}
             </p>

@@ -478,7 +478,7 @@ async function mount(
   await vi.waitFor(() =>
     expect(
       host.querySelector(
-        ".llm-heading, .chat-workspace, .guide, .llm-notice button, .consumer header"
+        ".llm-heading, .chat-workspace, .guide, nav[aria-label='视频接入方式'], .llm-notice button, .consumer header"
       )
     ).not.toBeNull()
   );
@@ -1825,6 +1825,46 @@ it.each([true, false])(
     expect(host.textContent).not.toContain("xllm_");
   }
 );
+it("uses the selected video Key's channel options for native examples and supported operations", async () => {
+  const demo = createDemo({ strict: true });
+  const model = "doubao-seedance-2-0-fast-260128";
+  const video = demo.data.value.directory.apiProviders.video;
+  video.endpoint = "https://cheapi.cc/doubao/api/v3/contents/generations/tasks";
+  const catalog = await demo
+    .source("first", false, false)
+    .catalog(new AbortController().signal);
+  vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
+    userId: "first",
+    role: "member",
+    projectIds: ["chat"],
+    displayName: "First"
+  } as ReturnType<typeof llmIdentity.requireCurrent>);
+  const result = demo.consumer("first", "/keys", {
+    name: "Motion",
+    assignments: { ByteDance: "video" }
+  }) as { key: { keyId: string } };
+  const { host } = await mount(
+    "/guide?model=" + model + "&keyId=" + result.key.keyId,
+    false,
+    source(),
+    vi.fn(),
+    catalog,
+    "member",
+    demo
+  );
+  await vi.waitFor(() => expect(host.textContent).toContain("暂不支持取消或删除"));
+  expect(host.querySelector("pre")?.textContent).toContain('resolution="480p"');
+  expect(host.querySelector("pre")?.textContent).toContain("duration=4");
+  expect(host.textContent).toContain("base64.b64encode");
+  byLabel(host, "cURL").click();
+  await nextTick();
+  expect(host.querySelector("pre")?.textContent).toContain('"duration":4');
+  expect(host.querySelector("pre")?.textContent).toContain("/ark/v3");
+  expect(host.textContent).not.toContain("cheapi.cc");
+  byLabel(host, "视频 API").click();
+  await nextTick();
+  expect(host.textContent).not.toContain("DELETE");
+});
 it("respects a pinned key, hides stale output and never expands an empty Pi subset", async () => {
   const demo = createDemo();
   const directory = await demo
@@ -4584,6 +4624,10 @@ describe("Claude Desktop in API channels", () => {
       );
     expect(maker()).toBeNull();
     await set(host, protocol, "seedance");
+    await set(host, "#channel-address", "https://cheapi.cc/doubao/api/v3");
+    expect(host.textContent).toContain(
+      "https://cheapi.cc/doubao/api/v3/contents/generations/tasks"
+    );
     await vi.waitFor(() => expect(maker()).not.toBeNull());
     maker()!.click();
     await nextTick();

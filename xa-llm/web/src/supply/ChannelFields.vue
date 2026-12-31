@@ -269,7 +269,7 @@ const existing = computed(() =>
             autocomplete="off"
             :placeholder="
               video
-                ? 'https://api.kbsfdxc.net/api/v3'
+                ? 'https://cheapi.cc/doubao/api/v3'
                 : 'https://gateway.example.com/v1/messages'
             "
             @input="
@@ -308,7 +308,10 @@ const existing = computed(() =>
         </p>
       </div>
       <ProtocolField v-if="!video" show-options />
-      <p v-else>Seedance Native · 内测只记录视频用量，实际生成可能消耗上游额度。</p>
+      <p v-else>
+        Seedance Native · 方舟和 Krill 使用 /api/v3，CheAPI 主站使用
+        /doubao/api/v3。内测只记录视频用量，实际生成可能消耗上游额度。
+      </p>
       <details :open="collision || !validId(id)">
         <summary>高级设置 · 渠道 ID</summary>
         <label

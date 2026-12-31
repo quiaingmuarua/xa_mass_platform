@@ -23,14 +23,16 @@ tasks = client.content_generation.tasks
 ticket = tasks.create(
     model="doubao-seedance-2-0-fast-260128",
     content=[{"type": "text", "text": "A blue paper boat drifts across a quiet lake."}],
-    resolution="480p", ratio="16:9", duration=4, generate_audio=False,
+    resolution="480p", ratio="16:9", duration=4, generate_audio=False, watermark=False,
 )
 print(ticket.id)
 while True:
     time.sleep(10)
     video = tasks.get(task_id=ticket.id)
     if video.status == "succeeded":
-        # Use video.content.video_url promptly. Never send the XA LLM Bearer on this download.
+        if not video.content or not video.content.video_url:
+            raise RuntimeError("Check this task again for a temporary media link")
+        # Download video.content.video_url without credentials.
         break
     if video.status in {"cancelled", "expired", "failed"}:
         raise RuntimeError(video.error)
@@ -47,10 +49,10 @@ performed. Two independent creates with identical input are two tasks.
 | `POST /contents/generations/tasks` | Returns `{"id":"cgt-…"}` only after a verified upstream ID and original instance binding are committed. |
 | `GET /contents/generations/tasks/{id}` | Reads confirmed status. A successful result may include `content.video_url`, `last_frame_url` and usage. |
 | `GET /contents/generations/tasks` | Last seven days, newest first. `page_num` starts at 1, `page_size` defaults to 10 and may be at most 500. Repeat `filter.task_ids`. Also supports `filter.status`, `filter.model` and `filter.service_tier`. Use detail to refresh a missing link. |
-| `DELETE /contents/generations/tasks/{id}` | On Beijing Ark, cancellation of a queued task requires a fresh queued status and verified cancellation. A cancelled task remains queryable. Krill requires a terminal task. A confirmed terminal deletion hides the record and preserves its usage. |
+| `DELETE /contents/generations/tasks/{id}` | On Beijing Ark, cancellation of a queued task requires a fresh queued status and verified cancellation. A cancelled task remains queryable. Krill requires a terminal task. CheAPI rejects cancellation and deletion. A confirmed terminal deletion on native supply hides the record and preserves its usage. |
 
 Use the [Ark creation API](https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh)
-for model-specific options. Text, first and last frame images, multiple references,
+for model-specific options on **Seedance Native** channels. Text, first and last frame images, multiple references,
 video and audio URLs, output size, timing, audio, seed, watermark and return-frame
 parameters are passed through. A local alias is resolved once before the
 instance replaces the top-level model with its approved upstream mapping.
@@ -64,6 +66,28 @@ Draft references, `asset://`,
 callbacks and undeclared extension fields fail closed. Native aliases do not
 add new grants. Video models are excluded from Messages discovery, Desktop
 mappings, coding recommendations and the chat Playground.
+
+## CheAPI native supply
+
+Use **模型服务 → 自定义服务 → 视频 · Seedance Native**. For the
+[CheAPI main site](https://cheapi.cc/docs/seedance) enter
+`https://cheapi.cc/doubao/api/v3`. The editor also completes the bare
+`https://cheapi.cc` origin. Confirm the exact destination
+`https://cheapi.cc/doubao/api/v3/contents/generations/tasks` before adding
+the main site's Bearer credential to a built-in account. Credentials for
+another site may fail here. Never give this credential to the customer.
+
+The `/doubao/api/v3` mount accepts the SDK's native creation body and returns
+a task ID. Verification checks the mapped upstream ID in the same origin's
+`GET /v1/models`. It costs no generation and establishes model visibility
+only. The Fast example above uses four seconds at 480p with audio off.
+Other models and inputs depend on the provider's actual grants and support.
+
+XA LLM serves the customer's list from owned task records. It only sends
+individual status requests to this upstream. Unsupported cancellation and
+deletion return HTTP 409 locally. The guide uses `videoDeleteSupported`
+for the selected Key's channel. A submission with an unknown outcome must
+be reconciled on the original account before considering another order.
 
 ## Enable a pilot
 
@@ -79,10 +103,11 @@ binding. Remote video Hosts are outside this pilot.
    are `https://ark.cn-beijing.volces.com/api/v3` for Beijing Ark and
    `https://api.kbsfdxc.net/api/v3` for Krill. Confirm the final task endpoint.
    Never enter credentials as URL parameters. Protocol, trust target and model
-   kind cannot be switched in place.
-2. Add a separate built-in account. Its optional connection check reads one
-   page of task metadata and validates the response shape. It does not generate
-   a video or demonstrate access to a specific model. Enable the account.
+   kind cannot be switched in place. See [CheAPI native supply](#cheapi-native-supply)
+   for the main site's prefixed endpoint.
+2. Add a separate built-in account. Verification reads one page of tasks
+   for the standard Ark path or the model catalog for CheAPI. It never
+   generates a video. Enable the account after checking the result.
 3. Grant the model and channel to a test group. Each member must be on the
    deployment pilot list, authorized for `chat` with `chat.use`, and have an
    enabled unexpired personal Key choosing the right channel. One Key selects
@@ -116,7 +141,7 @@ for unconfirmed or active videos. It does not reserve a dollar budget.
 
 The application owns durable facts in `llm.video_tasks`. One video can have many
 physical RPC items over multiple service Task rotations. Create persists an intent
-before dispatch. The Runtime sends the original private body once via
+before dispatch. The Runtime sends the approved private request once via
 `extension.worker.chat.turn` to a verified built-in route in `chat-workers`.
 The same WorkerGroup also serves chat. Qualification includes the global channel
 and actual model. Lookup and delete also require the exact original Host and
@@ -126,7 +151,10 @@ stream receipt. The video itself runs asynchronously at the provider.
 
 One fixed-delay lookup runs per enabled Runtime. It restores only unfinished
 records at startup, has no idle database scan and groups work by account and
-model. At most four accounts poll concurrently. Batches use up to 20 task IDs.
+model. At most four accounts poll concurrently. Standard Ark batches use up to 20 task IDs.
+The CheAPI route supports exact reads only. Each round visits at most
+20 IDs per account, one request per ID, resuming after the last attempted
+ID. Rate limiting defers that account. Large queues can span several rounds.
 The service accepts only matching, unambiguous IDs and can read a missing ID
 individually. Status polling by a client reads PostgreSQL. A bounded in-memory
 cache holds up to 1,024 temporary link sets for up to two minutes. On a cache
@@ -142,7 +170,8 @@ cannot replace a confirmed terminal result.
 | `video_not_dispatched` | Check enabled accounts, matching dimensions, delivery and refill coverage. No private delivery was confirmed. |
 | `video_submission_unknown`, interrupted POST or missing response | Save `X-XA-Video-Id` if present. Inspect the owner history and original account before deciding whether to make a new request. Do not automatically repeat the POST. |
 | `video_lookup_missing` or no progress | Check the original instance and account. The last confirmed state remains visible, with a missing-task diagnostic after repeated misses. Never switch accounts to recover. |
-| Missing media | Try a detail read after the link expires. An expired or deleted vendor file cannot be restored by XA LLM. |
+| `video_delete_unsupported` | CheAPI cannot cancel or delete. Query the original ID to track the job. |
+| `video_media_unavailable` or missing media | Try a detail read after the link expires. An expired or deleted vendor file cannot be restored by XA LLM. |
 | `video_state_changed` or an unconfirmed cancellation | Read the state again. Repeating DELETE after cancellation could delete the terminal record. |
 
 The regular [supply policy](../README.md#shared-model-capacity) still governs

@@ -85,7 +85,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
     /** Only the reviewed Ark origin documents queue cancellation. Compatible relays may delete terminal tasks only. */
     public boolean cancelsQueuedVideo(String id) {
         var instance = saved.providers.get(id);
-        return instance != null && instance.upstream().channel.video()
+        return instance != null && instance.upstream().channel.video() && !instance.upstream().channel.singleVideoLookup()
                 && "ark.cn-beijing.volces.com".equalsIgnoreCase(instance.upstream().channel.endpoint.getHost());
     }
 
@@ -626,9 +626,16 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                     if (!source.request(65537)) {
                         var message = object(response.body().string());
                         if (video) {
-                            if (message.get("items") instanceof List<?> && message.get("total") instanceof Number
-                                    && response.header("content-type", "").split(";")[0].trim().equalsIgnoreCase("application/json"))
-                                result = "verified";
+                            if (response.header("content-type", "").split(";")[0].trim().equalsIgnoreCase("application/json")) {
+                                if (p.upstream().channel.singleVideoLookup()) {
+                                    if (message.get("data") instanceof List<?> rows) {
+                                        String expected = upstream;
+                                        result = rows.stream().anyMatch(row -> row instanceof Map<?,?> item
+                                                && expected.equals(item.get("id"))) ? "verified" : "not_found";
+                                    }
+                                } else if (message.get("items") instanceof List<?> && message.get("total") instanceof Number)
+                                    result = "verified";
+                            }
                         } else if ("message".equals(message.get("type")) && message.get("content") instanceof List<?>
                                 && message.get("stop_reason") instanceof String stop && !stop.isBlank()
                                 && response.header("content-type", "").split(";")[0].trim().equalsIgnoreCase("application/json")) {

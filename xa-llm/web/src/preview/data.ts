@@ -1074,6 +1074,15 @@ export function createDemo({ prepared = true, official = false, strict = false }
     if (kind === "apiProviders") {
       const was = d.apiProviders[id];
       if (
+        was &&
+        ((was.protocol ?? "anthropic_messages") !==
+          (values.protocol ?? "anthropic_messages") ||
+          was.endpoint !== values.endpoint ||
+          was.authentication !== values.authentication ||
+          was.addressMode !== values.addressMode)
+      )
+        throw new SupplyFailure("fixed_target");
+      if (
         strict &&
         was &&
         Object.entries(was.modelMapping).some(

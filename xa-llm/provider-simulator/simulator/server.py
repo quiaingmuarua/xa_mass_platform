@@ -10,7 +10,7 @@ import sys
 
 from .accounts import MAX_ACTIVE, Call, Problem, Simulation, presets
 from .messages import Deadline, Writer, encode, validate
-from .video import PATH as VIDEO
+from .video import DOUBAO, MODELS as VIDEO_MODELS, PATH as VIDEO
 
 
 ASSETS = {
@@ -163,7 +163,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get_all("Host") != [origin[7:]]:
             raise Problem(403, "invalid_host")
         path = self.path
-        if path.partition("?")[0] == VIDEO or path.startswith(VIDEO + "/"):
+        if any(path.partition("?")[0] == base or path.startswith(base + "/") for base in (VIDEO, DOUBAO)):
             account = self.identity()
             if account in ("free", "exhausted"):
                 raise Problem(403, "video_not_granted")
@@ -190,7 +190,13 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/v1/usage":
                 return self.json(200, sim.usage(self.identity()))
             if path.partition("?")[0] == "/v1/models":
-                models = sim.accounts[self.identity()].models
+                account = self.identity()
+                models = list(sim.accounts[account].models)
+                # The /doubao mount uses Bearer discovery. The Anthropic SDK also sends its API version
+                # with auth tokens and must never advertise a video model for Messages.
+                messages = "anthropic-version" in self.headers or "x-api-key" in self.headers
+                if not messages and account not in ("free", "exhausted"):
+                    models.extend(VIDEO_MODELS)
                 rows = [
                     dict(
                         id=m,
@@ -239,7 +245,7 @@ class Handler(BaseHTTPRequestHandler):
                 }.get(error.status, "invalid_request_error")
                 # Consumers cannot distinguish pre- and post-charge 503s by the error body.
                 message = "Service unavailable" if error.status == 503 else error.code
-                if self.path.startswith(VIDEO):
+                if self.path.startswith((VIDEO, DOUBAO)):
                     self.json(error.status, dict(error=dict(code=error.code, message=message)))
                 else:
                     self.json(error.status, dict(type="error", error=dict(type=kind, message=message)))

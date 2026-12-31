@@ -65,6 +65,12 @@ final class VideoExchange {
         }
     }
 
+    boolean singleLookup(String definition) {
+        var provider = channel.consumption.catalog().directory().apiProviders().get(definition);
+        if (provider == null || !provider.video()) throw new Failure(503, "video_supply_unavailable");
+        return provider.singleVideoLookup();
+    }
+
     boolean cancelsQueued(Origin origin) {
         return host.hostKey().equals(origin.host) && host.cancelsQueuedVideo(origin.instance);
     }

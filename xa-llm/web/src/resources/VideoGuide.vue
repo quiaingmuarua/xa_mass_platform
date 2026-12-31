@@ -23,7 +23,7 @@ const selected = computed(() =>
 const provider = computed(() => {
   const account = selected.value;
   const id = account && eligible(account, choices.value, props.model);
-  return id ? choices.value[id].displayName : "";
+  return id ? choices.value[id] : undefined;
 });
 if (props.catalog.videoEnabled) void run(load);
 const modes = ["Python SDK", "cURL", "视频 API"] as const;
@@ -36,7 +36,7 @@ const sample = computed(() => {
 curl -sS "$base/contents/generations/tasks" \\
   -H "Authorization: Bearer $XA_LLM_API_KEY" \\
   -H 'Content-Type: application/json' \\
-  -d '{"model":${model},"content":[{"type":"text","text":"一只蓝色纸船漂过湖面"}],"duration":5,"generate_audio":false}'
+  -d '{"model":${model},"content":[{"type":"text","text":"一只蓝色纸船漂过湖面"}],"duration":4,"resolution":"480p","ratio":"16:9","generate_audio":false,"watermark":false}'
 
 # 使用创建结果的 id
 curl -sS "$base/contents/generations/tasks/$TASK_ID" \\
@@ -53,13 +53,15 @@ tasks = client.content_generation.tasks
 job = tasks.create(
     model=${model},
     content=[{"type": "text", "text": "一只蓝色纸船漂过湖面"}],
-    duration=5, generate_audio=False,
+    duration=4, resolution="480p", ratio="16:9", generate_audio=False, watermark=False,
 )
 print(job.id)
 while True:
     time.sleep(10)
     video = tasks.get(task_id=job.id)
     if video.status == "succeeded":
+        if not video.content or not video.content.video_url:
+            raise RuntimeError("成片链接暂不可用，请稍后用原任务 ID 查询")
         print(video.content.video_url)
         break
     if video.status in ("failed", "expired", "cancelled"):
@@ -78,20 +80,24 @@ content = [
     image("start.jpg", "first_frame"),
     image("end.jpg", "last_frame"),
 ]`;
-const operations = [
-  ["POST", "", "创建任务，保留返回的 id"],
-  ["GET", "/{id}", "查询状态、生成 Token 和临时链接"],
+const operations = computed(() =>
   [
-    "GET",
-    "",
-    "列出近 7 天本 Key 的任务。可重复传入 filter.task_ids，也可用 filter.model、filter.status、filter.service_tier、page_num、page_size"
-  ],
-  [
-    "DELETE",
-    "/{id}",
-    "方舟北京可取消排队任务，Krill 仅可删除终态任务。已发生的用量保留"
-  ]
-];
+    ["POST", "", "创建任务，保留返回的 id"],
+    ["GET", "/{id}", "查询状态、生成 Token 和临时链接"],
+    [
+      "GET",
+      "",
+      "列出近 7 天本 Key 的任务。可重复传入 filter.task_ids，也可用 filter.model、filter.status、filter.service_tier、page_num、page_size"
+    ],
+    [
+      "DELETE",
+      "/{id}",
+      "方舟北京可取消排队任务，Krill 仅可删除终态任务，CheAPI 不支持取消或删除。已发生的用量保留"
+    ]
+  ].filter(
+    ([method]) => method !== "DELETE" || provider.value?.videoDeleteSupported !== false
+  )
+);
 function changeModel(event: Event) {
   void router.push({ query: { model: (event.target as HTMLSelectElement).value } });
 }
@@ -129,7 +135,7 @@ function changeKey(event: Event) {
           </option>
         </select></label
       >
-      <span v-if="provider">渠道 · {{ provider }}</span>
+      <span v-if="provider">渠道 · {{ provider.displayName }}</span>
       <router-link
         v-if="selected"
         :to="{
@@ -163,6 +169,10 @@ function changeKey(event: Event) {
       内测仅记录视频生成 Token，平台钱包扣款为
       $0。生成可能产生上游费用，提交结果不确定时先在视频任务中核对。
     </p>
+    <p v-if="provider?.videoDeleteSupported === false" class="llm-hint">
+      当前渠道暂不支持取消或删除。提交前请核对参数，提交后可用原 Key
+      查询任务和下载成片。
+    </p>
     <nav aria-label="视频接入方式">
       <button
         v-for="item in modes"
@@ -194,7 +204,7 @@ function changeKey(event: Event) {
       </div>
       <p>
         模型 ID <code>{{ model }}</code
-        >。规范使用 Bearer 认证，只有创建任务的 Key 可以查询和删除。
+        >。规范使用 Bearer 认证，仅创建任务的 Key 可以访问该任务。
       </p>
     </template>
     <details>

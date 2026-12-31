@@ -613,8 +613,10 @@ includes both stages. Neither requires a live model call.
 The [Seedance video proof](../../xa-llm/acceptance/README.md#seedance-video)
 uses the official Ark Python SDK against the candidate ZIP and an isolated
 HTTPS supplier. It covers stable Key ownership, exact account qualification,
-private delivery, status recovery, batch isolation, cancellation, deletion
-and non-debiting video usage. Browser and capacity checks are selectable
+private delivery, status recovery, native batch isolation, cancellation, deletion
+and non-debiting video usage. The CheAPI fixture checks native SDK fields,
+mapped model discovery, single reads on the original account, refreshed
+links, rejected deletes and lost submission responses. Browser and capacity checks are selectable
 locally. Real generation requires separate authorization and is outside CI.
 
 [Local Supplier proof](../../distribution/server/supplier_proof.py) uses staged Preview artifacts,

@@ -10,6 +10,7 @@ import {
 } from "../consumption/groups";
 import type { Declarations } from "./data";
 import { SupplyFailure } from "../supply/managed";
+import { singleVideoLookup } from "../supply/draft";
 import { validId } from "../supply/summary";
 import { standardMultiplier, trim } from "../shared/pricing";
 
@@ -139,6 +140,9 @@ export function createGroupAccess(
         if (!maker || !Object.hasOwn(channel.modelMapping, model)) continue;
         (result[id] ??= {
           displayName: channel.displayName,
+          ...(channel.protocol === "seedance"
+            ? { videoDeleteSupported: !singleVideoLookup(channel.endpoint) }
+            : {}),
           multiplier,
           models: Object.create(null)
         }).models[model] = maker;

@@ -159,7 +159,8 @@ async function downloadLinks(id: string) {
     }
   } catch {
     if (!session.signal.aborted)
-      mediaError.value = "暂时无法获取下载链接，请稍后重试。";
+      mediaError.value =
+        "视频已完成，下载链接暂不可用。请稍后用原任务 ID 查询，避免重复生成。";
   }
 }
 watch(
@@ -311,9 +312,13 @@ function date(seconds: number) {
               </td>
               <td>
                 {{ row.details.resolution || "—" }} · {{ row.details.ratio || "—"
-                }}<small>{{
-                  row.details.duration ? row.details.duration + " 秒" : "—"
-                }}</small>
+                }}<small
+                  >{{ row.details.duration ? row.details.duration + " 秒" : "—"
+                  }}<template v-if="typeof row.details.generate_audio === 'boolean'">
+                    ·
+                    {{ row.details.generate_audio ? "开启声音" : "关闭声音" }}</template
+                  ></small
+                >
               </td>
               <td>
                 {{ row.completionTokens?.toLocaleString() ?? "—"

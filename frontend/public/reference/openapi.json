@@ -1525,6 +1525,9 @@
           },
           "multiplier" : {
             "type" : "string"
+          },
+          "videoDeleteSupported" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"
@@ -8795,7 +8798,7 @@
         "tags" : [ "Tasks" ]
       },
       "post" : {
-        "description" : "Seedance pilot. Requires an enabled xllm_ personal Bearer, chat.use, chat Project and pilot membership. Only the originating Key can access a video. No XA wallet charge. Media links are temporary. Native text, image_url, audio_url and video_url input. Callbacks, assets and drafts are unavailable. X-XA-Video-Id identifies the submission even on uncertain delivery. Do not resubmit unknown outcomes.",
+        "description" : "Seedance pilot. Requires an enabled xllm_ personal Bearer, chat.use, chat Project and pilot membership. Only the originating Key can access a video. No XA wallet charge. Media links are temporary. Native text, image_url, audio_url and video_url input where supported. Callbacks, assets and drafts are unavailable. X-XA-Video-Id identifies the submission even on uncertain delivery. Do not resubmit unknown outcomes.",
         "operationId" : "createVideo",
         "requestBody" : {
           "content" : {
@@ -8848,7 +8851,7 @@
     },
     "/api/v1/llm/ark/v3/contents/generations/tasks/{id}" : {
       "delete" : {
-        "description" : "Seedance pilot. Requires an enabled xllm_ personal Bearer, chat.use, chat Project and pilot membership. Only the originating Key can access a video. No XA wallet charge. Media links are temporary. Only the official Beijing Ark endpoint supports queued cancellation. Krill requires a terminal task. Usage facts remain after deletion.",
+        "description" : "Seedance pilot. Requires an enabled xllm_ personal Bearer, chat.use, chat Project and pilot membership. Only the originating Key can access a video. No XA wallet charge. Media links are temporary. Only Beijing Ark supports queued cancellation. Krill requires a terminal task. CheAPI cannot cancel or delete. Usage facts remain after deletion.",
         "operationId" : "deleteVideo",
         "parameters" : [ {
           "in" : "path",

@@ -52,6 +52,7 @@ const channels = z.record(
   z.strictObject({
     displayName: z.string(),
     multiplier: multiplierSchema,
+    videoDeleteSupported: z.boolean().optional(),
     models: z.record(z.string().refine(validModel), id)
   })
 );

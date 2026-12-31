@@ -51,6 +51,8 @@ public final class SupplyDefinitions implements AutoCloseable {
             this(displayName,addressMode,endpoint,authentication,modelMapping,definitionRevision,"anthropic_messages");
         }
         public boolean video() { return "seedance".equals(protocol); }
+        // Fixed, validated endpoint. The /doubao variant exposes create and detail only.
+        public boolean singleVideoLookup() { return video() && endpoint.endsWith(ApiProviderConfig.DOUBAO_TASKS); }
         public ApiProvider { modelMapping = Map.copyOf(modelMapping); if (protocol == null) protocol = "anthropic_messages"; }
         @Override public String toString() { return "ApiProvider[redacted]"; }
     }

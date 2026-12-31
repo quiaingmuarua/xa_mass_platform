@@ -67,7 +67,9 @@ In one controlled setup, 112 shared candidates covered 100 chat and
 11 video replicas. This is a topology example, not a capacity guarantee.
 
 In **模型服务** choose Seedance Native, a fixed public HTTPS target and
-Bearer. Install the supplier credential only in the account editor. For
+Bearer. CheAPI uses `https://cheapi.cc/doubao/api/v3`, model catalog
+verification and individual task lookups. Install the supplier credential
+only in the account editor. For
 Beijing Ark use `https://ark.cn-beijing.volces.com/api/v3`. For Krill use
 `https://api.kbsfdxc.net/api/v3`. Do not interchange credentials. The
 connection check validates list access only. After enabling the account,

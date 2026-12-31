@@ -60,10 +60,15 @@ public final class ApiProviderConfig {
         review = definitionId == null ? null : ChannelReview.capture(this);
     }
 
+    private static final String VIDEO_TASKS = "/api/v3/contents/generations/tasks";
+    static final String DOUBAO_TASKS = "/doubao" + VIDEO_TASKS;
+
     static boolean videoEndpoint(URI endpoint) {
         return "https".equals(endpoint.getScheme()) &&
-                "/api/v3/contents/generations/tasks".equals(endpoint.getRawPath());
+                (VIDEO_TASKS.equals(endpoint.getRawPath()) || DOUBAO_TASKS.equals(endpoint.getRawPath()));
     }
+
+    boolean singleVideoLookup() { return DOUBAO_TASKS.equals(endpoint.getRawPath()); }
 
     boolean video() { return videoEndpoint(endpoint); }
 

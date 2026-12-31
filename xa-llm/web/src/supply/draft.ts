@@ -84,18 +84,23 @@ export function messagesAddress(input: string, complete = false, local = false) 
     return "";
   return base + (base.endsWith("/v1") ? "/messages" : "/v1/messages");
 }
+const taskPath = "/api/v3/contents/generations/tasks";
+const doubaoPath = "/doubao" + taskPath;
+export function singleVideoLookup(endpoint?: string | null) {
+  return !!endpoint?.endsWith(doubaoPath);
+}
 export function videoAddress(value: string) {
   const raw = value.trim().replace(/\/+$/, "");
-  if (
-    !/^https:\/\/[a-z0-9.-]+(?::443)?(?:\/api\/v3(?:\/contents\/generations\/tasks)?)?$/i.test(
-      raw
-    )
-  )
-    return "";
   const url = address(raw);
   if (!url || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*$/i.test(url.hostname))
     return "";
-  return raw.split("/").slice(0, 3).join("/") + "/api/v3/contents/generations/tasks";
+  const origin = raw.split("/").slice(0, 3).join("/");
+  if (!/^https:\/\/[a-z0-9.-]+(?::443)?$/i.test(origin)) return "";
+  const path = raw.slice(origin.length);
+  if (!path) return origin + (url.hostname === "cheapi.cc" ? doubaoPath : taskPath);
+  if (path === "/api/v3" || path === taskPath) return origin + taskPath;
+  if (path === "/doubao/api/v3" || path === doubaoPath) return origin + doubaoPath;
+  return "";
 }
 export function validEndpoint(value: string) {
   const url = address(value);

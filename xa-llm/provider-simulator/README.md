@@ -98,6 +98,13 @@ task, or remove a terminal result. Running tasks cannot be deleted. Repeated
 `filter.task_ids` select a batch. Free, exhausted and invalid test accounts
 have no video access. Only use the fake credentials on loopback.
 
+The CheAPI mount at `/doubao/api/v3/contents/generations/tasks` accepts
+the same native POST and individual GET. List and DELETE return 405.
+The main site's task IDs are isolated from the standard Ark mount.
+Eligible accounts see the video models on Bearer `GET /v1/models`.
+An Anthropic version or `x-api-key` keeps the Messages-only catalog.
+Synthetic media does not establish actual supplier output quality or billing.
+
 In the **Seedance 视频** panel choose an account, change the simulated outcome
 or create a sample. Normal tasks are queued for two seconds and running
 until six seconds on the existing experiment clock. The simulator projects

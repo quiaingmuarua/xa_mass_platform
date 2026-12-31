@@ -36,6 +36,33 @@ describe("Seedance consumer and operator surfaces", () => {
     d.actualModels[id].kind = "chat";
     expect(directorySchema.safeParse(d).success).toBe(false);
   });
+  it("accepts CheAPI as a fixed Seedance origin without widening the path allow-list", () => {
+    const host = "https://cheapi.cc";
+    const base = host + "/doubao/api/v3";
+    const endpoint = base + "/contents/generations/tasks";
+    for (const input of [host, base + "/", endpoint])
+      expect(videoAddress(input)).toBe(endpoint);
+    expect(videoAddress("https://video.example.com/doubao/api/v3")).toBe(
+      "https://video.example.com/doubao/api/v3/contents/generations/tasks"
+    );
+    for (const bad of [
+      host + "/v1/videos",
+      host + "/v1/video/generations",
+      host + "/proxy/doubao/api/v3",
+      host + "/doubao/%2e%2e/api/v3",
+      endpoint + "?q=secret",
+      "https://user@cheapi.cc/doubao/api/v3",
+      "https://cheapi.cc:8443/doubao/api/v3"
+    ])
+      expect(videoAddress(bad)).toBe("");
+    const demo = createDemo({ strict: true });
+    const d = directorySchema.parse(demo.data.value.directory);
+    const channel = d.apiProviders.video;
+    channel.endpoint = endpoint;
+    expect(directorySchema.safeParse(d).success).toBe(true);
+    channel.protocol = "anthropic_messages";
+    expect(directorySchema.safeParse(d).success).toBe(false);
+  });
   it("preserves video Key intent without advertising the model to any chat client", async () => {
     const demo = createDemo({ strict: true });
     const catalog = await demo.source("alice", false, false).catalog(signal);

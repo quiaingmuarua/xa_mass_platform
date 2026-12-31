@@ -9,11 +9,14 @@ from urllib.parse import parse_qs
 from . import Problem
 
 PATH = "/api/v3/contents/generations/tasks"
+DOUBAO = "/doubao" + PATH
+FAST = "doubao-seedance-2-0-fast-260128"
 MODELS = (
     "fake-seedance",
-    "doubao-seedance-2-0-fast-260128",
+    FAST,
     "doubao-seedance-2-0-260128",
     "doubao-seedance-2-5-260628",
+    "doubao-seedance-2-5-flash-261115",
     "doubao-seedance-2-0-mini-260615",
 )
 TERMINAL = {"succeeded", "failed", "expired", "cancelled"}
@@ -88,6 +91,12 @@ class Videos:
 
     def request(self, account, method, path, data, origin):
         base, _, query = path.partition("?")
+        # The /doubao mount accepts the native body and returns the same task shape, but has no list/delete.
+        doubao = base == DOUBAO or base.startswith(DOUBAO + "/")
+        if doubao:
+            if method != ("POST" if base == DOUBAO else "GET"):
+                raise Problem(405, "method_not_allowed")
+            base = base.removeprefix("/doubao")
         with self.lock:
             now = self.clock()
             mode = self.modes.get(account, "normal")
@@ -108,7 +117,7 @@ class Videos:
                             break
                     else:
                         raise Problem(429, "video_capacity")
-                key = "cgt-" + secrets.token_hex(16)
+                key = ("task_" if doubao else "cgt-") + secrets.token_hex(16)
                 options = dict(duration=5, ratio="16:9", resolution="480p", service_tier="default")
                 if data.get("resolution") in ("480p", "720p", "1080p"):
                     options["resolution"] = data["resolution"]
@@ -117,6 +126,8 @@ class Videos:
                 for field in ("duration", "frames", "seed"):
                     if type(data.get(field)) is int:
                         options[field] = data[field]
+                if type(data.get("generate_audio")) is bool:
+                    options["generate_audio"] = data["generate_audio"]
                 if data.get("service_tier") in ("default", "flex"):
                     options["service_tier"] = data["service_tier"]
                 # Raw prompts, media, incoming headers, safety IDs and callbacks are never retained.
@@ -128,7 +139,7 @@ class Videos:
                 raise Problem(404, "video_not_found")
             key = base[len(PATH) + 1 :]
             task = self.tasks.get(key)
-            if task is None or task.account != account:
+            if task is None or task.account != account or key.startswith("task_") != doubao:
                 raise Problem(404, "video_not_found")
             task.advance(now, mode)
             if method == "GET":
@@ -165,7 +176,7 @@ class Videos:
         matches = []
         candidates = (self.tasks.get(i) for i in sorted(ids)) if ids else reversed(self.tasks.values())
         for task in candidates:
-            if task is None or task.account != account:
+            if task is None or task.account != account or task.id.startswith("task_"):
                 continue
             task.advance(now, mode)
             item = task.view(origin)
