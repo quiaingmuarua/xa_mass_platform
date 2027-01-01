@@ -74,6 +74,18 @@ class ProofSelectionContractTest(unittest.TestCase):
         self.assertEqual([], proof_selection.validate())
 
 
+    def test_android_cannot_cancel_a_release_on_the_same_main_ref(self):
+        # A main push can reach the emulator after a release dispatch for the
+        # very same SHA. Only the workflow owns supersession across runs.
+        workflow = (proof_selection.ROOT / ".github/workflows/proof-ci.yml").read_text(encoding="utf-8")
+        header, jobs = workflow.split("\njobs:\n", 1)
+        group = re.search(r"(?m)^concurrency:\n  group: (.+)$", header).group(1)
+        self.assertIn("github.event_name == 'workflow_dispatch' && github.sha", group)
+        self.assertIn("github.event.pull_request.number || github.ref", group)
+        android = re.search(r"(?ms)^  android-emulator-worker:\n(.*?)(?=^  [\w-]+:|\Z)", jobs).group(1)
+        self.assertNotRegex(android, r"(?m)^    concurrency:")
+        self.assertIn("!cancelled()", android.split("    runs-on:", 1)[0])
+
     def test_public_acceptance_routes_each_cron_to_one_workload(self):
         workflows = proof_selection.ROOT / ".github/workflows"
         scheduled = {}

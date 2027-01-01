@@ -225,6 +225,18 @@ Check kind, databaseAction, plannedChanges, requiredInputs and ready. A read-onl
 dry run can exit successfully while still waiting for decisions. Resolve known
 account, group, registration or configuration differences before maintenance.
 
+For a new operation, present the installed and target versions, migration,
+restart and ingress changes together with the outstanding decisions. Use
+requiredInputs and inputTemplate for this request. Include any required
+prices and the exact member, creation flag, group, channel, models and call
+limits. Confirm costs and cleanup with the operator. The top-level acceptance
+can describe the previous installation. Its verified calls grant no authority
+for the next operation.
+
+After a pause, check status first. Resume an existing operation with its
+recorded decisions. If none started and the site may have changed, repeat
+the dry run and use its new template. Reconfirm any changed scope.
+
 - If ready is true and no decision is requested, run the command below.
 - If ready is false, copy **only inputTemplate** to a new root-owned 0600 JSON
   file outside the package. Keep the deployment, source operation, target version,

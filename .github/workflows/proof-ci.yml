@@ -18,6 +18,8 @@ on:
 permissions:
   contents: read
 
+# Keep supersession here. A release and a main push share github.ref but
+# must not cancel each other's proofs, including on their own emulator runners.
 concurrency:
   group: proof-ci-${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -607,7 +609,7 @@ jobs:
       - android-apk
       - candidate-distributions
     if: >-
-      always() &&
+      !cancelled() &&
       (needs.changes.outputs.android_emulator == 'true' ||
       github.event_name == 'workflow_dispatch') &&
       needs.changes.result == 'success' && needs.candidate-distributions.result == 'success' &&
@@ -615,9 +617,6 @@ jobs:
        (needs.changes.outputs.android_suite == 'mixed' && needs.android-apk.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    concurrency:
-      group: android-emulator-worker-${{ github.workflow }}-${{ github.ref }}
-      cancel-in-progress: true
     services:
       redis:
         image: redis:7.4.10
