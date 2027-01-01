@@ -759,6 +759,13 @@ artifact producers against the actual results. Preflight and selected jobs
 must succeed. Unselected jobs must be skipped. Manual Proof selects all
 stages and the independent Chat Release Consumer.
 
+Proof CI handles cancellation at workflow scope. A new push supersedes the
+previous main push, a PR update supersedes runs for that PR, and manual runs
+are grouped by commit. A push and a manual release can share both the main
+ref and the commit. Each uses its own hosted Android emulator, Redis service
+and candidate artifacts. The emulator follows its parent run's cancellation
+even when the mixed suite permits a skipped APK job.
+
 ### Reading the selected stages
 
 In the Select proof lanes log, use `reason` to find the paths for each

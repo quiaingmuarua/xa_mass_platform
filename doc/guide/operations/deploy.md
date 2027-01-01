@@ -63,11 +63,37 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 
 ### 接管现有环境
 
-**新接手者先取坐标，再读现场状态。** 在 Runtime 主机 `/etc/xa-mass/OPERATIONS.txt` 顶部保留访问入口、配置和凭据引用、域名、外部 Host 边界、专用验收成员、获准供给候选和 GitHub Environment 名称。历史记录留在下方。日常升级从已核验的包运行 `./xa-mass status --config /etc/xa-mass-v5/deployment.yaml`。以当前操作和服务实测判断进度。只有专项核对才读历史记录或用 `status --details` 复验存量回执。
+**先查现场，再确认本次操作。** Runtime 主机 `/etc/xa-mass/OPERATIONS.txt` 顶部只维护长期入口、配置和凭据位置、域名、外部 Host 边界、验收成员与供给候选、GitHub Environment 名称。这些信息变化时再更新，保留历史记录。每次操作在同目录的 `operations.log` 记录开始时间、结果和已有的操作 ID。只做预检时明确记录未切换。无需反复抄写版本、PID、连接数或 GitHub 变量值。
 
-每个 Release 单独确认模型调用范围、价格和资金。目标机用本机 HTTPS 验收，普通升级无需运维端浏览器。`acceptance.member` 和 `acceptance.llm` 只声明可用的验收路径。使用自动验收时，部署工具负责临时成员启停、授权、两次调用、回执和清理。`sent_or_unknown` 只核对原记录。保留无结论的现场，不补发。未启用自动验收的环境继续走随包手工确认入口。
+1. 从已核验的目标包运行 `./xa-mass status --config /etc/xa-mass-v5/deployment.yaml`。先读 `incomplete` 和 `operationId`。如有未完成操作，按[随包接手指南](../../../distribution/server/src/main/dist/DEPLOY.md#agent-handoff)核对原操作、systemd 执行状态和恢复点。运行中的部署由目标机继续执行。`sent_or_unknown` 只查原回执，禁止补发。
+2. 核对部署标识、安装与运行版本、完整提交、制品指纹、配置路径、数据库绑定和 Redis scope。历史交接卡与现场不同，分别查下表中的权威来源。只有专项核对才用 `status --details` 复验存量回执。
+3. 新升级按[随包预检命令](../../../distribution/server/src/main/dist/DEPLOY.md#install-or-upgrade)运行 `deploy --dry-run`。先解决配置和供给差异，保持原服务在线。
 
-入口开放后，从外部核对一次 HTTPS 可达性。取 `installedVersionBinding`，运维端比对 `release-preview-load` 中 `INSTALLED_RELEASE_TAG` 与 `tag`、`INSTALLED_RELEASE_COMMIT` 与 `gitCommit`。`INDEPENDENT_DEPLOYMENT` 只合并 `version` 和 `gitCommit`，保留原地址与其他字段。仅在获准时更新差异并回读。目标机不保存 GitHub 写权限。Hourly、Nightly 和 Performance Kit 独立运营，普通交付不等待其下一次调度。
+#### 停服前一次确认
+
+集中询问尚未获准的事项，逐项决定。预检成功退出时仍要检查 `ready`。
+
+| 确认事项 | 从哪里取值与如何处理 |
+| --- | --- |
+| 变更范围 | 用 `installedVersion`、`targetVersion`、`databaseAction` 和 `plannedChanges` 说明版本、迁移、重启和入口影响。 |
+| 本次业务输入 | 以 `requiredInputs` 和 `inputTemplate` 为准。列出本版所需单价、验收成员 ID、是否新建、用户组、渠道、各入口的模型和次数上限，说明上游成本、钱包影响与凭据清理。验收配置和旧回执不能授权本次调用，充值或购买须单独授权。 |
+| GitHub 同步 | 事先明确是否允许在升级成功后更新下述四个值。仅获升级授权时保留只读比对。 |
+
+等待决定后先复查 `status`。如操作已启动，接续原操作和已记录的决定。尚未启动且现场可能已变化时重新预检，只将仍匹配的决定填入新模板，范围变化的部分重新确认。自动验收由目标机通过本机 HTTPS 完成临时成员启停、授权、两次调用、回执和清理。未启用自动验收时按随包手工确认入口执行。
+
+#### 恢复入口后核对版本
+
+确认 `traffic` 已开放，从外部核对 HTTPS 可达性。在运维端读取 `release-preview-load` 当前值，与已完成操作的 `installedVersionBinding` 比对。仅在已获授权时更新差异并回读。目标机不保存 GitHub 写权限。
+
+| GitHub Environment 字段 | 实装依据 |
+| --- | --- |
+| `INSTALLED_RELEASE_TAG` | `tag`（带 v） |
+| `INSTALLED_RELEASE_COMMIT` | `gitCommit`（完整提交） |
+| `INDEPENDENT_DEPLOYMENT.version`、`INDEPENDENT_DEPLOYMENT.gitCommit` | 在原 JSON 中仅替换 `version`（不带 v）和 `gitCommit`，核对其余字段不变。 |
+
+若部署已完成而同步中断，重新读取现场和 GitHub，仅续办未完成的同步。保留 canary Task、Worker 和 Performance kit 各自的绑定。Hourly、Nightly 和 Performance kit 独立运营，普通交付不等待其下一次调度。另见[公网巡检](../../../distribution/server/README.md#hourly-staging-canary)。
+
+#### 现场证据与权威记录
 
 | 现场对象 | 按变化范围取得的证据 |
 | --- | --- |
@@ -75,22 +101,17 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 | 两台独立 LLM Host | 分别列出管理地址、Host Key、LLM 服务单元、JAR 摘要、状态文件、启用容量、Manager 要求和同机其他服务。核对需要替换的组件，兼容的 Host 可以保留 |
 | 普通验收成员 | 记录批准的账号或开通方式、用户组、渠道和测试模型，区分登录 Access Key 和个人 API Key。按目标包 `examples/xa-llm/README.md` 完成准备和回收 |
 | 常驻供给 | 在 `acceptance.worker-groups` 声明 `persistent-workers` 和 `staging-java-workers`。按需提供独立的已审核清单。核对 `standingWorkers` 中的最小容量、身份摘要和采样范围，保留升级前已有的离线差异。实际任务由独立获准的巡检验证 |
-| GitHub | 正常入口恢复后核对 `release-preview-load` 的 `INSTALLED_RELEASE_TAG` 和 `INSTALLED_RELEASE_COMMIT`，两者应与实际安装一致。保留现有 canary Task、Worker 和独立 Performance kit 的版本绑定，单独跟踪 [公网巡检](../../../distribution/server/README.md#hourly-staging-canary) |
-
-1. **核对操作是否正在进行。** 先读 `incomplete` 和 `operationId`。活动部署由 systemd 继续执行，终止后可按原记录接手，避免两个操作者同时变更。
-2. **核对环境身份。** 将安装版本、完整 commit、制品指纹、配置位置与实际服务启动参数对应起来；先确认 scope 和数据目录，再处理异常。
-3. **确认任务目标。** 日常使用、排障、配置变更、Release 升级各自选择下方路线。只读记录不代表已检查实时健康。
 
 | 权威记录 | 用途 |
 | --- | --- |
 | GCP `/etc/xa-mass-v5/release.json` | 已安装 Runtime 版本、完整提交、JAR 和交付内容指纹 |
 | GCP `/etc/xa-mass-v5/deployment.json`、`deployment-operation.json`、`operations.log` | 最近完成的安装和验收、未完成操作及部署日志 |
-| GCP `/etc/xa-mass/OPERATIONS.txt`、`operations.log` | 服务与日志入口、凭据位置、实际操作约定、是否有未结束操作 |
+| GCP `/etc/xa-mass/OPERATIONS.txt`、`operations.log` | 长期入口、凭据位置、操作约定与历史执行摘要。未完成操作以部署工具的当前状态为准 |
 | XA LLM 资源机（GCP Reference 和 LLM Lab） | 分机核对 `/opt/xa-mass-llm-worker/manifest.json`、`/etc/xa-mass-llm-worker/worker.json` 与 `/run/xa-mass-llm-worker/status.json`。状态文件只提供本机观察，另查 Runtime 核验的连接 |
 | Ali `/var/log/xa-mass-consumer/OPERATIONS.txt`、`operations.log` | 常驻 Host 安装、服务、当前问题和操作记录 |
 | Ali `/var/lib/xa-mass-performance/runs/<RunID>/` | 原 campaign 的私有收据、进程与结果，供接回同一 Run |
 
-首次 PG 切换后使用 `xa-mass-v5.service` 和 `xa-mass-v5-ingress.service`。从已验证的目标包运行 `./xa-mass status --config /etc/xa-mass-v5/deployment.yaml`。当前服务和部署记录足以判断正常交付状态。原路径下的 v4 安装记录和旧数据只用于追溯，不能启动第二个 Runtime。
+首次 PG 切换后使用 `xa-mass-v5.service` 和 `xa-mass-v5-ingress.service`。原路径下的 v4 安装记录和旧数据只用于追溯，不能启动第二个 Runtime。
 
 v5.0.0 在本机 systemd 255 下通过服务覆盖文件提供 `0400` 临时凭据。升级到已内置该处理的版本时，在停机期间核对并移除旧覆盖文件，检查实际生效的单元、私有权限和原始密钥连续性。不要修改密钥或用新密钥替代。
 
