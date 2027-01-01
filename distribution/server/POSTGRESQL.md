@@ -267,8 +267,9 @@ and a separate `llm.settings.profile_revision` starting at zero. Existing
 registrations keep their stable IDs, names, aliases and intended use.
 No data import, reapproval or grant change is required. The minimum contract
 protects the two-version write check from older directory writers. Use the
-normal migration, verification and recovery process. Verify maintained facts
-with the [model library export](../../xa-llm/README.md#model-library-json).
+normal migration, verification and recovery process. After the upgrade, use
+`GET /api/v1/llm/supply/definitions/model-library` as a chat administrator
+and check the registered models and their profiles in the returned `document`.
 
 ## Video settlement cutover
 
