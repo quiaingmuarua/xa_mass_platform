@@ -171,7 +171,6 @@ def run(args, work, evidence, project, executions, budget_info):
         kit = args.source_dir / "host/llm-worker.jar"
         evidence.update(inputs=inputs, hostJarSha256=inputs["hostJarSha256"], commit=commit, sdk=anthropic.__version__)
         args.long_context = True
-        args.coding = [host.MODELS[args.case]]
         args.provider_affinity = True
         records = pi_workload.prepare(args.pi_archive, args.pi_node_modules, project_dir, project)
     else:

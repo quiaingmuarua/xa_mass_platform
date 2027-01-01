@@ -46,7 +46,6 @@ if (existing && !credentials.includes(existing.credential))
 const credential = ref(existing?.credential ?? credentials[0]);
 const maker = ref(model?.maker ?? ""),
   aliases = ref(model?.aliases.join(", ") ?? ""),
-  coding = ref(model?.coding ?? false),
   preferred = ref(id.value === data.defaultModel);
 const providers = computed(() =>
   data.instances.filter((p) => p.models.includes(id.value.trim()))
@@ -69,8 +68,7 @@ function save(remove = false) {
       const m = {
         id: name,
         maker: maker.value.trim(),
-        aliases: aliases.value.split(/[,，\s]+/).filter(Boolean),
-        coding: coding.value
+        aliases: aliases.value.split(/[,，\s]+/).filter(Boolean)
       };
       const next = changeListing(data, m, edit, preferred.value);
       demo.data.value = next;
@@ -186,12 +184,6 @@ function save(remove = false) {
         <label
           >客户端别名<input v-model="aliases" placeholder="多个别名用逗号分隔"
         /></label>
-        <label
-          >用途<select v-model="coding">
-            <option :value="false">通用</option>
-            <option :value="true">仅编码客户端</option>
-          </select></label
-        >
         <label class="choice"
           ><input
             v-model="preferred"

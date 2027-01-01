@@ -109,8 +109,7 @@ export function previewObservations(
         queryFunction: functionName,
         target: { model: [modelId] },
         allowed: true,
-        restricted: false,
-        codingOnly: !settings.playgroundModels.includes(modelId)
+        restricted: false
       }))
     }),
     preview: async (_group, _signal, limit = 100) => {

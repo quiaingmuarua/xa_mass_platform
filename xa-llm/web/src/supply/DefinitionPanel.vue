@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { DefinitionTab } from "../pages";
-import type { Inventory } from "../resources/inventory";
 import type { Model } from "../shared/observations";
 import ApiChannelsPanel from "./ApiChannelsPanel.vue";
 import ModelLibraryPanel from "./ModelLibraryPanel.vue";
@@ -11,7 +10,6 @@ defineProps<{
   tab: DefinitionTab;
   directory: Directory;
   base: string;
-  inventory: Inventory;
   personal: boolean;
   hostNotice?: string;
   online?: boolean;
@@ -50,7 +48,6 @@ const emit = defineEmits<{
     :tab="tab"
     :directory="directory"
     :base="base"
-    :inventory="inventory"
     :personal="personal"
     :catalog="catalog"
     :aliases="aliases"

@@ -1111,7 +1111,6 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         public final PersonalKey key;
         public final String maker, channel, channelName;
         private volatile Route actual;
-        private final boolean codingOnly;
         private KeySpend held;
         private final boolean bearer;
 
@@ -1125,7 +1124,6 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             this.model = model;
             key = scope.key;
             maker = scope.maker(model);
-            codingOnly = scope.directory().actualModels().get(model).codingOnly();
             channel = scope.channel(model);
             if (channel == null) throw new Failure(403, "channel_denied");
             // Capture the already-authorized label alongside the ID. Later edits do not relabel past calls.
@@ -1137,8 +1135,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             if (credential == null || !owner.equals(credential.owner)) return null;
             var fresh = new Scope(credential.key,
                     index.state.policy.forUser(owner), definitions.catalog());
-            return channel.equals(fresh.channel(model)) && codingOnly == fresh.directory().actualModels().get(model).codingOnly()
-                    ? fresh.group : null;
+            return channel.equals(fresh.channel(model)) ? fresh.group : null;
         }
 
         /** A slow client may still be uploading the body at revocation time. */

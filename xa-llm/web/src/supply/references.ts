@@ -21,8 +21,7 @@ export const presets = [
     usage: "subscription",
     auth: "bearer",
     endpoint: "https://opencode.ai/inference/go/anthropic/v1/messages",
-    docs: "https://opencode.ai/docs/console/harnesses/claude-code/",
-    coding: true
+    docs: "https://opencode.ai/docs/console/harnesses/claude-code/"
   },
   {
     id: "deepseek-direct",
@@ -33,8 +32,7 @@ export const presets = [
     usage: "pay-as-you-go",
     auth: "bearer",
     endpoint: "https://api.deepseek.com/anthropic/v1/messages",
-    docs: "https://api-docs.deepseek.com/guides/anthropic_api",
-    coding: false
+    docs: "https://api-docs.deepseek.com/guides/anthropic_api"
   },
   {
     id: "anthropic-direct",
@@ -45,8 +43,7 @@ export const presets = [
     usage: "pay-as-you-go",
     auth: "x-api-key",
     endpoint: "https://api.anthropic.com/v1/messages",
-    docs: "https://platform.claude.com/docs/en/models/overview",
-    coding: false
+    docs: "https://platform.claude.com/docs/en/models/overview"
   }
 ] as const;
 export type Preset = (typeof presets)[number];

@@ -94,7 +94,7 @@ def verify_invitations(fixture, ui, run, http, policy, ready, *, fixed=False):
             return uid
         click(page,"创建第一把个人 Key")
         click(page,"签发并显示一次")
-        click(page,"我已保存，继续试用")
+        click(page,"我已保存，开始对话")
         page.get_by_label("消息", exact=True).fill("isolated first-use proof")
         with page.expect_response(lambda r:r.url.endswith("/playground/messages")) as sent:
             click(page,"发送")

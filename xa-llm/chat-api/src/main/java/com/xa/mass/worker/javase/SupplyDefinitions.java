@@ -15,12 +15,19 @@ import com.xa.mass.kernel.assignment.WorkerQuery;
 public final class SupplyDefinitions implements AutoCloseable {
     public enum Kind { MAKER, MODEL, CHANNEL }
     public record Maker(String displayName) {}
-    public record ActualModel(String displayName, String modelProvider, boolean codingOnly, List<String> aliases, String kind) {
-        public ActualModel(String displayName, String modelProvider, boolean codingOnly, List<String> aliases) {
-            this(displayName, modelProvider, codingOnly, aliases, "chat");
+    public record ActualModel(String displayName, String modelProvider, List<String> aliases, String kind,
+                              @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) ModelProfile profile) {
+        public ActualModel(String displayName, String modelProvider, List<String> aliases) {
+            this(displayName, modelProvider, aliases, "chat", null);
         }
         public boolean video() { return "video".equals(kind); }
-        public ActualModel { aliases = List.copyOf(aliases); if (kind == null) kind = "chat"; }
+        boolean sameAccess(ActualModel other) {
+            return other != null && Objects.equals(modelProvider, other.modelProvider) && kind.equals(other.kind)
+                    && aliases.equals(other.aliases);
+        }
+        public ActualModel { aliases = List.copyOf(aliases); if (kind == null) kind = "chat";
+            if (profile != null) profile.validateKind(kind.equals("video"));
+        }
     }
 
     /** Published with the directory in one volatile write. Never serialized. */
@@ -31,7 +38,7 @@ public final class SupplyDefinitions implements AutoCloseable {
             var models = new ArrayList<ChatResources.Model>();
             new TreeMap<>(d.actualModels()).forEach((id, m) -> {
                 var model = new ChatResources.Model(id, "worker.chat.model", Map.of("model", List.of(id)),
-                        m.codingOnly(), m.aliases(), m.modelProvider());
+                        m.aliases(), m.modelProvider());
                 if (names.putIfAbsent(id, model) != null) throw new Failure(409, "alias_conflict");
                 for (var alias : m.aliases()) {
                     if (!MessagesModelToken.validName(alias)) throw invalid("alias");
@@ -68,7 +75,7 @@ public final class SupplyDefinitions implements AutoCloseable {
 
     public record Directory(int schemaVersion, long revision, Map<String, Maker> modelProviders,
                             Map<String, ActualModel> actualModels, Map<String, ApiProvider> apiProviders, boolean makersLocked,
-                            Map<String, DesktopMapping> desktopMappings, String defaultModel) {
+                            Map<String, DesktopMapping> desktopMappings, String defaultModel, long profileRevision) {
         public Directory {
             modelProviders = Map.copyOf(modelProviders);
             actualModels = Map.copyOf(actualModels);
@@ -85,7 +92,7 @@ public final class SupplyDefinitions implements AutoCloseable {
     private final RuntimeDatabase database;
     private final ReentrantLock edits = new ReentrantLock();
     private Consumer<WorkerQuery> queryValidator = ignored -> {};
-    private volatile Catalog saved = Catalog.build(new Directory(3, 0, Map.of(), Map.of(), Map.of(), false, Map.of(), ""), queryValidator);
+    private volatile Catalog saved = Catalog.build(new Directory(3, 0, Map.of(), Map.of(), Map.of(), false, Map.of(), "", 0), queryValidator);
     private volatile boolean healthy;
 
     <T> T withDefinitions(Supplier<T> action) {
@@ -129,7 +136,7 @@ public final class SupplyDefinitions implements AutoCloseable {
                     model.modelProvider == null || !directory.modelProviders.containsKey(model.modelProvider))
                 throw invalid("actualModel");
             if (model.displayName != null) label(model.displayName);
-            if (!Set.of("chat","video").contains(model.kind) || model.video() && model.codingOnly) throw invalid("kind");
+            if (!Set.of("chat","video").contains(model.kind)) throw invalid("kind");
         });
         directory.apiProviders.forEach((id, channel) -> {
             if (!ApiProviderConfig.validId(id) || channel.definitionRevision < 1 ||
@@ -185,7 +192,7 @@ public final class SupplyDefinitions implements AutoCloseable {
         try {
             var d = read();
             if (!d.makersLocked) save(new Directory(d.schemaVersion, d.revision + 1, d.modelProviders,
-                    d.actualModels, d.apiProviders, true, d.desktopMappings, d.defaultModel));
+                    d.actualModels, d.apiProviders, true, d.desktopMappings, d.defaultModel, d.profileRevision));
         } finally {
             edits.unlock();
         }
@@ -233,7 +240,7 @@ public final class SupplyDefinitions implements AutoCloseable {
                     remaining.remove(id);
                     return save(new Directory(current.schemaVersion, current.revision + 1, current.modelProviders,
                             remaining, current.apiProviders, current.makersLocked, current.desktopMappings,
-                            id.equals(current.defaultModel) ? "" : current.defaultModel));
+                            id.equals(current.defaultModel) ? "" : current.defaultModel, current.profileRevision));
                 }
                 default -> throw invalid("operation");
             }
@@ -243,21 +250,20 @@ public final class SupplyDefinitions implements AutoCloseable {
             var preferred = current.defaultModel;
             switch (kind) {
                 case MAKER -> {
-                    fields(input, "revision", "operation", "id", "displayName");
+                    fields(input, "revision", "profileRevision", "operation", "id", "displayName");
                     makers.put(id, new Maker(label(input.get("displayName"))));
                 }
                 case MODEL -> {
-                    fields(input, "revision", "operation", "id", "displayName", "modelProvider", "codingOnly", "aliases", "defaultModel", "kind");
+                    fields(input, "revision", "profileRevision", "operation", "id", "displayName", "modelProvider", "aliases", "defaultModel", "kind");
                     if (current.makersLocked && exists && models.get(id).modelProvider != null
                             && !models.get(id).modelProvider.equals(input.get("modelProvider")))
                         throw new Failure(409, "model_provider_locked");
                     var prior = models.get(id);
-                    if (!(input.getOrDefault("codingOnly", exists && prior.codingOnly()) instanceof Boolean coding)
-                            || !(input.getOrDefault("aliases", exists ? prior.aliases() : List.of()) instanceof List<?> aliases)
+                    if (!(input.getOrDefault("aliases", exists ? prior.aliases() : List.of()) instanceof List<?> aliases)
                             || aliases.size() > 100) throw invalid("model");
                     models.put(id, new ActualModel(input.containsKey("displayName") ? label(input.get("displayName")) : null,
-                            text(input.get("modelProvider")), coding, aliases.stream().map(ProviderConfig::text).toList(),
-                            text(input.getOrDefault("kind", exists ? prior.kind : "chat"))));
+                            text(input.get("modelProvider")), aliases.stream().map(ProviderConfig::text).toList(),
+                            text(input.getOrDefault("kind", exists ? prior.kind : "chat")), exists ? prior.profile : null));
                     if (exists && !prior.kind.equals(models.get(id).kind)) throw new Failure(409, "model_kind_locked");
                     if (input.containsKey("defaultModel")) {
                         if (!(input.get("defaultModel") instanceof Boolean selected)) throw invalid("defaultModel");
@@ -284,8 +290,16 @@ public final class SupplyDefinitions implements AutoCloseable {
                     channels.put(id, new ApiProvider(label(input.get("displayName")), mode, endpoint, auth, mapping, revision, protocol));
                 }
             }
-            return save(new Directory(current.schemaVersion, current.revision + 1, makers, models, channels,
-                    current.makersLocked, current.desktopMappings, preferred));
+            boolean presentation = exists && (kind == Kind.MAKER || kind == Kind.MODEL);
+            if (presentation && !Long.valueOf(current.profileRevision).equals(input.getOrDefault("profileRevision", 0L)))
+                throw new Failure(409, "revision_conflict");
+            boolean access = !presentation || kind == Kind.MODEL && (!models.get(id).sameAccess(current.actualModels.get(id))
+                    || !preferred.equals(current.defaultModel));
+            boolean renamed = presentation && (kind == Kind.MAKER ? !makers.get(id).equals(current.modelProviders.get(id))
+                    : !Objects.equals(models.get(id).displayName, current.actualModels.get(id).displayName));
+            if (!access && !renamed) return current;
+            return save(new Directory(current.schemaVersion, current.revision + (access ? 1 : 0), makers, models, channels,
+                    current.makersLocked, current.desktopMappings, preferred, current.profileRevision + (renamed ? 1 : 0)));
         });
     }
 
@@ -309,20 +323,36 @@ public final class SupplyDefinitions implements AutoCloseable {
             if (models.isEmpty()) all.remove(maker);
             else all.put(maker, new DesktopMapping(enabled, models));
             return save(new Directory(3, current.revision + 1, current.modelProviders, current.actualModels,
-                    current.apiProviders, current.makersLocked, all, current.defaultModel));
+                    current.apiProviders, current.makersLocked, all, current.defaultModel, current.profileRevision));
+        });
+    }
+
+    public ModelLibrary.LibraryReview reviewLibrary(Map<String, Object> input) {
+        var plan = ModelLibrary.prepare(read(), input, false);
+        if (plan.next().revision() != plan.review().revision()) Catalog.build(plan.next(), queryValidator);
+        return plan.review();
+    }
+
+    public Directory applyLibrary(Map<String, Object> input) {
+        return withDefinitions(() -> {
+            var current = read();
+            var plan = ModelLibrary.prepare(current, input, true);
+            return current == plan.next() ? current : save(plan.next());
         });
     }
 
     private Directory save(Directory next) {
-        var catalog = Catalog.build(next, queryValidator);
+        // A profile edit cannot change any routing input, including the alias index.
+        var catalog = next.revision == saved.directory.revision
+                ? new Catalog(next, saved.names, saved.models) : Catalog.build(next, queryValidator);
         try {
-            database.inTransaction(connection -> {
+            database.publishTransaction(connection -> {
                 DefinitionRows.save(connection, saved.directory(), next);
                 return null;
             });
         }
         catch (Exception error) {
-            read();
+            if (error instanceof RuntimeDatabase.UnconfirmedCommit) healthy = false;
             throw new Failure(503, "save_failed");
         }
         saved = catalog;

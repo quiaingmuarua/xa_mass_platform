@@ -153,7 +153,7 @@ const personal = computed(() => props.env === "XA_LLM_API_KEY");
         <p v-if="code && !targeted">
           启动后输入
           <code>/model</code>
-          查看候选。自动发现可能缺少编码会话标识，指定模型可直接启动。
+          查看当前 Key 可用的模型。
         </p>
         <p v-else-if="!targeted">查询模型列表不会发起推理。</p>
         <small v-if="code || targeted"
@@ -180,9 +180,6 @@ const personal = computed(() => props.env === "XA_LLM_API_KEY");
           >Pi 配置说明 ↗</a
         >
       </p>
-      <p v-if="model?.coding" class="caution">
-        仅编码用途，请在新会话中使用支持的客户端。请勿将上游模型名称替换到这份配置中。
-      </p>
       <details class="base">
         <summary>网关地址{{ targeted ? "与模型发现" : "" }}</summary>
         <div>
@@ -190,21 +187,20 @@ const personal = computed(() => props.env === "XA_LLM_API_KEY");
           ><CopyValue :value="base" label="Base URL" caption />
         </div>
         <template v-if="targeted">
-          <p>发现结果取决于客户端身份，列表可能不包含仅编码模型。</p>
           <pre><code>{{code?claudeConfig(base,env):discovery(base,env,sdk)}}</code></pre>
         </template>
       </details>
     </template>
     <div v-if="(pi || desktop) && !target" class="choices">
       <label
-        >试用模型<select v-model="pick" aria-label="接入模型">
+        >对话模型<select v-model="pick" aria-label="接入模型">
           <option disabled value="">选择一个模型</option>
           <option v-for="m in models" :key="m.id" :value="m.id">{{ m.name }}</option>
         </select></label
       >
     </div>
     <button
-      v-if="model && !model.coding"
+      v-if="model"
       class="llm-button"
       :disabled="busy"
       @click="$emit('play', model.id)"
@@ -219,7 +215,7 @@ const personal = computed(() => props.env === "XA_LLM_API_KEY");
     <details>
       <summary>常见问题</summary>
       <p>
-        401 或 403 时检查登录凭据、个人 Key、渠道分配和模型用途。模型未列出时，核对实际
+        401 或 403 时检查登录凭据、个人 Key、渠道分配和模型授权。模型未列出时，核对实际
         ID、入口别名及客户端筛选条件。
       </p>
       <p>

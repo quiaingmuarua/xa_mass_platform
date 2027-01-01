@@ -50,7 +50,7 @@ function describe(id: string) {
     owner
       ? (props.directory?.modelProviders[owner]?.displayName ?? owner)
       : "厂商未指定",
-    entry ? (entry.codingOnly ? "仅编码" : "通用") : "未登记"
+    entry ? "已登记" : "未登记"
   ]
     .filter(Boolean)
     .join(" · ");

@@ -72,7 +72,7 @@ class ChatTurnContractTest {
 
     private CallObserver.Finished stream(String events, String mode, boolean success, String text, int tokens) throws Exception {
         var cache = new ProviderAffinity(true, System::nanoTime);
-        var model = ChatResources.declare("m", List.of(new ChatResources.Declaration("m", false, null)),
+        var model = ChatResources.declare("m", List.of(new ChatResources.Declaration("m", null)),
                 32, 64, 60000).models().getFirst();
         var request = new org.springframework.mock.web.MockHttpServletRequest();
         request.addHeader("X-XA-Session-Id", "session");
@@ -146,7 +146,7 @@ class ChatTurnContractTest {
     }
 
     @Test void disabledAffinityStillObservesTheWorkerPairWithoutAdvertisingAnyPreference() throws Exception {
-        var model = ChatResources.declare("m", List.of(new ChatResources.Declaration("m", false, null)),
+        var model = ChatResources.declare("m", List.of(new ChatResources.Declaration("m", null)),
                 32, 64, 60000).models().getFirst();
         var selection = new ProviderAffinity(false, System::nanoTime)
                 .select(model, "caller", new org.springframework.mock.web.MockHttpServletRequest());
@@ -201,7 +201,7 @@ class ChatTurnContractTest {
 
     @Test void receiptAloneCannotEstablishProviderAffinity() throws Exception {
         var cache = new ProviderAffinity(true, System::nanoTime);
-        var model = ChatResources.declare("x", List.of(new ChatResources.Declaration("x", false, null)), 32, 64, 60000).models().getFirst();
+        var model = ChatResources.declare("x", List.of(new ChatResources.Declaration("x", null)), 32, 64, 60000).models().getFirst();
         var mapper = new tools.jackson.databind.ObjectMapper();
         var request = new org.springframework.mock.web.MockHttpServletRequest();
         request.addHeader("X-XA-Session-Id", "session");
@@ -237,19 +237,19 @@ class ChatTurnContractTest {
 
     @Test void qualifiedNamesAreOpaqueModelIds() {
         String id = "google/models/gemini-flash-latest";
-        var resources = ChatResources.declare(id, List.of(new ChatResources.Declaration(id, false, null)), 32, 64, 60000);
+        var resources = ChatResources.declare(id, List.of(new ChatResources.Declaration(id, null)), 32, 64, 60000);
         assertThat(resources.models().getFirst().target()).isEqualTo(Map.of("model", List.of(id)));
         for (String bad : List.of("/x", "x/", "x//y", "x/.", "../x", ".", "a/../b", "x?y",
                 "x#y", "x\ny", "x\\y", "a".repeat(129))) {
-            assertThatThrownBy(() -> ChatResources.declare(bad, List.of(new ChatResources.Declaration(bad, false, null)), 32, 64, 60000))
+            assertThatThrownBy(() -> ChatResources.declare(bad, List.of(new ChatResources.Declaration(bad, null)), 32, 64, 60000))
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
 
     @Test void startupChecksOneBindingAndEachActualQueryWithoutPreparingAnRpcTask() {
         var resources = ChatResources.declare("a", List.of(
-                new ChatResources.Declaration("a", false, List.of("alias")),
-                new ChatResources.Declaration("b", true, null)), 17, 64, 60000);
+                new ChatResources.Declaration("a", List.of("alias")),
+                new ChatResources.Declaration("b", null)), 17, 64, 60000);
         var config = new ChatScenarioConfiguration(resources);
         var targets = org.mockito.Mockito.mock(TargetPoolAdmissionService.class);
         var rpc = org.mockito.Mockito.mock(ServiceTaskRotation.class);
@@ -277,7 +277,7 @@ class ChatTurnContractTest {
     }
 
     @Test void missingTargetMetadataCannotSilentlyDisableAffinity() {
-        var resources = ChatResources.declare("x", List.of(new ChatResources.Declaration("x", false, null)),
+        var resources = ChatResources.declare("x", List.of(new ChatResources.Declaration("x", null)),
                 32, 64, 60000);
         var config = new ChatScenarioConfiguration(resources);
         var targets = org.mockito.Mockito.mock(TargetPoolAdmissionService.class);
@@ -287,8 +287,8 @@ class ChatTurnContractTest {
     }
 
     @Test void catalogAndSelectionComeFromOneDeclaration() {
-        var models = List.of(new ChatResources.Declaration("remote", false, null),
-                new ChatResources.Declaration("local", false, null));
+        var models = List.of(new ChatResources.Declaration("remote", null),
+                new ChatResources.Declaration("local", null));
         var resources = ChatResources.declare("local", models, 32, 64, 60000);
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
         var controller = new ModelController(channel, org.mockito.Mockito.mock(com.xa.mass.server.user.UserDirectory.class), java.util.Optional.empty());
@@ -305,7 +305,7 @@ class ChatTurnContractTest {
         assertThatThrownBy(() -> ChatResources.declare("unknown", models, 32, 64, 60000)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ChatResources.declare("local", List.of(models.getLast(), models.getLast()), 32, 64, 60000))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> ChatResources.declare("local", List.of(new ChatResources.Declaration("local", false, List.of("local"))), 32, 64, 60000))
+        assertThatThrownBy(() -> ChatResources.declare("local", List.of(new ChatResources.Declaration("local", List.of("local"))), 32, 64, 60000))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -315,7 +315,10 @@ class ChatTurnContractTest {
         try (var pg = new com.xa.mass.worker.javase.LlmTestDatabase(root.resolve("definitions")); var defs = pg.definitions();
              var c = pg.consumption(defs,users)) {
             var channel = new ChatChannel(null,new ChatScenarioConfiguration(r).chatProject(),r,false,c);
-            var api = new ModelController(channel,users,Optional::empty,Optional.of(defs));
+            var reference = new ModelReference("""
+                {"format":1,"date":"2026-12-01","models":{"maker/real":{"context":64000,"tools":true},"maker/private":{"context":512}}}
+                """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            var api = new ModelController(channel,users,Optional::empty,Optional.of(defs),reference);
             var user = caller("1000",List.of("chat.use"),List.of("chat"));
             assertThat(api.catalog(user).models()).isEmpty();
             defs.change(com.xa.mass.worker.javase.SupplyDefinitions.Kind.MAKER,
@@ -328,6 +331,17 @@ class ChatTurnContractTest {
                     "operation","create","id","channel","addressMode","host","authentication","none","displayName","name",
                     "modelMapping",Map.of("real","real","private","private")));
             com.xa.mass.worker.javase.PersonalTestAccess.assign(c, users,"1000","channel",List.of("real"));
+            var input = new java.util.HashMap<String,Object>();
+            input.put("revision",defs.read().revision());
+            input.put("profileRevision",defs.read().profileRevision());
+            input.put("document",Map.of("schemaVersion",1L,"models",List.of(Map.of("id","real","modelProvider","maker",
+                "kind","chat","profile",Map.of("capabilities",Map.of("toolCalling",false))))));
+            input.put("confirmation",defs.reviewLibrary(input).confirmation());
+            defs.applyLibrary(input);
+            var profiles = api.catalog(user).modelProfiles();
+            assertThat(profiles).containsOnlyKeys("real");
+            assertThat(profiles.get("real").specifications().contextWindow()).isEqualTo(64000);
+            assertThat(profiles.get("real").capabilities().toolCalling()).isFalse();
             assertThat(api.catalog(user).modelDisplayNames()).containsOnly(entry("real","real name"));
             assertThat(api.catalog(user).providerDisplayNames()).containsOnly(entry("maker","Maker"));
             assertThat(channel.model("alias")).isSameAs(channel.model("real"));
@@ -335,9 +349,9 @@ class ChatTurnContractTest {
     }
 
     @Test void discoveryAndAliasShareAdmissionWithoutPreparingATask() {
-        var declarations = List.of(new ChatResources.Declaration("real", false, List.of("desktop", "alt"), "maker"),
-                new ChatResources.Declaration("secret", false, List.of("hidden"), "hidden-maker"),
-                new ChatResources.Declaration("coding", true, List.of("coding-client")));
+        var declarations = List.of(new ChatResources.Declaration("real", List.of("desktop", "alt"), "maker"),
+                new ChatResources.Declaration("secret", List.of("hidden"), "hidden-maker"),
+                new ChatResources.Declaration("coding", List.of("coding-client")));
         var resources = ChatResources.declare("real", declarations, 32, 64, 60000);
         access = new com.xa.mass.worker.javase.PersonalTestAccess(auth,resources,"1000","real","coding");
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false, access.consumption);
@@ -351,25 +365,25 @@ class ChatTurnContractTest {
         assertThat(catalog.catalog(user).aliases()).doesNotContainKey("secret");
         assertThat(catalog.catalog(user).modelProviders()).isEqualTo(Map.of("real", "maker","coding","maker"));
         var page = catalog.models(user, request, response, 2, null, null);
-        assertThat(page.data()).extracting(ModelController.ModelInfo::id).containsExactly("real", "desktop");
+        assertThat(page.data()).extracting(ModelController.ModelInfo::id).containsExactly("coding", "coding-client");
         assertThat(page.hasMore()).isTrue();
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
         assertThat(catalog.models(user, request, response, 1000, page.lastId(), null).lastId()).isEqualTo("alt");
         assertThat(catalog.models(user, request, response, 1, null, "alt").firstId()).isEqualTo("desktop");
         assertThatThrownBy(() -> catalog.models(user, request, response, 10, "hidden", null))
                 .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        var plain = catalog.models(user, request, response, 1000, null, null).data();
         request.addHeader("User-Agent", "claude-cli/1");
         request.addHeader("x-claude-code-session-id", "demo");
-        assertThat(catalog.models(user, request, response, 1000, null, null).data()).extracting(ModelController.ModelInfo::id).contains("coding-client");
+        assertThat(catalog.models(user, request, response, 1000, null, null).data()).isEqualTo(plain);
         for (String bad : List.of("real", "desktop", "secret", "bad name", "prefix/*", "x/../y"))
             assertThatThrownBy(() -> ChatResources.declare("real", List.of(declarations.getFirst(),
-                    new ChatResources.Declaration("secret", false, List.of(bad))), 32, 64, 60000))
+                    new ChatResources.Declaration("secret", List.of(bad))), 32, 64, 60000))
                     .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test void aliasRewritesOnlyTheTopLevelTokenAndAccountsForActualUtf8Bytes() throws Exception {
-        var resources = ChatResources.declare("real", List.of(new ChatResources.Declaration("real", false,
-                List.of("a"))), 32, 64, 60000);
+        var resources = ChatResources.declare("real", List.of(new ChatResources.Declaration("real", List.of("a"))), 32, 64, 60000);
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
         var endpoint = new MessagesController(channel, null, new tools.jackson.databind.ObjectMapper(), CallObserver.NOOP);
         String prefix = "{ \"messages\": [ {\"model\":\"a\", \"text\":\"😀中文\"} ], \"mo\\u0064el\" : ";
@@ -422,10 +436,10 @@ class ChatTurnContractTest {
     }
 
     @Test void restrictedModelsAreEnforcedBeforeChannelPreparationIncludingForAdmins() throws Exception {
-        var declarations = List.of(new ChatResources.Declaration("public", false, null),
-                new ChatResources.Declaration("closed", false, List.of("hidden")),
-                new ChatResources.Declaration("personal", false, null),
-                new ChatResources.Declaration("coding", true, List.of("code-alias")));
+        var declarations = List.of(new ChatResources.Declaration("public", null),
+                new ChatResources.Declaration("closed", List.of("hidden")),
+                new ChatResources.Declaration("personal", null),
+                new ChatResources.Declaration("coding", List.of("code-alias")));
         var resources = ChatResources.declare("public", declarations, 32, 64, 60000);
         access = new com.xa.mass.worker.javase.PersonalTestAccess(auth,resources,"1000","public","personal","coding");
         var tasks = org.mockito.Mockito.mock(ServiceTaskRotation.Channel.class);
@@ -437,7 +451,7 @@ class ChatTurnContractTest {
                 new com.xa.mass.server.user.UserDirectory.Role("admin", "Admin", List.of("chat.use", "runtime.view","projects.manage"),
                         "all", "all", "/chat"));
         assertThat(catalog.catalog(owner).models()).containsExactlyInAnyOrder("public", "personal", "coding");
-        assertThat(catalog.catalog(owner).playgroundModels()).containsExactlyInAnyOrder("public", "personal");
+        assertThat(catalog.catalog(owner).playgroundModels()).containsExactlyInAnyOrder("public", "personal", "coding");
         assertThat(catalog.catalog(other).models()).containsExactlyInAnyOrder("public","personal","coding");
         var mapper = new tools.jackson.databind.ObjectMapper();
         var configResponse = new org.springframework.mock.web.MockHttpServletResponse();
@@ -463,7 +477,7 @@ class ChatTurnContractTest {
         assertThat(resources.refill()).isEqualTo(ChatResources.declare("public", declarations.subList(0, 1),
                 32, 64, 60000).refill());
         var endpoint = new MessagesController(channel, null, mapper, CallObserver.NOOP);
-        for (String id : List.of("unknown", "closed", "hidden", "personal", "coding", "code-alias")) {
+        for (String id : List.of("unknown", "closed", "hidden", "personal")) {
             var request = new org.springframework.mock.web.MockHttpServletRequest();
             access.authenticate(request);
             request.setContent(mapper.writeValueAsBytes(Map.of("model", id, "messages", List.of(), "max_tokens", 4)));
@@ -484,7 +498,7 @@ class ChatTurnContractTest {
     }
 
     @Test void disabledUsageRefusesChargingBeforeExecutionAndKeepsInternalCausesPrivate() throws Exception {
-        var resources = ChatResources.declare("actual",List.of(new ChatResources.Declaration("actual",false,null)),
+        var resources = ChatResources.declare("actual",List.of(new ChatResources.Declaration("actual",null)),
                 32,64,1024,2048,60000,ChatResources.DEFAULT_CHANNEL,false);
         access = new com.xa.mass.worker.javase.PersonalTestAccess(auth,resources,"1001","actual");
         var c=access.consumption;
@@ -530,8 +544,8 @@ class ChatTurnContractTest {
 
     @Test void observationDoesNotControlExecutionOrWriterCleanup() throws Exception {
         var mapper = new tools.jackson.databind.ObjectMapper();
-        var declaration = List.of(new ChatResources.Declaration("actual", false, List.of("alias")),
-                new ChatResources.Declaration("secret", false, null));
+        var declaration = List.of(new ChatResources.Declaration("actual", List.of("alias")),
+                new ChatResources.Declaration("secret", null));
         var resources = ChatResources.declare("actual", declaration, 32, 64, 60000);
         access = new com.xa.mass.worker.javase.PersonalTestAccess(auth,resources,"1001","actual");
         var user = caller("1001", List.of("chat.use"), List.of("chat"));

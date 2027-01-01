@@ -8,12 +8,14 @@ import {
   Search,
   Grid,
   List,
-  VideoPlay,
+  ChatLineRound,
   Reading,
-  Connection
+  RefreshRight,
+  Key,
+  TopRight
 } from "@element-plus/icons-vue";
 import { ElDrawer } from "element-plus";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { resourceLink } from "../pages";
 import type { ChatCatalog } from "../chat/source";
 import {
@@ -23,16 +25,27 @@ import {
 } from "../shared/observations";
 import CopyValue from "../shared/CopyValue.vue";
 import PriceTable from "../shared/PriceTable.vue";
-import { multiplierLabel, priceSummary } from "../shared/pricing";
+import { priceSummary, trim } from "../shared/pricing";
+
+import ModelCover from "../reference/ModelCover.vue";
+import ModelTags from "../reference/ModelTags.vue";
+import ModelStats from "../reference/ModelStats.vue";
+import ModelFacts from "../reference/ModelFacts.vue";
+import { useModelProfile } from "../reference/profile";
 
 const props = defineProps<{
+  manage: boolean;
   base: string;
   catalog: ChatCatalog;
   config?: Configuration;
   observe: boolean;
   sample?: Observation["sample"];
 }>();
-const emit = defineEmits<{ use: [model: string, keyId?: string, channel?: string] }>();
+const emit = defineEmits<{
+  refresh: [];
+  use: [model: string, keyId?: string, channel?: string];
+}>();
+const profile = useModelProfile(props.manage);
 const selection = ref("");
 const actionError = ref("");
 watch([selection, () => props.catalog], () => {
@@ -48,16 +61,24 @@ watch(
   { immediate: true }
 );
 const key = computed(() => keys.value.find((k) => k.keyId === selection.value));
-const authorized = computed(
-  () => new Set(Object.values(choices.value).flatMap((c) => Object.keys(c.models)))
-);
+// Until a Key is selected, display free access only when every eligible channel is free.
+const groupOffers = computed(() => {
+  const offers = new Map<string, { free: boolean }>();
+  for (const channel of Object.values(choices.value)) {
+    const free = trim(channel.multiplier) === "0";
+    for (const id of Object.keys(channel.models)) {
+      offers.set(id, { free: free && offers.get(id)?.free !== false });
+    }
+  }
+  return offers;
+});
 function target(id: string) {
   return key.value && eligible(key.value, choices.value, id);
 }
 const sources = computed(() => modelSources(props.sample));
 const journey = useJourney();
 const { query, filter, list, maker } = toRefs(journey.filters.models);
-function tryModel(model: string) {
+function startChat(model: string) {
   actionError.value = "";
   const decision = decide(
     props.catalog,
@@ -76,23 +97,21 @@ function tryModel(model: string) {
     actionError.value = decision.reason;
   }
 }
-const channelsByModel = computed(() => {
-  const index = new Map<string, string[]>();
-  for (const [id, c] of Object.entries(choices.value)) {
-    for (const model of Object.keys(c.models)) {
-      const ids = index.get(model) ?? [];
-      ids.push(id);
-      index.set(model, ids);
-    }
-  }
-  return index;
-});
 const route = useRoute();
+const router = useRouter();
+function inspect(event: MouseEvent, id: string) {
+  if (
+    (event.target as Element).closest("a, button") ||
+    window.getSelection()?.toString()
+  )
+    return;
+  void router.push({ path: "/llm/", query: { model: id } });
+}
 const models = computed(() => {
   const grants = props.catalog.consumptionEnabled
     ? new Set(
         props.catalog.models.filter(
-          (id) => authorized.value.has(id) && (!selection.value || target(id))
+          (id) => groupOffers.value.has(id) && (!selection.value || target(id))
         )
       )
     : new Set(props.catalog.models);
@@ -104,26 +123,29 @@ const models = computed(() => {
   return Array.from(scope, (id) => {
     const item = settings.get(id);
     const aliases = item?.aliases ?? props.catalog.aliases?.[id] ?? [];
+    const maker =
+      item?.modelProvider ??
+      (Object.hasOwn(props.catalog.modelProviders ?? {}, id)
+        ? props.catalog.modelProviders?.[id]
+        : undefined);
+    const video = !!props.catalog.videoModels?.includes(id);
     return {
       id,
       aliases,
-      maker:
-        item?.modelProvider ??
-        (Object.hasOwn(props.catalog.modelProviders ?? {}, id)
-          ? props.catalog.modelProviders?.[id]
-          : undefined),
+      maker,
+      video,
+      title: props.catalog.modelDisplayNames?.[id],
+      makerName: maker && (props.catalog.providerDisplayNames?.[maker] || maker),
+      profile: profile(
+        id,
+        maker,
+        video,
+        prices.value[id],
+        props.catalog.modelProfiles?.[id]
+      ),
       allowed: grants.has(id),
-      video: props.catalog.videoModels?.includes(id),
       playground: playground.has(id),
-      channel: target(id),
-      offer:
-        target(id) ??
-        (channelsByModel.value.get(id)?.length === 1
-          ? channelsByModel.value.get(id)?.[0]
-          : undefined),
-      codingOnly:
-        !props.catalog.videoModels?.includes(id) &&
-        (item?.codingOnly ?? !playground.has(id))
+      channel: target(id)
     };
   });
 });
@@ -131,21 +153,17 @@ const groups = computed<Record<string, typeof models.value>>(() => ({
   全部模型: models.value,
   ...(models.value.some((m) => m.video)
     ? {
-        对话: models.value.filter((m) => !m.video),
+        文本: models.value.filter((m) => !m.video),
         视频: models.value.filter((m) => m.video)
       }
     : {}),
   ...(props.observe && !props.catalog.consumptionEnabled
     ? { 本人已授权: models.value.filter((m) => m.allowed) }
-    : {}),
-  支持试用: models.value.filter((m) => m.playground),
-  仅编码: models.value.filter((m) => m.codingOnly)
+    : {})
 }));
 const visible = computed(() => {
   const search = query.value.trim().toLowerCase();
-  return (
-    groups.value[filter.value as keyof typeof groups.value] ?? models.value
-  ).filter(
+  const matches = (groups.value[filter.value] ?? models.value).filter(
     (m) =>
       (!maker.value || maker.value === m.maker) &&
       [
@@ -153,14 +171,30 @@ const visible = computed(() => {
         m.maker ?? "",
         props.catalog.modelDisplayNames?.[m.id] ?? "",
         props.catalog.providerDisplayNames?.[m.maker ?? ""] ?? "",
+        m.profile.facts.family ?? "",
+        ...m.profile.tags,
         ...m.aliases
       ].some((id) => id.toLowerCase().includes(search))
   );
+  // Give each maker a first appearance before showing more variants in the gallery.
+  if (maker.value || !props.catalog.consumptionEnabled) return matches;
+  const seen = new Set<string>();
+  const first: typeof matches = [],
+    rest: typeof matches = [];
+  for (const m of matches) {
+    (seen.has(m.maker ?? "") ? rest : first).push(m);
+    seen.add(m.maker ?? "");
+  }
+  return first.concat(rest);
 });
 
 const makers = computed(() => [
   ...new Set(models.value.flatMap((m) => (m.maker ? [m.maker] : [])))
 ]);
+watch(selection, () => {
+  if (maker.value && !makers.value.includes(maker.value)) maker.value = "";
+  if (!Object.hasOwn(groups.value, filter.value)) filter.value = "全部模型";
+});
 const detail = computed(() => models.value.find((m) => m.id === route.query.model));
 const quotes = computed(() => {
   const model = detail.value;
@@ -170,62 +204,57 @@ const quotes = computed(() => {
       (!key.value || model.channel === id) && Object.hasOwn(c.models, model.id)
   );
 });
-function tone(name: string | undefined) {
-  return (
-    (
-      {
-        DeepSeek: "blue",
-        Qwen: "purple",
-        Anthropic: "terracotta",
-        Google: "green",
-        Mistral: "orange"
-      } as Record<string, string>
-    )[name ?? ""] ?? ""
-  );
+function guide(model: (typeof models.value)[number]) {
+  return {
+    path: "/llm/guide",
+    query: {
+      model: model.id,
+      keyId: key.value?.keyId
+    }
+  };
 }
 </script>
 <template>
-  <section class="endpoint">
-    <div class="llm-inline"><Connection /><b>对话 API 入口</b></div>
-    <router-link
-      v-if="catalog.videoModels?.length"
-      class="llm-text"
-      :to="{ path: '/llm/guide', query: { model: catalog.videoModels[0] } }"
-      >视频 API 入口</router-link
-    >
-    <div class="endpoint-url">
-      <span>Base URL</span><code>{{ base }}</code
-      ><CopyValue label="Base URL" :value="base" />
-    </div>
-    <router-link to="/llm/guide">接入指南<ArrowRight /></router-link>
-  </section>
   <section class="catalog" :class="{ compact: list }">
-    <div v-if="catalog.consumptionEnabled" class="llm-tools">
-      <label
-        >查看范围
-        <select v-model="selection" aria-label="模型授权范围">
-          <option value="">用户组 · {{ authorized.size }} 个型号</option>
-          <option v-for="k in keys" :key="k.keyId" :value="k.keyId">
-            {{ k.name }} · {{ k.keyId.slice(0, 8) }}
-          </option>
-        </select></label
-      >
-      <small v-if="busy">正在核对用户组和个人 Key…</small>
-      <small v-else-if="error" role="alert"
-        >{{ error }} <button class="llm-text" @click="refresh">重试</button></small
-      >
-      <small v-else-if="groupGap">{{ groupGap }}</small>
-      <small v-else-if="selection && !key">所选 Key 已不可用，请重新选择。</small>
-      <small v-if="!busy && !error && !groupGap && !keys.length"
-        >还没有个人 Key？选择模型后即可创建。</small
-      >
-      <router-link to="/llm/keys">{{
-        keys.length ? "管理 Key" : "创建个人 Key"
-      }}</router-link>
-    </div>
+    <header class="llm-heading">
+      <div class="catalog-title">
+        <h2>模型广场</h2>
+        <label v-if="catalog.consumptionEnabled" class="scope">
+          <Key />
+          <select v-model="selection" aria-label="模型授权范围">
+            <option value="">我的用户组</option>
+            <option v-for="k in keys" :key="k.keyId" :value="k.keyId">
+              {{ k.name }} · {{ k.keyId.slice(0, 8) }}
+            </option>
+          </select>
+        </label>
+      </div>
+      <div class="quick-access">
+        <router-link class="endpoint" to="/llm/guide"
+          ><Reading />API 入口<TopRight
+        /></router-link>
+        <button
+          class="llm-button"
+          aria-label="刷新"
+          title="刷新模型"
+          :disabled="busy"
+          @click="emit('refresh')"
+        >
+          <RefreshRight />
+        </button>
+      </div>
+    </header>
+    <p v-if="busy" class="llm-muted">正在核对用户组和个人 Key…</p>
+    <p v-else-if="error" role="alert" class="llm-warning">
+      {{ error }} <button class="llm-text" @click="refresh">重试</button>
+    </p>
+    <p v-else-if="groupGap" class="llm-muted">{{ groupGap }}</p>
+    <p v-else-if="selection && !key" class="llm-warning">
+      所选 Key 已不可用，请重新选择。
+    </p>
     <p v-if="actionError" class="llm-warning" role="alert">{{ actionError }}</p>
     <header class="model-tools">
-      <div class="gateway-tabs">
+      <div class="gateway-tabs" aria-label="模型分类">
         <button
           v-for="(items, name) in groups"
           :key="name"
@@ -235,111 +264,89 @@ function tone(name: string | undefined) {
           {{ name }} <small>{{ items.length }}</small>
         </button>
       </div>
-      <div class="llm-tools">
+      <div class="filters">
         <label class="gateway-search"
           ><Search /><input
             v-model="query"
             type="search"
-            placeholder="搜索模型、别名或厂商"
+            placeholder="搜索模型、能力或厂商"
             aria-label="搜索模型"
         /></label>
         <select v-model="maker" aria-label="筛选厂商">
           <option value="">全部厂商</option>
-          <option v-for="m in makers" :key="m">{{ m }}</option>
+          <option v-for="m in makers" :key="m" :value="m">
+            {{ catalog.providerDisplayNames?.[m] || m }}
+          </option>
         </select>
         <div class="layout-mode">
-          <button aria-label="卡片视图" :aria-pressed="!list" @click="list = false">
-            <Grid /></button
-          ><button aria-label="列表视图" :aria-pressed="list" @click="list = true">
+          <button
+            aria-label="卡片视图"
+            title="卡片视图"
+            :aria-pressed="!list"
+            @click="list = false"
+          >
+            <Grid />
+          </button>
+          <button
+            aria-label="列表视图"
+            title="列表视图"
+            :aria-pressed="list"
+            @click="list = true"
+          >
             <List />
           </button>
         </div>
       </div>
     </header>
-    <div class="model-results">
-      <article v-for="m in visible" :key="m.id" class="model-card">
-        <div class="card-top">
-          <div :class="['maker-icon', tone(m.maker)]">
-            <span v-if="m.maker">{{ m.maker.slice(0, 1).toUpperCase() }}</span
-            ><Grid v-else />
-          </div>
-          <span class="maker">{{
-            (m.maker && catalog.providerDisplayNames?.[m.maker]) ??
-            m.maker ??
-            "厂商未知"
-          }}</span>
-          <span v-if="m.id === catalog.defaultModel" class="llm-badge primary"
-            >默认</span
-          >
+    <div v-if="visible.length" class="model-results">
+      <article
+        v-for="m in visible"
+        :key="m.id"
+        class="model-card"
+        @click="inspect($event, m.id)"
+      >
+        <ModelCover
+          :id="m.id"
+          :name="m.title"
+          :maker="m.maker"
+          :maker-name="m.makerName"
+          :preferred="m.id === catalog.defaultModel"
+          :compact="list"
+          :to="{ path: '/llm/', query: { model: m.id } }"
+        />
+        <div class="summary">
+          <ModelTags :tags="m.profile.tags" brief />
         </div>
-        <div class="model-identity">
-          <div class="model-name">
-            <router-link
-              :to="{ path: m.video ? '/llm/guide' : '/llm/', query: { model: m.id } }"
-              >{{ catalog.modelDisplayNames?.[m.id] || m.id }}</router-link
-            ><CopyValue label="模型 ID" :value="m.id" />
-          </div>
-          <code
-            v-if="
-              catalog.modelDisplayNames?.[m.id] &&
-              catalog.modelDisplayNames[m.id] !== m.id
-            "
-            >{{ m.id }}</code
-          >
+        <ModelStats :profile="m.profile" />
+        <div v-if="!list && m.aliases.length" class="aliases">
+          <span v-for="alias in m.aliases" :key="alias"
+            >别名 <code>{{ alias }}</code
+            ><CopyValue :value="alias" label="别名"
+          /></span>
         </div>
-        <div class="model-offer">
-          <div class="aliases">
-            <span v-for="alias in m.aliases" :key="alias"
-              >别名 <code>{{ alias }}</code
-              ><CopyValue :value="alias" label="别名"
-            /></span>
-          </div>
-          <small v-if="m.video">Seedance · 文生视频与多模态参考 · 按组授权与计价</small>
-          <small v-else-if="m.offer && choices[m.offer]">
-            {{ choices[m.offer].displayName }} ·
-            {{ multiplierLabel(choices[m.offer].multiplier) }}
-          </small>
-          <router-link
-            v-if="!m.video && catalog.consumptionEnabled && m.allowed"
-            class="model-price"
-            :aria-label="'查看 ' + m.id + ' 的渠道价格'"
-            :to="{ path: '/llm/', query: { model: m.id } }"
-          >
-            {{
-              m.offer && choices[m.offer]
-                ? priceSummary(prices[m.id]?.rates, choices[m.offer].multiplier)
-                : "查看各渠道价格"
-            }}
-            <ArrowRight />
-          </router-link>
-        </div>
-        <div class="model-bottom">
-          <span class="usage-mode">{{
-            !m.allowed ? "未授权" : m.video ? "视频" : m.codingOnly ? "仅编码" : "通用"
-          }}</span>
+        <router-link
+          v-if="m.channel && !m.video && choices[m.channel]"
+          class="model-price"
+          :aria-label="'查看 ' + m.id + ' 的渠道价格'"
+          :to="{ path: '/llm/', query: { model: m.id } }"
+        >
+          当前 Key ·
+          {{ priceSummary(prices[m.id]?.rates, choices[m.channel].multiplier) }}
+          <ArrowRight />
+        </router-link>
+        <small v-if="observe && sources.has(m.id)" class="supply"
+          >采样来源 · {{ [...sources.get(m.id)!].join(" / ") }}</small
+        >
+        <footer class="actions">
           <router-link
             v-if="!m.allowed && observe"
             :to="resourceLink('models', undefined, m.id)"
             >查看模型供给</router-link
           >
-          <div v-if="m.allowed" class="actions">
-            <router-link
-              :to="{
-                path: '/llm/guide',
-                query: {
-                  model: m.id,
-                  keyId: key?.keyId,
-                  client: m.codingOnly ? 'claude' : undefined
-                }
-              }"
-              ><Reading />{{
-                m.video
-                  ? "视频接入指南"
-                  : m.codingOnly
-                    ? "使用 Claude Code"
-                    : "接入应用"
-              }}</router-link
-            >
+          <template v-else-if="m.allowed">
+            <router-link :to="guide(m)"
+              >{{ m.video ? "视频接入指南" : "接入应用" }}<TopRight
+            /></router-link>
             <button
               v-if="m.video && catalog.videoEnabled && !m.channel"
               class="llm-button primary-action"
@@ -350,19 +357,22 @@ function tone(name: string | undefined) {
             >
               创建 Key
             </button>
+            <span
+              v-if="!selection && !m.video && groupOffers.get(m.id)?.free"
+              class="group-free"
+              >本组免费</span
+            >
             <button
               v-if="m.playground"
               class="llm-button primary-action"
               :disabled="busy || !!error"
-              @click="tryModel(m.id)"
+              @click="startChat(m.id)"
             >
-              <VideoPlay />立即试用
+              <ChatLineRound />开始对话
             </button>
-          </div>
-        </div>
-        <small v-if="sample && sources.has(m.id)" class="supply"
-          >采样来源 · {{ [...sources.get(m.id)!].join(" / ") }}</small
-        >
+          </template>
+          <small v-if="!m.allowed">未授权</small>
+        </footer>
       </article>
     </div>
     <div v-if="!visible.length" class="llm-empty">
@@ -397,9 +407,8 @@ function tone(name: string | undefined) {
         <button class="llm-text" @click="journey.joinFor()">选择本人分组</button>
       </div>
     </div>
-    <p v-if="!detail && route.query.model" class="llm-muted">当前目录中没有该模型。</p>
-    <p class="sample-note">
-      模型权限与在线供给相互独立。客户端别名和用量均归属实际模型。
+    <p v-if="!busy && !detail && route.query.model" class="llm-muted">
+      当前目录中没有该模型。
     </p>
   </section>
   <ElDrawer
@@ -407,28 +416,42 @@ function tone(name: string | undefined) {
     :model-value="true"
     class="xa-detail"
     title="模型详情"
-    size="min(550px,100%)"
+    size="min(540px,100%)"
     @close="$router.replace('/llm/')"
   >
     <div class="llm">
-      <div class="detail-title">
-        <h2>{{ catalog.modelDisplayNames?.[detail.id] || detail.id }}</h2>
-        <CopyValue label="模型 ID" :value="detail.id" />
-      </div>
-      <dl class="detail-facts">
-        <dt>模型 ID</dt>
-        <dd>{{ detail.id }}</dd>
-        <dt>模型厂商</dt>
-        <dd>{{ detail.maker ?? "—" }}</dd>
-        <dt>用途</dt>
-        <dd>{{ detail.codingOnly ? "仅编码" : "通用" }}</dd>
-        <dt>客户端别名</dt>
-        <dd>{{ detail.aliases.join("、") || "—" }}</dd>
-        <dt>本人权限</dt>
-        <dd>{{ detail.allowed ? "已授权" : "未授权" }}</dd>
-      </dl>
+      <ModelFacts
+        :profile="detail.profile"
+        :maker="detail.maker"
+        :name="detail.title"
+        :maker-name="detail.makerName"
+      >
+        <div v-if="detail.aliases.length" class="aliases">
+          <span v-for="alias in detail.aliases" :key="alias"
+            >客户端别名 <code>{{ alias }}</code
+            ><CopyValue :value="alias" label="别名"
+          /></span>
+        </div>
+        <div v-if="detail.allowed" class="detail-actions">
+          <button
+            v-if="detail.playground"
+            class="solid-action"
+            :disabled="busy || !!error"
+            @click="startChat(detail.id)"
+          >
+            开始对话
+          </button>
+          <router-link :to="guide(detail)"
+            >{{ detail.video ? "视频接入指南" : "接入指南" }} ↗</router-link
+          >
+        </div>
+      </ModelFacts>
       <template v-if="detail.allowed">
-        <template v-if="quotes.length">
+        <div v-if="!detail.video" class="endpoint-url">
+          <span>Base URL</span><code>{{ base }}</code
+          ><CopyValue label="Base URL" :value="base" />
+        </div>
+        <section v-if="quotes.length">
           <h3>{{ key ? key.name + " 的适用价格" : "按渠道比较价格" }}</h3>
           <section v-for="[id, choice] in quotes" :key="id" class="channel-quote">
             <strong
@@ -440,32 +463,9 @@ function tone(name: string | undefined) {
               :multiplier="choice.multiplier"
             />
           </section>
-        </template>
-        <h3>接入方式</h3>
-        <div class="endpoint-url">
-          <code>{{ base }}</code
-          ><CopyValue label="Base URL" :value="base" />
-        </div>
-        <div class="sdk-name">
-          <span>SDK 模型名称</span><code>{{ detail.id }}</code
-          ><CopyValue label="SDK 模型名称" :value="detail.id" />
-        </div>
-        <div class="detail-actions">
-          <button
-            v-if="detail.playground"
-            class="solid-action"
-            :disabled="busy || !!error"
-            @click="tryModel(detail.id)"
-          >
-            进入 Playground
-          </button>
-
-          <router-link
-            :to="{ path: '/llm/guide', query: { model: detail.id, keyId: key?.keyId } }"
-            >接入指南</router-link
-          >
-        </div>
+        </section>
       </template>
+      <p v-else>未授权</p>
       <router-link v-if="observe" :to="resourceLink('models', undefined, detail.id)"
         >查看资源供给 →</router-link
       >
@@ -473,346 +473,359 @@ function tone(name: string | undefined) {
   </ElDrawer>
 </template>
 <style scoped>
-.model-price {
-  position: relative;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--rv-primary);
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-.model-identity,
-.model-offer {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.model-offer {
+.catalog {
   display: grid;
-  gap: 4px;
-  margin: 8px 0 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  container-type: inline-size;
 }
-.model-price svg {
-  width: 12px;
-}
-.channel-quote {
-  margin: 12px 0;
-  padding: 12px;
-  border: 1px solid var(--rv-border);
-  border-radius: 10px;
-  display: grid;
-  gap: 8px;
-  overflow-wrap: anywhere;
-}
-.channel-quote small {
-  font-weight: 400;
-  color: var(--rv-text-secondary);
-}
+.catalog-title,
+.quick-access,
+.scope,
 .endpoint,
-.endpoint-url,
-.endpoint a,
 .model-tools,
-.card-top,
-.model-name,
-.model-bottom,
-.aliases span,
+.filters,
+.layout-mode,
 .actions,
 .actions a,
-.sdk-name,
-.layout-mode {
+.aliases span,
+.model-price,
+.endpoint-url {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.endpoint {
-  padding: 12px 16px;
-  border: 1px solid var(--rv-border);
-  background: var(--rv-surface);
-  border-radius: 12px;
-  gap: 20px;
-  flex-wrap: wrap;
+.catalog .llm-heading h2 {
+  font-size: 26px;
+  letter-spacing: -0.035em;
+}
+.catalog-title,
+.quick-access {
+  gap: 16px;
+}
+.scope {
+  position: relative;
+  font-size: 13px;
+}
+.scope svg {
+  width: 15px;
+  position: absolute;
+  left: 11px;
+  pointer-events: none;
+  color: var(--rv-text-secondary);
+}
+.scope select {
+  padding: 0 9px 0 29px;
+  max-width: 190px;
+}
+.quick-access .llm-button {
+  padding-inline: 9px;
+}
+.llm .endpoint,
+.llm .actions a {
+  font-size: 13px;
+  color: color-mix(in srgb, var(--rv-text) 40%, var(--rv-text-secondary));
+  font-weight: 500;
+}
+.llm .endpoint:hover,
+.llm .actions a:hover {
+  color: var(--rv-primary);
+  text-decoration: none;
 }
 .endpoint svg,
 .layout-mode svg,
 .actions svg,
-.maker-icon svg {
+.model-price svg {
+  flex: none;
   width: 16px;
 }
-.endpoint .llm-inline svg,
-.usage-mode {
-  color: var(--rv-text-secondary);
-}
-.endpoint a {
-  margin-left: auto;
-  font-size: 13px;
-}
-.endpoint-url,
-.sdk-name {
-  font-size: 13px;
-  color: var(--rv-text-secondary);
-  min-width: 0;
-  flex-wrap: wrap;
-}
-code {
-  font-family: ui-monospace, Consolas, monospace;
-  color: var(--rv-text);
-  overflow-wrap: anywhere;
+.endpoint svg:last-child,
+.actions a svg {
+  width: 13px;
 }
 .model-tools,
-.model-bottom {
+.actions {
   justify-content: space-between;
   flex-wrap: wrap;
 }
 .model-tools {
-  margin: 0 0 15px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--rv-border);
+}
+.model-tools .gateway-tabs {
+  gap: 21px;
+}
+.gateway-tabs button {
+  height: 39px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .gateway-tabs small {
   font-size: 12px;
-  background: var(--rv-bg);
-  padding: 2px 5px;
   border-radius: 5px;
+  padding: 2px 5px;
+  background: var(--rv-bg);
+}
+.gateway-tabs [aria-pressed="true"] small {
+  color: inherit;
+  background: var(--rv-primary-soft);
+}
+.filters {
+  font-size: 13px;
+  gap: 10px;
+}
+.filters select {
+  min-height: 36px;
+  max-width: 150px;
+}
+.filters .gateway-search {
+  width: clamp(180px, 21cqw, 280px);
 }
 .layout-mode {
+  gap: 1px;
   padding: 3px;
-  gap: 0;
-  background: var(--rv-bg);
+  border: 1px solid var(--rv-border-strong);
+  background: var(--rv-surface);
   border-radius: 8px;
-  border: 1px solid var(--rv-border);
 }
 .layout-mode button {
-  background: none;
-  color: var(--rv-text-secondary);
-  border: 0;
   display: grid;
   place-items: center;
-  cursor: pointer;
-  width: 30px;
-  height: 26px;
+  border: 0;
   border-radius: 5px;
+  width: 30px;
+  height: 28px;
+  background: none;
+  color: var(--rv-text-secondary);
+  cursor: pointer;
 }
-.layout-mode button[aria-pressed="true"] {
-  background: var(--rv-surface);
-  box-shadow: 0 1px 4px #17204a18;
+.layout-mode button[aria-pressed="true"],
+.layout-mode button:hover {
   color: var(--rv-primary);
+  background: var(--rv-primary-soft);
 }
 .model-results {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 305px), 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
 }
 .model-card {
-  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 19px 20px 13px;
+  cursor: pointer;
   background: var(--rv-surface);
   border: 1px solid var(--rv-border-strong);
-  border-radius: 14px;
+  border-radius: 15px;
+  overflow: hidden;
   transition:
-    border-color 0.15s,
-    box-shadow 0.15s;
+    box-shadow 0.18s,
+    border-color 0.18s;
 }
-.model-card:hover {
-  border-color: color-mix(in srgb, var(--rv-primary) 58%, var(--rv-border));
-  box-shadow: 0 5px 18px #141a5610;
+.model-card:hover,
+.model-card:focus-within {
+  border-color: color-mix(in srgb, var(--rv-primary) 45%, var(--rv-border));
+  box-shadow: 0 5px 16px #25365c0c;
 }
-.card-top {
-  color: var(--rv-text-secondary);
-  font-weight: 500;
-  gap: 10px;
-  font-size: 14px;
+.summary {
+  padding: 15px 20px 0;
 }
-.card-top .llm-badge {
-  margin-left: auto;
+.model-card > .aliases {
+  margin: 0 20px 12px;
 }
-.maker-icon {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  flex: none;
-  border-radius: 10px;
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--rv-text-secondary);
-  background: var(--rv-bg);
-}
-.maker-icon.blue {
-  background: #e4efff;
-  color: #215cdf;
-}
-.maker-icon.purple {
-  background: #eee8ff;
-  color: #6a44d5;
-}
-.maker-icon.terracotta {
-  background: #ffede3;
-  color: #ad4928;
-}
-.maker-icon.green {
-  background: #d9f6ee;
-  color: #167657;
-}
-.maker-icon.orange {
-  background: #ffebce;
-  color: #925004;
-}
-.model-identity code {
-  font-size: 12px;
-  color: var(--rv-text-secondary);
-}
-.catalog > .llm-tools {
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 15px;
-}
-.catalog > .llm-tools label,
-.catalog > .llm-tools select {
-  max-width: 100%;
-}
-.catalog > .llm-tools a {
-  margin-left: auto;
-}
-.model-name {
-  margin: 10px 0 4px;
-}
-.model-name a {
-  font-size: 18px;
-  font-weight: 650;
-  color: var(--rv-text);
-  letter-spacing: -0.03em;
-}
-.model-name a::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 14px;
-}
-.model-name a:hover {
-  color: var(--rv-primary);
-  text-decoration: none;
-}
-.card-top,
-.model-name,
-.aliases,
-.actions {
-  overflow-wrap: anywhere;
-}
-.actions,
-.aliases span,
-.model-name button {
-  position: relative;
-}
-.aliases {
-  font-size: 12px;
-  color: var(--rv-text-secondary);
-}
-.aliases:empty {
-  display: none;
-}
-.model-bottom {
-  margin-top: auto;
-  border-top: 1px solid var(--rv-border);
-  padding-top: 11px;
-  font-size: 12px;
-  min-height: 44px;
-  row-gap: 8px;
-}
-.actions {
-  gap: 12px;
-  font-size: 13px;
-  flex-wrap: wrap;
-}
-.actions a {
-  gap: 5px;
+.model-stats {
+  margin: 17px 20px;
 }
 .supply {
   font-size: 12px;
+  margin: 0 20px 12px;
   color: var(--rv-text-secondary);
-  margin-top: 6px;
 }
-.sample-note {
-  margin-top: 18px;
+.compact .supply {
+  grid-column: 1/-1;
+  margin: 0;
 }
-@media (min-width: 1100px) {
-  .compact .model-results {
-    grid-template-columns: 1fr;
-    gap: 0;
+.aliases,
+.endpoint-url {
+  font-size: 13px;
+  color: var(--rv-text-secondary);
+  overflow-wrap: anywhere;
+}
+.aliases code,
+.endpoint-url code {
+  font-size: 12px;
+  color: var(--rv-text);
+}
+.model-price {
+  font-size: 12px;
+  margin: 0 20px 13px;
+  line-height: 1.5;
+}
+.actions {
+  border-top: 1px solid var(--rv-border);
+  margin: auto 20px 0;
+  padding: 11px 0;
+  min-height: 55px;
+}
+.group-free {
+  margin-left: auto;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--rv-success) 72%, var(--rv-text));
+}
+.actions a {
+  gap: 4px;
+}
+.model-card .actions button {
+  font-weight: 550;
+}
+.channel-quote {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--rv-border);
+  border-radius: 10px;
+  display: grid;
+  gap: 10px;
+}
+.channel-quote small {
+  font-weight: 400;
+}
+.endpoint-url {
+  padding: 9px 14px;
+  border-radius: 8px;
+  background: var(--rv-bg);
+}
+.endpoint-url span {
+  flex: none;
+}
+.endpoint-url code {
+  flex: 1;
+}
+.compact .model-results {
+  grid-template-columns: 1fr;
+  gap: 9px;
+}
+.compact .model-card {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.2fr) 1fr minmax(272px, 1.6fr) auto;
+  align-items: center;
+  gap: 12px 20px;
+  padding: 16px 18px;
+  border-radius: 10px;
+}
+.compact .summary,
+.compact .model-stats,
+.compact .actions,
+.compact .model-price {
+  margin: 0;
+  padding: 0;
+}
+.compact .model-price {
+  grid-column: 1/-1;
+  grid-row: 2;
+}
+.compact .actions {
+  border: 0;
+  justify-content: flex-end;
+  min-height: 0;
+  min-width: 175px;
+}
+@container (max-width:1020px) {
+  .model-results {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
   }
-  .compact .model-card {
-    display: grid;
-    grid-template-columns: 16% minmax(0, 1fr) minmax(0, 1.25fr) minmax(185px, 24%);
-    align-items: center;
+  .model-tools {
+    gap: 14px;
+  }
+  .model-tools .gateway-tabs {
     gap: 12px;
-    border-radius: 0;
-    padding: 12px 18px;
-  }
-  .compact .model-card:first-child {
-    border-radius: 12px 12px 0 0;
-  }
-  .compact .model-card:last-child {
-    border-radius: 0 0 12px 12px;
-  }
-  .compact .model-card + .model-card {
-    border-top: none;
-  }
-  .compact .model-card > div {
-    margin: 0;
-    padding: 0;
-    border: none;
-  }
-  .compact .model-name {
-    margin: 0;
-  }
-  .compact .supply {
-    grid-column: 2/-1;
-    margin-top: -9px;
-  }
-}
-@media (max-width: 1099px) {
-  .compact .model-results {
-    grid-template-columns: 1fr;
-    gap: 8px;
   }
   .compact .model-card {
-    padding: 12px;
+    grid-template-columns: minmax(0, 1fr) minmax(264px, 1.2fr) auto;
+    gap: 12px;
   }
-  .compact .model-name {
-    margin: 6px 0;
+  .compact .summary {
+    grid-column: 1/-1;
+    grid-row: 2;
   }
-  .compact .aliases {
-    min-height: 0;
-    margin-bottom: 5px;
+  .compact .model-price {
+    grid-row: 3;
+  }
+  .compact .actions {
+    min-width: 0;
   }
 }
-@media (max-width: 610px) {
-  .model-tools .llm-tools {
-    display: grid;
-    grid-template-columns: 1fr auto;
+@container (max-width:835px) {
+  .model-tools .gateway-tabs {
+    order: 1;
+    gap: 18px;
+  }
+  .filters {
     width: 100%;
   }
-  .gateway-search {
-    grid-column: 1/-1;
+  .filters .gateway-search {
+    flex: 1;
+    min-width: 0;
   }
-  .endpoint {
+  .model-tools {
+    padding-bottom: 0;
+  }
+}
+@container (max-width:682px) {
+  .model-results {
+    grid-template-columns: 1fr;
+  }
+  .catalog-title,
+  .quick-access {
     gap: 8px;
-    padding: 14px;
   }
-  .endpoint-url {
-    order: 3;
-    width: 100%;
+  .catalog .llm-heading h2 {
+    font-size: 22px;
+  }
+  .catalog {
+    gap: 12px;
+  }
+  .compact .model-card {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .compact .actions {
+    justify-content: space-between;
+  }
+  .compact .model-price {
+    grid-row: 4;
+  }
+  .filters {
     gap: 5px;
   }
-  .endpoint-url code {
-    flex: 1;
+  .filters select {
+    max-width: 98px;
+    padding-inline: 6px;
   }
-  .model-card {
-    padding: 16px;
+  .layout-mode button {
+    width: 25px;
   }
-  .gateway-tabs {
-    width: 100%;
+  .model-tools .gateway-tabs {
+    gap: 13px;
+  }
+  .model-tools {
+    gap: 6px;
+  }
+}
+@container (max-width:432px) {
+  .quick-access .endpoint {
+    display: none;
+  }
+  .scope select {
+    max-width: 145px;
+  }
+  .gateway-tabs button {
+    font-size: 13px;
+    gap: 2px;
+  }
+  .model-tools .gateway-tabs {
+    gap: 10px;
   }
 }
 </style>

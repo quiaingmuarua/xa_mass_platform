@@ -274,7 +274,7 @@ example names below describe that isolated installation.
    Only Alice receives her login Key. For direct enrollment, **开通新成员**
    issues a one-time login Key for private delivery. A delegated creator
    can only grant their own enabled group. Use **成员分组** for existing members.
-4. **Try the service as Alice.** Sign in at `/llm/`. Choose Flash and **立即试用**,
+4. **Try the service as Alice.** Sign in at `/llm/`. Choose Flash and **开始对话**,
    check the offered scope and issue a Key. Save the one-time token. Continue
    to Playground, check the channel, send and open **查看本次调用**. Match
    the model and Message ID. Use **接入应用** for client configuration.
@@ -499,7 +499,7 @@ Keep the existing model dimension and any affinity pair.
    Members use personal keys for Native and Desktop discovery and inference.
    They keep their platform key for workspace login. The first activation
    locks the maker of every registered model. Use a new actual ID for
-   a different maker. Edit aliases and coding restrictions in the library. Instance `usageType` only describes the resource.
+   a different maker. Edit aliases in the library. Instance `usageType` only describes the resource.
 2. Under **用户与授权 → 用户组**, authorize whole API channels or fixed model subsets.
    Select optional defaults for makers with several channels. Each member can
    choose one of those channels per maker on each key. Removing authorization
@@ -592,14 +592,16 @@ xa:
           enabled: true
 ```
 
-The catalog stores models, aliases and provider mappings in relational tables.
-Reference prices never change model authorization. Workers receive existing business properties only.
+The catalog stores models, aliases and provider mappings in PostgreSQL.
+[Model documents](../README.md#model-library-json) add structured facts to the
+deployment and can update several makers together. Agents can download the
+schema and review before applying. Reference prices never change model
+authorization. Workers receive existing business properties only.
 
 Sign in through the protected HTTPS workspace with `chat.use` and
 `projects.manage` on Project `chat`.
 
-1. Open **模型库** and register each actual ID with its maker. Set coding
-   restrictions, Native aliases and the optional default online. Stable IDs
+1. Open **模型库** and register each actual ID with its maker. Set Native aliases and the optional default online. Stable IDs
    and the maker binding survive later edits. Registering a model alone
    grants no access and starts no Workers.
 2. Create an API channel with a display name, authentication and 1–100
@@ -652,7 +654,7 @@ The [service settings](../web/src/supply/references.ts) supply the reviewed
 destination and authentication. Model candidates come from the
 [bundled snapshot](../README.md#standard-model-reference). New channels start
 with no selected models. Choose the intended exits before **保存渠道**. Resolve ambiguous
-identities and purpose conflicts explicitly or exclude the affected entries.
+identities and maker conflicts explicitly or exclude the affected entries.
 Review maker registrations and possible changes to eligibility for existing
 personal keys before saving. Every account, including the first, selects
 its own subset. A channel mapping alone does not provision capacity.
@@ -668,11 +670,10 @@ Confirm the upstream name for each actual ID and check the resource's
 permitted users, data handling and use. Prefer an existing definition and
 Host reference when appropriate. A matching display name alone proves nothing.
 
-Use dedicated coding-only IDs for Go. Review the restriction in the model
-library before granting the channel. Retain the original client's session
-and review [subscription conditions and balance settings](https://opencode.ai/docs/console/go/).
-The preset does not add a Server policy. Skip the ordinary verification
-request for coding-only service. For local Magpie or Qwen use the existing
+Go and other presets reuse registered model IDs. Check the
+[subscription conditions and balance settings](https://opencode.ai/docs/console/go/)
+before granting a channel. Client recognition never narrows a grant.
+For local Magpie or Qwen use the existing
 Host-address definition and file deployment flow. Never move a local secret
 into a public channel just to simplify setup.
 
@@ -710,7 +711,7 @@ and billing terms before connecting.
    references. Review any incompatible mapping in **API 渠道**. To withdraw
    supply, disable the affected instance and let its executions drain.
 5. Enable each intended instance explicitly. Review model registration,
-   coding restrictions and group grants separately. Original users,
+   channel mappings and group grants separately. Original users,
    aliases, quotas and other channels are unchanged by discovery.
 
 The Project management operation POST `/api/v1/llm/supply/magpie/discover` accepts
@@ -1088,8 +1089,7 @@ normal resolution. Do not publish internal names to external resolvers.
    a 15 s call timeout and a 64 KiB response limit. Only the check result and
    model evidence are shown. This direct check bypasses Task creation and
    Usage. It does not enable the instance. Do not repeat an uncertain request
-   without checking with the supplier. Coding-only supply requires an eligible
-   coding client for inference.
+   without checking with the supplier.
 5. Confirm the address and enable. Compare installed routes, Worker samples
    and scheduling observations separately. Try Playground and follow the
    Message ID into Usage to identify the selected instance. Other instances
@@ -1655,7 +1655,7 @@ service or restore a partial Redis snapshot.
 
 ## Native Messages
 
-Register each model once under 模型库. Set aliases, coding-only use and
+Register each model once under 模型库. Set aliases and
 an optional default online. The deployment's candidate-count (1–1000, default 32)
 covers the Pool. Keep the RPC Channel stable in a scope. Changing it requires
 explicit reassembly. Do not start a new Host against
@@ -1684,7 +1684,7 @@ the [delivered result](../README.md#turn-evidence) separately from discovery.
 For a separate resource machine, start from the
 [standalone Worker example](../worker-host/packaging/chat_host_assets/worker.example.json).
 For OpenCode Go, export your reviewed fixed channel, including its exact
-mapping and revision. Choose the authorized coding models for this instance.
+mapping and revision. Choose the authorized models for this instance.
 Keep the Worker Provider key and upstream key in separate private files.
 Run [channel review](#cut-over-a-host), obtain approval and start the Host.
 
@@ -1692,5 +1692,5 @@ Use `bearer` for the OpenCode Go origin or `x-api-key` for an upstream
 requiring that header. Only the Host sets it. For personal Go coding tasks,
 check current model access and disable Use balance before running. Pass the
 original Claude Code or OpenCode User-Agent and matching native session header.
-The optional SDK session header cannot establish coding-client eligibility. See the
+Optional session headers affect Provider affinity only. See the
 [Go subscription conditions](https://opencode.ai/docs/console/go/).

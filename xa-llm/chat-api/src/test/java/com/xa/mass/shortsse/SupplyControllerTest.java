@@ -21,9 +21,9 @@ class SupplyControllerTest {
     private final TaskCaller admin = caller("operator-accounting", List.of("chat.use", "runtime.view","projects.manage"), CHAT);
     private final ManagedBuiltInChatHost host = mock(ManagedBuiltInChatHost.class);
     private final ChatResources resources = ChatResources.declare("a", List.of(
-            new ChatResources.Declaration("a", false, List.of("alias")),
-            new ChatResources.Declaration("code", true, null),
-            new ChatResources.Declaration("restricted", false, null)), 32, 64, 60000);
+            new ChatResources.Declaration("a", List.of("alias")),
+            new ChatResources.Declaration("code", null),
+            new ChatResources.Declaration("restricted", null)), 32, 64, 60000);
     private final SupplyController controller = new SupplyController(Optional.of(host), resources);
     private final MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -36,6 +36,25 @@ class SupplyControllerTest {
         var request = new MockHttpServletRequest();
         request.setContent(json.getBytes(StandardCharsets.UTF_8));
         return request;
+    }
+
+    @Test void modelLibraryUsesManagementScopeAndStrictBoundedDocuments(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root) throws Exception {
+        try (var pg = new com.xa.mass.worker.javase.LlmTestDatabase(root); var defs = pg.definitions()) {
+            var control = new SupplyController(Optional.empty(), resources, Optional.of(defs));
+            for (var denied : List.of(caller("admin",List.of("chat.use"),CHAT),caller("admin",ACCESS,List.of()))) {
+                assertThatThrownBy(() -> control.library(denied,request(""),response)).isInstanceOf(ServerException.class);
+                assertThatThrownBy(() -> control.librarySchema(denied,request(""),response)).isInstanceOf(ServerException.class);
+                assertThatThrownBy(() -> control.reviewLibrary(denied,request("{}"),response)).isInstanceOf(ServerException.class);
+                assertThatThrownBy(() -> control.applyLibrary(denied,request("{}"),response)).isInstanceOf(ServerException.class);
+            }
+            assertThat(control.librarySchema(admin,request(""),response)).containsKey("$schema");
+            assertThat(control.library(admin,request(""),response).document().models()).isEmpty();
+            assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
+            assertThatThrownBy(() -> control.reviewLibrary(admin,request(" ".repeat(131073)),response))
+                    .hasMessageContaining("request_too_large");
+            assertThatThrownBy(() -> control.reviewLibrary(admin,request("{\"revision\":0,\"revision\":0}"),response))
+                    .hasMessageContaining("invalid_model_library");
+        }
     }
 
     @Test void discoveryRequiresManagementGrantsAndBothStores() {
@@ -164,8 +183,8 @@ class SupplyControllerTest {
         verifyNoInteractions(host);
     }
 
-    @Test void verificationRequiresAnAllowedOrdinaryActualModel() {
-        for (var model : List.of("alias", "code", "future")) {
+    @Test void verificationRequiresARegisteredActualModel() {
+        for (var model : List.of("alias", "future")) {
             var body = request("{\"revision\":2,\"model\":\"" + model + "\"}");
             assertThatThrownBy(() -> controller.verifyInstance(admin, "one", body, response))
                     .isInstanceOf(Failure.class).hasMessageContaining("model_denied");

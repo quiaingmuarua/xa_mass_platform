@@ -110,7 +110,6 @@ it("distinguishes platform entry denial from a revoked login, missing grant or d
   session.dispose();
 });
 it.each([
-  ["coding_only", "编码客户端"],
   ["channel_required", "选择获准的渠道"],
   ["model_not_granted", "用户组的模型范围"],
   ["group_disabled", "用户组已停用"],

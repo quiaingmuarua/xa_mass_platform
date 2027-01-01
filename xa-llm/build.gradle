@@ -10,7 +10,7 @@ sourceSets {
     test.java.setSrcDirs(['chat-api/src/test/java', 'video-api/src/test/java'])
 }
 tasks.named('processResources') {
-    from('web/src/reference') { include 'models.catalog', 'LICENSE.models.dev' }
+    from('web/src/reference') { include 'models.catalog', 'LICENSE.models.dev', 'model-library.schema.json' }
 }
 dependencies {
     implementation platform(SpringBootPlugin.BOM_COORDINATES)

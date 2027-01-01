@@ -104,6 +104,33 @@ class ConsumptionTest {
         });
     }
 
+    @Test void profileChangesKeepExistingGrantsAndPendingKeyFormsValid() {
+        try (var defs = definitions(); var c = open(defs)) {
+            configure(defs);
+            assign(c,"direct");
+            var key = issue(c,Map.of("name","active")).key();
+            var pending = c.access("alice");
+            var selection = c.new Selection("alice",c.scope("alice",key.keyId()),"flash");
+            var terms = selection.requireActive();
+            var before = defs.catalog();
+            var body = new java.util.HashMap<String,Object>();
+            body.put("revision",before.directory().revision());
+            body.put("profileRevision",before.directory().profileRevision());
+            body.put("document",Map.of("schemaVersion",1L,"models",List.of(Map.of("id","flash",
+                    "modelProvider","one","kind","chat","displayName","New title",
+                    "profile",Map.of("capabilities",Map.of("reasoning",true))))));
+            body.put("confirmation",defs.reviewLibrary(body).confirmation());
+            var after = defs.applyLibrary(body);
+            assertThat(after.revision()).isEqualTo(before.directory().revision());
+            assertThat(after.apiProviders()).isEqualTo(before.directory().apiProviders());
+            assertThat(defs.catalog().names()).isSameAs(before.names());
+            assertThat(selection.requireActive()).isEqualTo(terms);
+            assertThat(c.access("alice")).isEqualTo(pending);
+            assertThat(c.issue("alice",null,Map.of("name","new","authorization",pending.authorization(),
+                    "assignments",Map.of("one","direct"))).key().assignments()).containsEntry("one","direct");
+        }
+    }
+
     @Test void priceIsFrozenOnFinalAdmissionAndOnlyTheChangedGrantIsWritten() throws Exception {
         var model = "flash";
         try (var defs = definitions(); var c = open(defs)) {

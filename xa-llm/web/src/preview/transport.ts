@@ -12,7 +12,9 @@ import type { Action } from "../supply/managed";
 import { usagePreview } from "./usageHistory";
 import { previewUsage } from "../usage/preview";
 import type { Demo } from "./data";
-import { indexSnapshot } from "../reference/catalog";
+import { previewReference, planLibrary, exportLibrary } from "./library";
+import { libraryPath } from "../reference/library";
+import schema from "../reference/model-library.schema.json";
 import { suggested, suggestions } from "../reference/pricing";
 import type { Price } from "../shared/pricing";
 
@@ -25,7 +27,6 @@ function confirmationToken(payload: unknown): string {
 }
 
 export function createPreviewTransport(demo: Demo): WorkspaceTransport {
-  let reference: ReturnType<typeof indexSnapshot> | undefined;
   const { customers } = demo;
   const enrollments = enrollmentPreview(demo);
   const invites = new Map<string, Management["invitation"]>();
@@ -174,9 +175,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
     if (pathname === "/consumption" && !body) {
       const group = demo.groups.groupFor(userId);
       const channels = demo.choicesFor(userId);
-      reference ??= indexSnapshot(
-        JSON.parse((await import("../reference/models.catalog?raw")).default)
-      );
+      const reference = await previewReference();
       const prices: Record<string, Price> = Object.create(null);
       for (const channel of Object.values(channels))
         for (const [model, maker] of Object.entries(channel.models)) {
@@ -604,6 +603,22 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       return cloneJson(demo.managed());
     }
 
+    const library = "/supply" + libraryPath;
+    if (pathname === library && !body)
+      return cloneJson(exportLibrary(demo.data.value.directory));
+    if (pathname === library + "/schema" && !body) return cloneJson(schema);
+    if ((pathname === library + "/review" || pathname === library + "/apply") && body) {
+      const { revision, profileRevision, document } = body;
+      const { next, changes } = planLibrary(demo.data.value, body);
+      const confirmation = confirmationToken({ revision, profileRevision, document });
+      if (pathname.endsWith("/review"))
+        return { revision, profileRevision, changes, confirmation };
+      if (confirmation !== body.confirmation)
+        throw new WorkspaceApiError("revision_conflict", 409);
+      demo.data.value = next;
+      return cloneJson(next.directory);
+    }
+
     // Supply definitions
     if (pathname === "/supply/definitions" && !body) {
       return cloneJson(demo.data.value.directory);
@@ -664,7 +679,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       delete values.id;
       delete values.revision;
       delete values.confirmation;
-      return cloneJson(demo.define(kind, id, values, rev, !!values.codingOnly));
+      return cloneJson(demo.define(kind, id, values, rev));
     }
 
     if (pathname.startsWith("/supply/definitions/desktop/") && body) {

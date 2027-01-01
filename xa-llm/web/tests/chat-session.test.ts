@@ -100,11 +100,12 @@ it("bounds complete pairs and preserves incomplete output only in the UI", () =>
   ).toHaveLength(17);
 });
 
-it("blocks coding-only models even if a stale conversation selects one", async () => {
+it("blocks video models even if a stale conversation selects one", async () => {
   const stream = vi.fn();
   const session = createChatSession({
     catalog: async () => ({
       models: ["go", "local"],
+      videoModels: ["go"],
       playgroundModels: ["local"],
       defaultModel: "go"
     }),

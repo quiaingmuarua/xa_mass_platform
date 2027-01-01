@@ -234,7 +234,6 @@ final class MessagesResponse {
             case "group_disabled" -> "Your model group is disabled.";
             case "channel_required" -> "Select an available channel for this maker on your personal API key.";
             case "model_not_granted" -> "Check the models allowed for your personal key's selected channel.";
-            case "coding_only" -> "This model requires a supported coding client.";
             case "channel_changed" -> "Refresh the selected key and channel before submitting.";
             case "channel_denied" -> "Your key or channel access changed. Check your current assignments.";
             default -> null;

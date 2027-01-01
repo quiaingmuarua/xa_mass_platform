@@ -41,7 +41,7 @@ class ManagedSupplyTest {
 
     private ManagedBuiltInChatHost open(ManagedOrigin origin) {
         var resources = ChatResources.declare("actual", List.of(
-                new ChatResources.Declaration("actual", false, null)), 32, 64, 60000);
+                new ChatResources.Declaration("actual", null)), 32, 64, 60000);
         return pg().host(resources,HOST,pg().consumption(pg().definitions(),null),new OfficialQuotas(null),origin);
     }
 

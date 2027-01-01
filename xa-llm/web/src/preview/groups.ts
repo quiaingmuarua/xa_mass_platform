@@ -15,6 +15,7 @@ import { validId } from "../supply/summary";
 import { standardMultiplier, trim } from "../shared/pricing";
 
 type SavedGroup = ModelGroup & { groupIdentity: string };
+const localQwenMultiplier = "0.0000";
 
 const initialUsers = [
   { id: "1000", name: "平台管理员" },
@@ -37,7 +38,8 @@ function seed(prepared: boolean, video: boolean): SavedGroup[] {
         scope: "selected",
         ...(r.channel === "video" ? { videoEnabled: true } : {}),
         models: [],
-        multiplier: standardMultiplier
+        multiplier:
+          r.channel === "local-qwen" ? localQwenMultiplier : standardMultiplier
       }).models.push(...r.models);
     return {
       id,
@@ -64,8 +66,8 @@ function seed(prepared: boolean, video: boolean): SavedGroup[] {
     ...(prepared
       ? [
           group("coding", "编码订阅", {
-            Zhipu: route("opencode-go", "glm-5.3-coding"),
-            Moonshot: route("opencode-go", "kimi-k3.1-pro-coding")
+            Zhipu: route("opencode-go", "glm-5.3"),
+            Moonshot: route("opencode-go", "kimi-k3.1-pro")
           })
         ]
       : [])
@@ -301,6 +303,13 @@ export function createGroupAccess(
     };
   }
   function restore(previous: ReturnType<typeof snapshot>) {
+    // A price-only edit keeps the routing revision. Unlike the seed, every
+    // reviewed group has an explicit billing policy, even in observation mode.
+    const preset = previous.directory.find(
+      (g) => g.id === "default" && g.revision === 1 && g.chargeCredits == null
+    );
+    const qwen = preset?.channels["local-qwen"];
+    if (qwen?.multiplier === standardMultiplier) qwen.multiplier = localQwenMultiplier;
     directory.value = previous.directory;
     recommended.value = previous.recommended;
     members.value = new Map(previous.members);

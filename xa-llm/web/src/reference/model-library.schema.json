@@ -1,0 +1,295 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "XA LLM model library v1",
+  "description": "Upsert one batch at a time. Omitted fields are preserved. Null removes an optional override. Arrays replace the previous list. No credentials or prices.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "modelProviders": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/modelProvider"
+      },
+      "description": "At most 100 entries per import. Exports include all registered entries."
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/model"
+      },
+      "description": "At most 100 entries per import. Exports include all registered entries."
+    }
+  },
+  "required": ["schemaVersion", "models"],
+  "$defs": {
+    "makerId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-zA-Z0-9_-]+$"
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^(?!\\s)(?!.*\\s$)[^\\u0000-\\u001f\\u007f-\\u009f]+$"
+    },
+    "modelProvider": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/makerId"
+        },
+        "displayName": {
+          "$ref": "#/$defs/label"
+        }
+      },
+      "required": ["id", "displayName"]
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^(?![.]{1,2}(?:/|$))[a-zA-Z0-9_.-]+(?:/(?![.]{1,2}(?:/|$))[a-zA-Z0-9_.-]+)*$"
+        },
+        "modelProvider": {
+          "$ref": "#/$defs/makerId"
+        },
+        "displayName": {
+          "$ref": "#/$defs/label",
+          "description": "Required for a new model. Omit to preserve the current name."
+        },
+        "kind": {
+          "enum": ["chat", "video"]
+        },
+        "profile": {
+          "$ref": "#/$defs/profile"
+        }
+      },
+      "required": ["id", "modelProvider", "kind"],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "chat"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "profile": {
+                "properties": {
+                  "specifications": {
+                    "properties": {
+                      "resolutions": {
+                        "type": "null"
+                      },
+                      "minDurationSeconds": {
+                        "type": "null"
+                      },
+                      "maxDurationSeconds": {
+                        "type": "null"
+                      },
+                      "aspectRatios": {
+                        "type": "null"
+                      }
+                    }
+                  },
+                  "outputModalities": {
+                    "contains": {
+                      "const": "text"
+                    },
+                    "items": {
+                      "enum": ["text", "image", "audio"]
+                    }
+                  },
+                  "capabilities": {
+                    "properties": {
+                      "audioGeneration": {
+                        "type": "null"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "video"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "profile": {
+                "properties": {
+                  "specifications": {
+                    "properties": {
+                      "contextWindow": {
+                        "type": "null"
+                      },
+                      "maxInputTokens": {
+                        "type": "null"
+                      },
+                      "maxOutputTokens": {
+                        "type": "null"
+                      }
+                    }
+                  },
+                  "outputModalities": {
+                    "contains": {
+                      "const": "video"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "modalities": {
+      "type": ["array", "null"],
+      "minItems": 1,
+      "maxItems": 4,
+      "uniqueItems": true,
+      "items": {
+        "enum": ["text", "image", "audio", "video"]
+      }
+    },
+    "profile": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "family": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^(?!\\s)(?!.*\\s$)[^\\u0000-\\u001f\\u007f-\\u009f]+$"
+        },
+        "releasedAt": {
+          "type": ["string", "null"],
+          "format": "date",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "inputModalities": {
+          "$ref": "#/$defs/modalities"
+        },
+        "outputModalities": {
+          "$ref": "#/$defs/modalities"
+        },
+        "specifications": {
+          "$ref": "#/$defs/specifications"
+        },
+        "capabilities": {
+          "$ref": "#/$defs/capabilities"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      }
+    },
+    "specifications": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "contextWindow": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "maxInputTokens": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "maxOutputTokens": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "resolutions": {
+          "type": ["array", "null"],
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[1-9][0-9]{1,4}p|[1-9][0-9]?[kK])$"
+          }
+        },
+        "minDurationSeconds": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 86400
+        },
+        "maxDurationSeconds": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 86400
+        },
+        "aspectRatios": {
+          "type": ["array", "null"],
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,3}:[1-9][0-9]{0,3}$"
+          }
+        }
+      },
+      "description": "Token limits apply to chat. Resolutions, durations in seconds and aspect ratios apply to video."
+    },
+    "capabilities": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "reasoning": {
+          "type": ["boolean", "null"]
+        },
+        "toolCalling": {
+          "type": ["boolean", "null"]
+        },
+        "structuredOutput": {
+          "type": ["boolean", "null"]
+        },
+        "audioGeneration": {
+          "type": ["boolean", "null"]
+        }
+      }
+    },
+    "source": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^https://(?![^/]*\\.(?:local|localhost|internal|lan)(?:/|$))[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}(?:/[^?#\\\\\\s]*)?$",
+          "format": "uri"
+        },
+        "asOf": {
+          "type": ["string", "null"],
+          "format": "date",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        }
+      },
+      "required": ["url"]
+    }
+  }
+}

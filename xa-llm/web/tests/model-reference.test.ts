@@ -23,9 +23,9 @@ const empty: Directory = {
   desktopMappings: {}
 };
 const endpoint = "https://magpie.example.com/v1/messages";
-const listed = (modelId: string, codingOnly = false) => ({
+const listed = (modelId: string) => ({
   modelId,
-  codingOnly,
+
   allowed: true,
   restricted: false,
   target: { model: [modelId] },
@@ -127,43 +127,37 @@ describe("bundled models.dev directory", () => {
     expect(
       guess({
         ...deployed,
-        actualModels: { "claude-haiku-5-5-coding": { modelProvider: "Anthropic" } }
+        actualModels: { "anthropic/claude-haiku-5-5": { modelProvider: "Anthropic" } }
       }).actual
     ).toBe("");
-    const db = localIndex(empty, [listed("claude-haiku-5-5", true)]);
+    const db = localIndex(empty, [listed("claude-haiku-5-5")]);
     expect(
-      db.prepare(reference.models.get("anthropic/claude-haiku-5-5")!, "native", false)
-        .issue
-    ).toContain("用途");
+      db.prepare(reference.models.get("anthropic/claude-haiku-5-5")!, "native").issue
+    ).toBe("");
   });
-  it("claims ownerless published IDs explicitly and preserves coding isolation", () => {
-    const catalog = [
-      listed("glm-5.3-coding", true),
-      listed("kimi-k3.1-pro-coding", true)
-    ];
+  it("uses the same stable ID for subscription and direct channels", () => {
+    const catalog = [listed("glm-5.3"), listed("kimi-k3.1-pro")];
     const local = localIndex(empty, catalog);
     const go = reference.providers.get("opencode-go")!;
     const rows = ["glm-5.3", "kimi-k3.1-pro"].map(
-      (id) => local.prepare(go.get(id)!.model!, id, true).row
+      (id) => local.prepare(go.get(id)!.model!, id).row
     );
-    const plan = inspect(rows, empty, catalog, true, true);
+    const plan = inspect(rows, empty, catalog, true);
     expect(plan.problems).toEqual([]);
     expect(plan.mapping).toEqual({
-      "glm-5.3-coding": "glm-5.3",
-      "kimi-k3.1-pro-coding": "kimi-k3.1-pro"
+      "glm-5.3": "glm-5.3",
+      "kimi-k3.1-pro": "kimi-k3.1-pro"
     });
     expect([...plan.makers.keys()]).toEqual(["Zhipu", "Moonshot"]);
     const conflict = [{ ...catalog[0], modelProvider: "PrivateLab" }, catalog[1]];
-    expect(inspect(rows, empty, conflict, true, true).problems.join()).toContain(
+    expect(inspect(rows, empty, conflict, true).problems.join()).toContain(
       "PrivateLab"
     );
-    expect(
-      inspect(rows, empty, [listed("glm-5.3-coding")], true, true).problems.length
-    ).toBeGreaterThan(0);
+    expect(inspect(rows, empty, [listed("glm-5.3")], true).problems.length).toBe(0);
     const haiku = reference.models.get("anthropic/claude-haiku-5-5")!;
-    expect(
-      localIndex(empty, published).prepare(haiku, haiku.id, false).row.actual
-    ).toBe(haiku.id);
+    expect(localIndex(empty, published).prepare(haiku, haiku.id).row.actual).toBe(
+      haiku.id
+    );
   });
   it("shows the exact destination, refuses credentials, private literals and unrelated paths", () => {
     for (const path of ["", "/", "/v1", "/v1/messages"])

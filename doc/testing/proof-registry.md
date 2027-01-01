@@ -34,6 +34,7 @@ contracts and architecture guards.
 | [Managed Result observation](../../server_jvm/README.md#managed-task-call) | Server tests cover mixed local and servlet recipients, independent admission, wake and fallback, cancellation before and during consumption, uncertain takes and shutdown. Short SSE and Chat Provider exercise receipt handoff over the real execution path. |
 | [Local streaming RPC](../../server_jvm/README.md#local-streaming-rpc) | Server exercises single-reader callbacks without Servlet, bounded reservations, verified route and private receipt admission. Runtime Boundary exercises a standalone raw caller. Chat Provider checks private delivery, native responses and consumer outcomes. |
 | [XA LLM resource admission](../../xa-llm/deployment/README.md#resource-admission) | CodingSessionTest checks model and affinity dimensions. ChatTurnContractTest verifies one binding lookup, actual model queries and shared refill without Task preparation. ScenarioArchitectureTest protects the application boundary. |
+| [Model library](../../xa-llm/README.md#model-library-json) | ModelLibraryTest checks PostgreSQL batch rollback, revision conflicts, clearing and restart. ConsumptionTest checks that a profile edit preserves a pending Key grant and admitted terms. ChatTurnContractTest verifies scoped model facts and explicit overrides. RuntimeDatabaseTest verifies migration of existing models. |
 | [Desktop client and keys](../../xa-llm/acceptance/README.md#desktop-gateway) | DesktopTest checks eligibility before pagination and submission. ConsumptionTest protects ordered migration, target confirmation, withdrawal and restart. The workspace checks client, actual and outbound names in one form, explicit maker registration, recovery after partial saves, preservation of unrelated aliases, shared entry confirmation, legacy links, key selection and revocation. Verify real Desktop separately from SDK and proxy tests. |
 | [Invited signup](../../xa-llm/README.md#invited-customers) | PlatformWalletTest verifies competing transfers, rollback and unknown commits. The [packaged Usage proof](../../xa-llm/acceptance/README.md#persistent-usage) follows direct and agent links through verified identity, first Key, model delivery, attribution, budget, replay and recovery. |
 | [Browser login](../../server_jvm/README.md#browser-login) | BrowserSessionsTest controls expiry and capacity. PostgresUserDirectoryTest covers competing links, independent credentials, restart and disabled users. The [packaged Usage check](../../xa-llm/acceptance/README.md#personal-consumption) uses private OAuth and OIDC exchanges, TLS and browser tabs. Public provider configuration needs separate authorized acceptance. |
@@ -387,8 +388,10 @@ physical effects. State and permission edge cases remain Android Host tests.
   cross-Host search, paging and instance-only results for 200 simulated remote
   accounts. Provider reads skip connection and scheduling queries. Definition
   lists skip Worker samples and managed Host reads. Coverage includes
-  registering a maker with multiple models, mixed suggestions and pasted IDs,
-  duplicate and ownership checks, readback after a lost response, full channel templates,
+  single-transaction model imports, mixed suggestions and pasted IDs, duplicate and
+  ownership checks, stale review and readback after a lost response. Model library
+  and OpenAPI tests check the same document, capability fields, scoped exports and
+  explicit clearing of local overrides. The workspace also covers full channel templates,
   preconfigured channels without implicit grants or accounts, multi-maker
   selection, removal and restoration of edited outbound names, independent
   account subsets and checking the adopted target before credential submission.
@@ -407,11 +410,11 @@ physical effects. State and permission edge cases remain Android Host tests.
   check cursor continuity, sample boundaries, first-text P90, median end-to-end
   speed and token-weighted cache reads with incomplete reports.
   [Resource experience](../../xa-llm/web/tests/resource-experience.test.ts) checks
-  safe return links, channel isolation, bounded samples, publication independent
-  of supply, default activation in the simulated catalog, explicit disable and
-  re-enable with preserved coding restrictions, and immutable personal call evidence.
+  safe return links, channel isolation, bounded samples, registration independent
+  of supply, chat eligibility across clients, video exclusion and immutable
+  personal call evidence.
   [Provider onboarding](../../xa-llm/web/tests/provider-onboarding.test.ts)
-  checks preset targets, staged model identities, independent accounts,
+  checks preset targets, atomic batch registration, stale drafts, independent accounts,
   explicit grants and the channel-wide key scope. The separate
   [controlled browser check](../../xa-llm/acceptance/README.md#provider-onboarding-in-the-browser)
   follows production setup through the Host, Playground, SDK and Usage.

@@ -78,8 +78,7 @@ describe("document-local resource declarations", () => {
     const listingData = {
       id: "studio",
       maker: "Example",
-      aliases: ["public-studio"],
-      coding: false
+      aliases: ["public-studio"]
     };
     const created = changeChannel(data, route, { type: "channels" });
     const supplied = changeInstance(created, p, instance);
@@ -133,12 +132,12 @@ describe("document-local resource declarations", () => {
       expect(demo.records.value[0].upstreamRequestModel).toBe("vendor/new");
       const old = changeListing(
         demo.data.value,
-        { ...listingData, coding: true },
+        { ...listingData, aliases: ["studio-alt"] },
         { ...listing, id: "studio" },
         false
       );
       expect(old.instances).toBe(supplied.instances);
-      expect(catalogOf(old, false).playgroundModels).not.toContain("studio");
+      expect(catalogOf(old, false).playgroundModels).toContain("studio");
       const restored = changeListing(
         old,
         listingData,
@@ -306,7 +305,7 @@ it("applies only a current unauthorized configuration read to the captured login
     fetcher.mockRestore();
   }
 });
-it("lists every prepared model once and preserves coding restrictions across label edits", async () => {
+it("lists every prepared chat model once and retains access across label edits", async () => {
   const demo = createDemo();
   for (const scenario of [true, "fleet", false] as const) {
     demo.reset(scenario);
@@ -316,9 +315,9 @@ it("lists every prepared model once and preserves coding restrictions across lab
     expect(catalog.models).toEqual(
       expect.arrayContaining(Object.keys(d.directory.actualModels))
     );
-    expect(catalog.playgroundModels).toContain("claude-haiku-5-5-general");
-    for (const id of ["glm-5.3-coding", "kimi-k3.1-pro-coding", "claude-haiku-5-5"])
-      expect(catalog.playgroundModels).not.toContain(id);
+    expect(catalog.playgroundModels).toContain("claude-haiku-5-5");
+    for (const id of ["glm-5.3", "kimi-k3.1-pro", "claude-haiku-5-5"])
+      expect(catalog.playgroundModels).toContain(id);
   }
   const before = demo.data.value;
   const id = "claude-haiku-5-5";
@@ -331,21 +330,21 @@ it("lists every prepared model once and preserves coding restrictions across lab
     { modelProvider: "Anthropic", displayName: "Updated" },
     before.directory.revision
   );
-  expect(catalogOf(demo.data.value, false).playgroundModels).not.toContain(id);
+  expect(catalogOf(demo.data.value, false).playgroundModels).toContain(id);
   expect(available()[id]).toBe("Anthropic");
   expect(demo.data.value.models).toEqual(before.models);
 });
-it("keeps unknown and coding-only models out of preview calls", async () => {
+it("keeps unknown models and client aliases out of preview calls", async () => {
   const demo = createDemo(),
     source = demo.source("alice", false, false);
   demo.data.value = {
     ...demo.data.value,
     models: demo.data.value.models.filter((m) => m.id !== "future-model")
   };
-  for (const id of ["future-model", "qwen-coder", "claude-sonnet-5"]) {
+  for (const id of ["future-model", "claude-sonnet-5"]) {
     await expect(
       source.stream(id, [], new AbortController().signal, {}, vi.fn())
-    ).rejects.toThrow(/未开放/);
+    ).rejects.toThrow("当前模型无法在 Playground 中对话");
   }
   expect(demo.records.value).toHaveLength(76);
 });
@@ -380,6 +379,53 @@ describe("personal consumption", () => {
       query: {}
     });
   });
+  it("binds free Local Qwen chat to the adopted channel and never borrows an unqualified route", async () => {
+    const demo = createDemo({ strict: true });
+    const { key } = issued.parse(
+      demo.consumer("first", "/keys", {
+        name: "Local",
+        assignments: { Qwen: "local-qwen" }
+      })
+    );
+    const channel = demo.data.value.channels.find((c) => c.id === "local-qwen")!;
+    expect(channel).toMatchObject({
+      definitionId: "local-qwen",
+      definitionRevision: 1,
+      anonymous: true
+    });
+    expect(demo.choicesFor("first")["local-qwen"].multiplier).toBe("0.0000");
+    const source = demo.source("first", false, false);
+    const send = (id: string) =>
+      source.stream(
+        id,
+        [{ role: "user", content: "hello" }],
+        new AbortController().signal,
+        {},
+        vi.fn(),
+        undefined,
+        key.keyId,
+        "local-qwen"
+      );
+    await send("qwen3-1.7b");
+    expect(demo.records.value[0]).toMatchObject({
+      actualApiProvider: "local-qwen",
+      model: "qwen3-1.7b",
+      consumptionKeyId: key.keyId,
+      appliedDefinitionRevision: 1,
+      receiptVerified: true,
+      terminalWritten: true
+    });
+    await send("qwen-coder");
+    expect(demo.records.value[0]).toMatchObject({
+      actualApiProvider: "local-qwen",
+      model: "qwen-coder",
+      consumptionKeyId: key.keyId,
+      receiptVerified: true
+    });
+    delete channel.definitionId;
+    await expect(send("qwen3-0.6b")).rejects.toThrow("绑定超时");
+  });
+
   it("keeps provider spellings at the upstream boundary in preview", async () => {
     const demo = createDemo();
     const { key } = issued.parse(

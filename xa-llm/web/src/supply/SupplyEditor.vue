@@ -147,7 +147,7 @@ const changeVideo = computed(
   () => !!old?.video && stopVideo.value !== old.video.stopped
 );
 const allowed = props.catalog.filter(
-  (m) => (old?.video || (m.allowed && !m.codingOnly)) && old?.models.includes(m.modelId)
+  (m) => (old?.video || m.allowed) && old?.models.includes(m.modelId)
 );
 const model = ref(allowed[0]?.modelId ?? "");
 const visible = ref(false);
@@ -431,7 +431,7 @@ function input(edit: EditSupply) {
     });
   } else if (edit.action === "verify") {
     if (!allowed.some((m) => m.modelId === model.value))
-      throw new InputError("没有可验证的已授权普通模型");
+      throw new InputError("没有可验证的已授权模型");
     data.model = model.value;
   } else if (edit.action === "create" || edit.action === "configure") {
     if (!route.value || needsSelection.value)
@@ -827,13 +827,7 @@ async function submit(stop = false) {
                 <b>{{ modelName(m) }}</b>
                 <small
                   >{{ modelLabel(m) }} ·
-                  {{
-                    modelInfo.has(m)
-                      ? modelInfo.get(m)?.codingOnly
-                        ? "仅编码"
-                        : "通用"
-                      : "未登记"
-                  }}</small
+                  {{ modelInfo.has(m) ? "已登记" : "未登记" }}</small
                 >
               </template>
               <template v-if="adding" #identity>
@@ -1063,13 +1057,7 @@ async function submit(stop = false) {
                 <code>{{ m }} → {{ route?.modelMapping[m] }}</code>
                 <small
                   >{{ modelLabel(m) }} ·
-                  {{
-                    modelInfo.has(m)
-                      ? modelInfo.get(m)?.codingOnly
-                        ? "仅编码"
-                        : "通用"
-                      : "未登记"
-                  }}</small
+                  {{ modelInfo.has(m) ? "已登记" : "未登记" }}</small
                 >
               </div>
             </div>

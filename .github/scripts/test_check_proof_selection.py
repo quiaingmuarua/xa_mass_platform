@@ -189,6 +189,7 @@ class ProofSelectionContractTest(unittest.TestCase):
             ("xa-llm/acceptance/java/src/performanceTest/java/com/xa/mass/llm/perf/WorkloadTest.java",
              {"llm_capacity_checks"}, set()),
             ("xa-llm/web/src/LlmWorkspace.vue", {"frontend"}, set()),
+            ("xa-llm/web/src/reference/model-library.schema.json", {"frontend", "jvm_contracts"}, set()),
             ("xa-llm/web/src/chat/ChatPage.vue", {"frontend"}, set()),
             ("distribution/server/staging-canary.properties", {"jvm_contracts"}, set()),
             ("distribution/worker-sdk/build.gradle",

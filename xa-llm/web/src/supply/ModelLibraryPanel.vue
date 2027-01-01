@@ -4,27 +4,34 @@ import { ElDrawer, ElMessage } from "element-plus";
 import { Plus, Search } from "@element-plus/icons-vue";
 import { useRoute, useRouter } from "vue-router";
 import { definitionTabs, resourceLink } from "../pages";
-import type { Inventory } from "../resources/inventory";
 import { useWorkspaceApi } from "../shared/api";
 import type { Model } from "../shared/observations";
 import ModelGroups from "./ModelGroups.vue";
 import { useReference } from "../reference/catalog";
-import { priceMatch } from "../reference/pricing";
-import ModelFacts from "./ModelFacts.vue";
+import { useModelProfile } from "../reference/profile";
+import ModelFacts from "../reference/ModelFacts.vue";
 import "./definitions.css";
-import { definitionWriter, directorySchema, type Directory } from "./definitions";
+import { libraryPath, snapshotSchema } from "../reference/library";
+import {
+  downloadJSON,
+  definitionWriter,
+  modelLibrary,
+  directorySchema,
+  type Directory
+} from "./definitions";
 import { SupplyFailure } from "./managed";
 import { validId, validModel } from "./summary";
 
 const { snapshot, failed: referenceError } = useReference();
 const priceFilter = ref("");
+const kindFilter = ref("");
+const profile = useModelProfile(true);
 const ModelBatch = defineAsyncComponent(() => import("./ModelBatch.vue"));
 
 const props = defineProps<{
   tab: "model-providers" | "actual-models";
   directory: Directory;
   base: string;
-  inventory: Inventory;
   personal: boolean;
   catalog: Model[];
   aliases: string[];
@@ -36,7 +43,6 @@ const emit = defineEmits<{
 const { transport, supply } = useWorkspaceApi();
 const route = useRoute();
 const router = useRouter();
-const codingOnly = ref(false);
 const aliasText = ref("");
 const defaultModel = ref(false);
 const search = ref("");
@@ -47,10 +53,11 @@ const error = ref("");
 const id = ref("");
 const name = ref("");
 const maker = ref("");
-const revision = ref(0);
+const revision = ref(0),
+  profileRevision = ref(0);
 const newMaker = ref("");
 const makerName = ref("");
-const batch = ref<{ maker: string; model?: string; paste?: boolean }>();
+const batch = ref<{ maker: string; json?: string }>();
 const confirmedSteps = ref<string[]>([]);
 const checkRequired = ref(false);
 
@@ -72,7 +79,13 @@ const selected = computed(() =>
 );
 const model = computed(() => props.directory.actualModels[selected.value]);
 const spec = computed(() =>
-  priceMatch(snapshot.value, model.value?.modelProvider, selected.value)
+  profile(
+    selected.value,
+    model.value?.modelProvider,
+    model.value?.kind === "video",
+    undefined,
+    model.value?.profile
+  )
 );
 const channels = computed(() => {
   const key = selected.value;
@@ -137,10 +150,12 @@ async function deleteModel() {
     saving.value = false;
   }
 }
+// JSON object iteration order can change after a Runtime restart. Use the same stable IDs as export.
+const makerIds = computed(() => Object.keys(props.directory.modelProviders).sort());
 const byMaker = computed(() => {
-  const groups = new Map<string, string[]>();
-  for (const [key, m] of Object.entries(props.directory.actualModels)) {
-    const group = m.modelProvider ?? "";
+  const groups = new Map<string, string[]>(makerIds.value.map((id) => [id, []]));
+  for (const key of Object.keys(props.directory.actualModels).sort()) {
+    const group = props.directory.actualModels[key].modelProvider ?? "";
     const list = groups.get(group) ?? [];
     list.push(key);
     groups.set(group, list);
@@ -162,9 +177,48 @@ const problem = computed(() => {
   return makers.value && !name.value ? "请填写显示名称" : "";
 });
 
+async function exportModels() {
+  saving.value = true;
+  try {
+    const result = snapshotSchema.parse(
+      await supply(props.base, signal.signal, libraryPath)
+    );
+    if (signal.signal.aborted) return;
+    downloadJSON("xa-llm-models.v1.json", JSON.stringify(result.document, null, 2));
+  } catch {
+    if (!signal.signal.aborted) ElMessage.error("导出失败，请刷新模型库后再试。");
+  } finally {
+    saving.value = false;
+  }
+}
+function editProfile() {
+  const { modelProvider, displayName, kind, profile } = model.value;
+  const id = selected.value;
+  if (!modelProvider) return;
+  batch.value = {
+    maker: modelProvider,
+    json: JSON.stringify(
+      {
+        schemaVersion: 1,
+        models: [
+          {
+            id,
+            modelProvider,
+            displayName: displayName || id,
+            kind: kind ?? "chat",
+            profile: profile ?? {}
+          }
+        ]
+      },
+      null,
+      2
+    )
+  };
+}
+
 function finishBatch(owner: string) {
   batch.value = undefined;
-  search.value = "";
+  search.value = priceFilter.value = kindFilter.value = "";
   if (filter.value !== owner) filter.value = "";
   if (target.value || props.tab !== "actual-models")
     void router.replace(resourceLink("actual-models"));
@@ -172,7 +226,6 @@ function finishBatch(owner: string) {
 
 function open(key?: string) {
   const item = key ? props.directory.actualModels[key] : undefined;
-  codingOnly.value = !!item?.codingOnly;
   aliasText.value = item?.aliases?.join(", ") ?? "";
   defaultModel.value = !!key && props.directory.defaultModel === key;
   confirmedSteps.value = [];
@@ -181,6 +234,7 @@ function open(key?: string) {
   editing.value = true;
   error.value = "";
   revision.value = props.directory.revision;
+  profileRevision.value = props.directory.profileRevision ?? 0;
   name.value = key ? (entries.value[key]?.displayName ?? "") : "";
   maker.value = key ? (props.directory.actualModels[key]?.modelProvider ?? "") : "";
   newMaker.value =
@@ -208,8 +262,7 @@ watch(
   }
 );
 
-// The directory has one revision across channels and maker entries. Never
-// retry a partially acknowledged sequence until the administrator reads it back.
+// Re-read both versions before another edit after an uncertain response.
 async function recheck() {
   if (saving.value) return;
   saving.value = true;
@@ -237,15 +290,18 @@ async function save() {
   const write = definitionWriter(props.base, signal.signal, transport);
   try {
     if (!makers.value && maker.value === "@new") {
-      const next = await write(
-        "model-providers",
-        newMaker.value,
-        { displayName: makerName.value },
-        revision.value,
-        true
+      if (
+        props.directory.revision !== revision.value ||
+        (props.directory.profileRevision ?? 0) !== profileRevision.value
+      )
+        throw new SupplyFailure("revision_conflict");
+      const next = await modelLibrary(props.base, signal.signal, transport).register(
+        props.directory,
+        new Map([[newMaker.value, makerName.value]]),
+        []
       );
-      if (signal.signal.aborted) return;
       revision.value = next.revision;
+      profileRevision.value = next.profileRevision ?? 0;
       maker.value = newMaker.value;
       emit("changed", next);
       confirmedSteps.value.push("已登记厂商 " + makerName.value);
@@ -254,11 +310,11 @@ async function save() {
       props.tab,
       id.value,
       {
+        profileRevision: profileRevision.value,
         ...(name.value ? { displayName: name.value } : {}),
         ...(!makers.value && maker.value
           ? {
               modelProvider: maker.value,
-              codingOnly: codingOnly.value,
               defaultModel: defaultModel.value,
               aliases: aliasText.value.split(/[,，\s]+/).filter(Boolean)
             }
@@ -283,27 +339,38 @@ async function save() {
 </script>
 <template>
   <section class="definitions">
-    <div class="llm-panel def-head">
-      <div>
-        <h2 v-if="emptyLibrary">模型库为空</h2>
-        <h2 v-else>
-          {{ Object.keys(directory.modelProviders).length }} 个厂商
-          <span> · </span>
-          {{ Object.keys(directory.actualModels).length }} 个实际模型
-        </h2>
-        <span>{{
-          emptyLibrary
-            ? "选择厂商和型号，或粘贴已有清单。也可以直接接入 API 渠道，保存时补齐模型。"
-            : "登记后可直接添加到 API 渠道，成员通过用户组获得授权。"
-        }}</span>
+    <div class="library-summary">
+      <div v-if="emptyLibrary">
+        <h2>模型库为空</h2>
+        <span
+          >选择厂商和型号，或粘贴已有清单。也可以直接接入 API
+          渠道，保存时补齐模型。</span
+        >
+      </div>
+      <div v-else class="totals">
+        <span
+          ><b>{{ Object.keys(directory.actualModels).length }}</b> 个模型</span
+        >
+        <span
+          ><b>{{ Object.keys(directory.modelProviders).length }}</b> 个厂商</span
+        >
       </div>
       <div class="detail-actions">
         <button
+          v-if="!emptyLibrary"
+          class="llm-text"
+          type="button"
+          :disabled="saving"
+          @click="exportModels"
+        >
+          导出 JSON
+        </button>
+        <button
           class="llm-button"
           type="button"
-          @click="batch = { maker: '', paste: true }"
+          @click="batch = { maker: '', json: '' }"
         >
-          粘贴 JSON
+          导入 JSON
         </button>
         <button
           class="solid-action"
@@ -317,16 +384,22 @@ async function save() {
       <label
         ><Search /><input
           v-model.trim="search"
-          placeholder="搜索厂商、模型名称或 ID"
+          placeholder="搜索模型、ID、能力或厂商"
           type="search"
           aria-label="搜索厂商或模型"
       /></label>
       <select v-model="filter" aria-label="厂商">
         <option value="">全部厂商</option>
         <option v-if="byMaker.has('')" value="@none">未归属厂商</option>
-        <option v-for="(v, k) in directory.modelProviders" :key="k" :value="k">
-          {{ v.displayName }}
+        <option v-for="k in makerIds" :key="k" :value="k">
+          {{ directory.modelProviders[k].displayName }}
         </option>
+      </select>
+      <select v-model="kindFilter" aria-label="模型分类">
+        <option value="">全部分类</option>
+        <option value="chat">文本</option>
+        <option value="video">视频</option>
+        <option value="incomplete">规格待补充</option>
       </select>
       <select v-model="priceFilter" aria-label="价格状态" :disabled="!snapshot">
         <option value="">全部价格状态</option>
@@ -336,19 +409,17 @@ async function save() {
         <option value="ambiguous">需核对参考身份</option>
       </select>
     </div>
-    <p v-if="!emptyLibrary" class="llm-muted">
-      <template v-if="snapshot"
-        >厂商参考价 · 输入 / 输出（美元 / 百万 Token） · models.dev
-        {{ snapshot.date }} · 仅供估值</template
-      >
-      <template v-else>{{
+    <div v-if="!emptyLibrary" class="legend">
+      <span v-if="snapshot">官方参考价按输入 / 输出展示，单位为美元 / 百万 Token</span>
+      <span v-if="snapshot">models.dev · {{ snapshot.date }}</span>
+      <span v-else>{{
         referenceError ? "参考资料读取失败，请刷新后重试。" : "正在读取参考资料…"
-      }}</template>
-    </p>
+      }}</span>
+    </div>
     <ModelGroups
       v-if="!emptyLibrary"
       :directory="directory"
-      :inventory="inventory"
+      :kind-filter="kindFilter"
       :price-filter="snapshot ? priceFilter : ''"
       :by-maker="byMaker"
       :search="search"
@@ -389,8 +460,9 @@ async function save() {
               @change="error = ''"
             >
               <option value="">暂未指定</option>
-              <option v-for="(m, k) in directory.modelProviders" :key="k" :value="k">
-                {{ m.displayName }}{{ m.displayName === k ? "" : " · " + k }}
+              <option v-for="k in makerIds" :key="k" :value="k">
+                {{ directory.modelProviders[k].displayName
+                }}{{ directory.modelProviders[k].displayName === k ? "" : " · " + k }}
               </option>
               <option value="@new">＋ 其他厂商</option>
             </select></label
@@ -428,9 +500,6 @@ async function save() {
           /></label>
           <small v-if="directory.actualModels[id]?.kind === 'video'"
             >视频模型 · 仅用于 Seedance API</small
-          >
-          <label v-else class="inline-field"
-            ><input v-model="codingOnly" type="checkbox" />仅允许编码客户端</label
           >
           <label
             v-if="directory.actualModels[id]?.kind !== 'video'"
@@ -479,13 +548,44 @@ async function save() {
         </div>
       </div>
       <div v-else-if="selected" class="llm editor definition-form">
-        <div>
+        <ModelFacts
+          v-if="!makers"
+          :profile="spec"
+          :name="model.displayName"
+          :maker="model.modelProvider"
+          :maker-name="
+            model.modelProvider &&
+            directory.modelProviders[model.modelProvider]?.displayName
+          "
+        >
+          <div class="detail-actions">
+            <router-link
+              v-if="model.modelProvider"
+              :to="resourceLink('model-providers', undefined, model.modelProvider)"
+              >厂商详情</router-link
+            >
+            <small v-if="model.aliases?.length"
+              >客户端别名 · {{ model.aliases.join("、") }}</small
+            >
+            <small v-if="directory.defaultModel === selected">默认模型</small>
+          </div>
+        </ModelFacts>
+        <div v-else>
           <h2>{{ entries[selected].displayName || selected }}</h2>
           <div class="definition-identity">
-            {{ makers ? "厂商 ID" : "实际模型 ID" }} · <code>{{ selected }}</code>
+            厂商 ID · <code>{{ selected }}</code>
           </div>
         </div>
         <div class="detail-actions">
+          <button
+            v-if="!makers && model?.modelProvider"
+            type="button"
+            class="llm-button"
+            :disabled="saving || checkRequired"
+            @click="editProfile"
+          >
+            编辑 JSON
+          </button>
           <button
             class="llm-button"
             :disabled="saving || checkRequired"
@@ -525,26 +625,11 @@ async function save() {
             :to="resourceLink('actual-models', undefined, key)"
             >{{ key }} ·
             {{
-              directory.actualModels[key].kind === "video"
-                ? "视频"
-                : directory.actualModels[key].codingOnly
-                  ? "仅编码"
-                  : "通用"
+              directory.actualModels[key].kind === "video" ? "视频" : "对话"
             }}</router-link
           ></template
         >
         <template v-else>
-          <router-link
-            v-if="model.modelProvider"
-            :to="resourceLink('model-providers', undefined, model.modelProvider)"
-            >厂商 · {{ model.modelProvider }}</router-link
-          >
-          <small v-else>厂商未知</small>
-          <p>
-            {{ model.kind === "video" ? "视频" : model.codingOnly ? "仅编码" : "通用" }}
-            · 客户端别名
-            {{ model.aliases?.join("、") || "无" }}
-          </p>
           <section v-if="channels.length" class="model-channels">
             <strong>当前渠道定义 · 上游请求名</strong>
             <div v-for="channel in channels" :key="channel.id">
@@ -558,21 +643,10 @@ async function save() {
             >
           </section>
           <p v-else class="llm-muted">暂无 API 渠道引用该实际模型。</p>
-          <p v-if="spec?.status === 'official'">
-            按同厂商官方请求名匹配 {{ spec.model?.canonical }}，仅用于参考定价。
+          <p v-if="spec.status === 'official'" class="llm-muted">
+            按同厂商官方请求名匹配 {{ spec.standard?.canonical }}，仅用于参考定价。
           </p>
-          <p v-else-if="spec?.status === 'ambiguous'">
-            型号或报价存在冲突，请核对厂商和参考身份。当前保留未计价。
-          </p>
-          <ModelFacts
-            v-if="spec?.model && snapshot"
-            :model="spec.model"
-            :date="snapshot.date"
-          />
-          <p v-else-if="snapshot" class="llm-muted">
-            未匹配到该厂商和型号的参考资料。此型号暂不估值。
-          </p>
-          <p v-else class="llm-muted">
+          <p v-if="!snapshot && !spec.video" class="llm-muted">
             {{ referenceError ? "参考资料读取失败" : "正在读取参考资料…" }}
           </p>
           <router-link :to="resourceLink('models', undefined, selected)"
@@ -585,6 +659,70 @@ async function save() {
   </section>
 </template>
 <style scoped>
+.library-summary,
+.totals,
+.legend {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--rv-text-secondary);
+  font-size: 13px;
+}
+.library-summary,
+.legend {
+  justify-content: space-between;
+}
+.library-summary svg {
+  width: 16px;
+}
+.library-summary .solid-action {
+  min-height: 36px;
+}
+.totals {
+  gap: 18px;
+}
+.totals b {
+  font-size: 19px;
+  color: var(--rv-text);
+  margin-right: 2px;
+  font-weight: 600;
+}
+.legend {
+  font-size: 12px;
+  gap: 6px;
+}
+.def-tools select {
+  font-size: 13px;
+  max-width: 165px;
+  min-height: 38px;
+}
+.def-tools label {
+  min-width: 200px;
+}
+@media (max-width: 680px) {
+  .definitions .def-tools {
+    gap: 6px;
+  }
+  .definitions .def-tools label {
+    flex-basis: 100%;
+  }
+  .def-tools select {
+    flex: 1;
+    min-width: 0;
+    padding-inline: 6px;
+  }
+  .totals b {
+    font-size: 16px;
+  }
+  .totals {
+    gap: 10px;
+  }
+  .library-summary .detail-actions {
+    gap: 6px;
+  }
+}
+
 .delete-model:not(:disabled) {
   color: var(--el-color-danger);
 }

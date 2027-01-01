@@ -134,10 +134,7 @@ const cap = (v?: boolean) => (v == null ? "未知" : v ? "支持" : "不支持")
             <span
               >{{ m.name }}<small v-if="m.name !== m.id">{{ m.id }}</small></span
             >
-            <small
-              >{{ m.reason || (published.has(m.id) ? "已登记" : "")
-              }}{{ m.coding ? " · 仅编码" : "" }}</small
-            >
+            <small>{{ m.reason || (published.has(m.id) ? "已登记" : "") }}</small>
           </label>
           <button
             v-if="m.standard"

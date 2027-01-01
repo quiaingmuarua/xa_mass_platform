@@ -4,6 +4,7 @@ import { address, messagesAddress } from "./draft";
 import { inspect, type Registration, type Pair } from "./onboarding";
 import {
   definitionWriter,
+  modelLibrary,
   prepareAccountChannel,
   sameMapping,
   type Directory
@@ -131,7 +132,7 @@ export function review(
     const { provider, pairs, maxParallel } = choice;
     const label = titleOf(provider);
     const identified = pairs.filter((pair) => pair.actual && pair.maker);
-    const changes = inspect(identified, directory, models, false, personal);
+    const changes = inspect(identified, directory, models, personal);
     if (identified.length !== pairs.length)
       issues.add(
         label +
@@ -292,35 +293,15 @@ export async function saveMagpie(
     throw new SupplyFailure("invalid_supply");
   const write = definitionWriter(base, signal, transport);
   const create = online(base, signal, transport);
-  async function record(
-    kind: Parameters<typeof write>[0],
-    id: string,
-    data: Record<string, unknown>,
-    add = true
-  ) {
-    signal.throwIfAborted();
-    directory = await write(kind, id, data, directory.revision, add);
+  const registered = await modelLibrary(base, signal, transport).register(
+    directory,
+    plan.makers,
+    plan.registrations.values()
+  );
+  if (registered !== directory) {
+    directory = registered;
     context.changed(directory);
-    progress(
-      (kind === "model-providers"
-        ? "厂商 "
-        : kind === "actual-models"
-          ? "型号 "
-          : "渠道 ") + String(data.displayName || id)
-    );
-  }
-  for (const [id, displayName] of plan.makers)
-    await record("model-providers", id, { displayName });
-  for (const m of plan.registrations.values()) {
-    await record(
-      "actual-models",
-      m.id,
-      {
-        modelProvider: m.maker,
-        ...(m.displayName ? { displayName: m.displayName } : {})
-      },
-      !m.update
-    );
+    progress("已登记 " + plan.registrations.size + " 个型号");
   }
   for (const entry of plan.entries) {
     signal.throwIfAborted();
@@ -332,14 +313,23 @@ export async function saveMagpie(
     }
     const definition = entry.definition || crypto.randomUUID(),
       local = entry.local || crypto.randomUUID();
-    if (!entry.registered)
-      await record("api-providers", definition, {
-        displayName: "Magpie · " + name,
-        addressMode: plan.addressMode,
-        ...(plan.addressMode === "fixed" ? { endpoint } : {}),
-        authentication: "bearer",
-        modelMapping: mapping
-      });
+    if (!entry.registered) {
+      directory = await write(
+        "api-providers",
+        definition,
+        {
+          displayName: "Magpie · " + name,
+          addressMode: plan.addressMode,
+          ...(plan.addressMode === "fixed" ? { endpoint } : {}),
+          authentication: "bearer",
+          modelMapping: mapping
+        },
+        directory.revision,
+        true
+      );
+      context.changed(directory);
+      progress("渠道 Magpie · " + name);
+    }
     const def = directory.apiProviders[definition];
     if (
       !def ||

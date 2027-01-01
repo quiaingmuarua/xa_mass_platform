@@ -566,7 +566,7 @@ if (!agent) void session.load();
           :catalog="catalog"
         />
         <template v-else>
-          <header class="llm-heading">
+          <header v-if="view !== 'models'" class="llm-heading">
             <div v-if="section === 'overview'" class="llm-inline">
               <h2>{{ tab === "models" ? "模型供给" : "运行概况" }}</h2>
               <router-link v-if="tab === 'models'" :to="resourceLink('overview')"
@@ -608,22 +608,16 @@ if (!agent) void session.load();
             </nav>
             <h2 v-else>
               {{
-                view === "models"
-                  ? "模型目录"
-                  : view === "providers"
-                    ? title
-                    : view === "scheduling"
-                      ? "调度详情"
-                      : "应用配置"
+                view === "providers"
+                  ? title
+                  : view === "scheduling"
+                    ? "调度详情"
+                    : "应用配置"
               }}
             </h2>
             <div class="llm-tools">
               <span v-if="readAt" :title="readAt">观测于 {{ clock(readAt) }}</span>
-              <button
-                class="llm-button"
-                :disabled="data?.loading"
-                @click="view === 'models' ? session.load(true) : observe()"
-              >
+              <button class="llm-button" :disabled="data?.loading" @click="observe">
                 <RefreshRight />{{ data?.loading ? "读取中" : "刷新" }}
               </button>
             </div>
@@ -634,10 +628,12 @@ if (!agent) void session.load();
           <ModelCatalog
             v-if="view === 'models'"
             :catalog="catalog"
+            :manage="canConfigure"
             :observe="canObserve"
             :config="data?.config"
             :sample="data?.sample"
             :base="base"
+            @refresh="session.load(true)"
             @use="changeModel"
           />
           <p v-if="discarded && view === 'providers'" class="llm-warning" role="alert">

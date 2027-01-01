@@ -249,6 +249,27 @@ Wait for paid batches to settle before a planned cutover. Verify the restored ba
 against the applied adjustments and committed application debits before opening admission.
 An older binary cannot enforce charging and must not replace the upgraded Runtime.
 
+## Unified model access
+
+V23 requires Runtime contract 16. During the offline upgrade the migration
+retires the client-type restriction. Before switching, review the affected
+model IDs and channel grants on the previous version. Every existing grant
+to a chat model will also allow ordinary Messages clients and Playground.
+If a subscription cannot support that use, withdraw the affected grant
+before upgrading. Keep the matching pre-upgrade database recovery point.
+No IDs, aliases, channel assignments, pricing records or credentials are
+rewritten. The previous binary cannot use the upgraded directory.
+
+## Model profiles
+
+V22 requires Runtime contract 15. It adds nullable `llm.actual_models.profile`
+and a separate `llm.settings.profile_revision` starting at zero. Existing
+registrations keep their stable IDs, names, aliases and intended use.
+No data import, reapproval or grant change is required. The minimum contract
+protects the two-version write check from older directory writers. Use the
+normal migration, verification and recovery process. Verify maintained facts
+with the [model library export](../../xa-llm/README.md#model-library-json).
+
 ## Video settlement cutover
 
 V21 requires Runtime contract 14. It adds active `platform.credit_holds`,

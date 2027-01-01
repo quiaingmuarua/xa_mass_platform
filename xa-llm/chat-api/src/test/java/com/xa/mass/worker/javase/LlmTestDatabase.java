@@ -55,7 +55,7 @@ public final class LlmTestDatabase implements AutoCloseable {
                 update(c,"INSERT INTO llm.api_providers VALUES(?,?,'fixed',?,?,1)",p.id,p.id,
                         p.endpoint.toASCIIString(),p.authentication);
                 for (var e : p.modelMapping.entrySet()) {
-                    update(c,"INSERT INTO llm.actual_models VALUES(?,'fixture',NULL,false) ON CONFLICT DO NOTHING",e.getKey());
+                    update(c,"INSERT INTO llm.actual_models(id,provider) VALUES(?,'fixture') ON CONFLICT DO NOTHING",e.getKey());
                     update(c,"INSERT INTO llm.api_provider_models VALUES(?,?,?)",p.id,e.getKey(),e.getValue());
                 }
                 update(c,"INSERT INTO llm.builtin_channels VALUES(?,?,1,?,?,NULL,?)",p.id,p.id,

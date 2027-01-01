@@ -222,7 +222,7 @@ class StandardRuntime:
                         defaultModel=models[0][0], poolName="chat-model-target",
                         models=[dict(modelId=model, queryFunction="worker.chat.model", target={"model": [model]},
                                      **(dict(refillCount=count) if self.release422 else
-                                        dict(restricted=False, codingOnly=False, allowed=True))) for model, count in models])
+                                        dict(restricted=False, allowed=True))) for model, count in models])
         if not self.release422:
             expected.update(candidateCount=self.candidate_count, executionLeaseMillis=self.lease)
             if self.session_limit is not None:
@@ -232,7 +232,6 @@ class StandardRuntime:
                                 providerAffinity=self.provider_affinity)
             for model in expected["models"]:
                 name = model["modelId"]
-                model["codingOnly"] = name in self.coding
                 if name in self.model_providers:
                     model["modelProvider"] = self.model_providers[name]
                 if name in self.aliases:
@@ -288,7 +287,6 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                          "--xa.mass.scenarios.llm.task-rotation.interval=1m",
                          "--xa.mass.task-retention.grace=0s"])
     affinity = getattr(args, "provider_affinity", False)
-    coding = getattr(args, "coding", ())
     aliases = getattr(args, "model_aliases", {})
     makers = getattr(args, "model_providers", {})
     extended = getattr(args, "long_context", False)
@@ -352,8 +350,6 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                 settings.append(f"--xa.mass.scenarios.llm.models[{i}].aliases[{j}]={alias}")
             if model in makers:
                 settings.append(f"--xa.mass.scenarios.llm.models[{i}].model-provider={makers[model]}")
-            if model in coding:
-                settings.append(f"--xa.mass.scenarios.llm.models[{i}].coding-only=true")
             if release422:  # Pinned, historical coding workload only.
                 settings.append(f"--xa.mass.scenarios.llm.models[{i}].refill-count={count}")
     env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "LANG", "HOME") if k in os.environ}
@@ -547,7 +543,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                     # The pinned 4.23 release used by the original capacity and coding studies predates this field.
                     legacy = identity["gitCommit"] == "e0f09222af8ee998baaaf34373a915bb8558ce5a"
                     run.session_limit = scale["sessions"] if scale else (2048 if high_concurrency else None if legacy else 64)
-                    run.legacy, run.provider_affinity, run.coding = legacy, affinity, coding
+                    run.legacy, run.provider_affinity = legacy, affinity
                     run.input_limit, run.input_total = input_limit or 4194304, 33554432
                     run.dynamic = qualified
                     run.models = models

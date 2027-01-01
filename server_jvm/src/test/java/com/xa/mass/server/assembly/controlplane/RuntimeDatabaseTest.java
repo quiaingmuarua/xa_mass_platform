@@ -30,7 +30,8 @@ class RuntimeDatabaseTest {
                 INSERT INTO platform.users(user_id,ordinal,display_name,role_id,enabled,all_projects)
                   VALUES('alice',0,'Alice','member',true,false);
                 INSERT INTO llm.model_providers VALUES('maker','Maker');
-                INSERT INTO llm.actual_models VALUES('movie','maker','Movie',false,'video');
+                INSERT INTO llm.actual_models VALUES('movie','maker','Movie',false,'video'),('editor','maker','Editor',true,'chat');
+                INSERT INTO llm.model_aliases VALUES('dev','editor',0);
                 INSERT INTO llm.api_providers VALUES('film','Film','fixed','https://video.example.com','bearer',1,'seedance');
                 INSERT INTO llm.api_provider_models VALUES('film','movie','doubao-seedance-2-0-260128');
                 INSERT INTO llm.user_groups(id,name,description,enabled,revision,group_identity,charge_credits)
@@ -74,7 +75,12 @@ class RuntimeDatabaseTest {
             try(var result=sql.executeQuery("""
                     SELECT NOT has_table_privilege('xa_mass_runtime','llm.usage_calls','UPDATE,DELETE')
                         AND has_column_privilege('xa_mass_runtime','llm.usage_calls','price_currency','INSERT')
-                        AND (SELECT minimum_runtime_contract=14 FROM platform.deployment)
+                        AND (SELECT minimum_runtime_contract=16 FROM platform.deployment)
+                        AND (SELECT profile_revision=0 FROM llm.settings)
+                        AND EXISTS (SELECT 1 FROM llm.actual_models m JOIN llm.model_aliases a ON a.model=m.id
+                            WHERE m.id='editor' AND m.provider='maker' AND m.kind='chat' AND a.alias='dev')
+                        AND (SELECT profile IS NULL AND provider='maker' AND kind='video'
+                             AND label='Movie' FROM llm.actual_models WHERE id='movie')
                         AND (SELECT NOT video_enabled AND multiplier_units=9000 AND scope='selected'
                              FROM llm.group_channels WHERE group_id='pilot' AND provider='film')
                         AND (SELECT count(*)=1 FROM llm.key_assignments)
@@ -121,7 +127,7 @@ class RuntimeDatabaseTest {
             DatabaseCommand.grant(c);
             RuntimeDatabase.migrations(pool).migrate();
             try (var r=sql.executeQuery("SELECT minimum_runtime_contract,validated_rank FROM platform.deployment")) {
-                assertThat(r.next() && r.getInt(1)==14 && r.getInt(2)==18).isTrue();
+                assertThat(r.next() && r.getInt(1)==16 && r.getInt(2)==18).isTrue();
             }
             for (String action:java.util.List.of("migrate","verify","verify-restore"))
                 DatabaseCommand.run(new String[]{"db",action},unused->{},env,null);
@@ -130,7 +136,7 @@ class RuntimeDatabaseTest {
                         AND conditional_price IS NULL AND pricing_reason IS NULL
                         AND (SELECT applied FROM llm.credit_progress)=1
                         AND (SELECT format FROM llm.usage_rollup_state)=1
-                        AND (SELECT validated_rank FROM platform.deployment)=21
+                        AND (SELECT validated_rank FROM platform.deployment)=23
                         AND NOT has_table_privilege('xa_mass_runtime','llm.usage_calls','UPDATE,DELETE')
                         AND has_table_privilege('xa_mass_runtime','llm.usage_instance_day','UPDATE')
                     FROM llm.usage_calls
@@ -168,7 +174,7 @@ class RuntimeDatabaseTest {
             DatabaseCommand.run(new String[]{"db","plan-accounts"},unused -> {},env,null);
             RuntimeDatabase.migrations(pool).migrate(); // client stopped before grant/rank publication
             try (var r=sql.executeQuery("SELECT minimum_runtime_contract,validated_rank FROM platform.deployment")) {
-                assertThat(r.next() && r.getInt(1)==14 && r.getInt(2)==17).isTrue();
+                assertThat(r.next() && r.getInt(1)==16 && r.getInt(2)==17).isTrue();
             }
             for (String action: java.util.List.of("migrate","migrate","verify","verify-restore"))
                 DatabaseCommand.run(new String[]{"db",action},unused -> {},env,null);
@@ -254,7 +260,7 @@ class RuntimeDatabaseTest {
             assertThat(flyway.migrate().migrationsExecuted).isZero();
             com.xa.mass.server.user.MemberUpgrade.inspect(c, java.util.Map.of(), false, null);
             try (var row = sql.executeQuery("""
-                    SELECT minimum_runtime_contract=14
+                    SELECT minimum_runtime_contract=16
                       AND NOT EXISTS (SELECT FROM platform.roles WHERE role_id='operator')
                       AND (SELECT array_agg(ordinal ORDER BY ordinal) FROM platform.roles)=ARRAY[0,1,2]
                       AND (SELECT permissions_json::jsonb FROM platform.roles WHERE role_id='member')
@@ -391,7 +397,7 @@ class RuntimeDatabaseTest {
                         AND k.secret_revision=1 AND k.secret_reset_at IS NULL AND k.expires_at IS NULL
                         AND k.daily_limit IS NULL AND k.total_limit IS NULL AND k.max_concurrency IS NULL
                         AND m.tracking_since>0 AND m.day_debited=0 AND m.total_debited=0
-                        AND a.provider IS NULL AND d.minimum_runtime_contract=14 AND NOT EXISTS (SELECT FROM llm.video_tasks)
+                        AND a.provider IS NULL AND d.minimum_runtime_contract=16 AND NOT EXISTS (SELECT FROM llm.video_tasks)
                         AND NOT EXISTS (SELECT FROM llm.invitations)
                         AND NOT EXISTS (SELECT FROM llm.invitation_enrollments)
                     FROM llm.personal_keys k JOIN llm.key_spend m ON k.id=m.key_id AND k.user_id=m.user_id

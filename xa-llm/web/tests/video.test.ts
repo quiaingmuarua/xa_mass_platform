@@ -70,15 +70,7 @@ describe("Seedance consumer and operator surfaces", () => {
     const catalog = await demo.source("alice", false, false).catalog(signal);
     expect(catalog?.videoModels).toEqual([id]);
     expect(catalog?.playgroundModels).not.toContain(id);
-    for (const client of [
-      "sdk",
-      "http",
-      "claude",
-      "pi",
-      "desktop",
-      "playground"
-    ] as const)
-      expect(guideModels(catalog!, client).some((m) => m.id === id)).toBe(false);
+    expect(guideModels(catalog!).some((m) => m.id === id)).toBe(false);
     expect(
       requestedModels(catalog!, { destination: "guide", model: id, client: "http" })
     ).toMatchObject([{ id, maker: "ByteDance" }]);

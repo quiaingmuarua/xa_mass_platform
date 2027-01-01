@@ -488,8 +488,6 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
           <dd>{{ model.modelProvider ?? "—" }}</dd>
           <dt>客户端别名</dt>
           <dd>{{ model.aliases?.join("、") || "—" }}</dd>
-          <dt>用途</dt>
-          <dd>{{ model.codingOnly ? "仅编码" : "通用" }}</dd>
           <dt>本人权限</dt>
           <dd>{{ model.allowed ? "已授权" : "未授权" }}</dd>
           <dt>关联页面</dt>

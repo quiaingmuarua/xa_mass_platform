@@ -25,9 +25,9 @@ final class DefinitionRows {
         read(c,"SELECT id,label FROM llm.model_providers",r -> makers.put(r.getString(1),new Maker(r.getString(2))));
         read(c,"SELECT model,alias FROM llm.model_aliases ORDER BY ordinal",r ->
                 aliases.computeIfAbsent(r.getString(1), ignored -> new ArrayList<>()).add(r.getString(2)));
-        read(c,"SELECT id,label,provider,coding_only,kind FROM llm.actual_models",r ->
-                models.put(r.getString(1),new ActualModel(r.getString(2),r.getString(3),r.getBoolean(4),
-                        aliases.getOrDefault(r.getString(1),List.of()),r.getString(5))));
+        read(c,"SELECT id,label,provider,kind,profile FROM llm.actual_models",r ->
+                models.put(r.getString(1),new ActualModel(r.getString(2),r.getString(3),
+                        aliases.getOrDefault(r.getString(1),List.of()),r.getString(4),JSON.fromJson(r.getString(5),ModelProfile.class))));
         read(c,"SELECT provider,model,upstream FROM llm.api_provider_models",r ->
                 mappings.computeIfAbsent(r.getString(1), ignored -> new HashMap<>()).put(r.getString(2),r.getString(3)));
         read(c,"SELECT id,label,address_mode,endpoint,authentication,revision,protocol FROM llm.api_providers",r ->
@@ -36,17 +36,17 @@ final class DefinitionRows {
         read(c,"SELECT maker,enabled,ordered_aliases FROM llm.desktop_mappings",r ->
                 desktops.put(r.getString(1),new DesktopMapping(r.getBoolean(2),mapping(r.getString(3)))));
         try (var q = c.createStatement();
-             var r = q.executeQuery("SELECT definitions_revision,makers_locked,default_model FROM llm.settings")) {
+             var r = q.executeQuery("SELECT definitions_revision,makers_locked,default_model,profile_revision FROM llm.settings")) {
             if (!r.next()) throw new SQLException("Missing definition settings");
-            return new Directory(3,r.getLong(1),makers,models,channels,r.getBoolean(2),desktops,r.getString(3));
+            return new Directory(3,r.getLong(1),makers,models,channels,r.getBoolean(2),desktops,r.getString(3),r.getLong(4));
         }
     }
 
     static void save(Connection c, Directory old, Directory next) throws SQLException {
         revision(update(c,"""
-                UPDATE llm.settings SET definitions_revision=?, makers_locked=?, default_model=?
-                WHERE definitions_revision=?
-                """,next.revision(),next.makersLocked(),next.defaultModel(),old.revision()));
+                UPDATE llm.settings SET definitions_revision=?, makers_locked=?, default_model=?, profile_revision=?
+                WHERE definitions_revision=? AND profile_revision=?
+                """,next.revision(),next.makersLocked(),next.defaultModel(),next.profileRevision(),old.revision(),old.profileRevision()));
         changed(old.modelProviders(),next.modelProviders(),(id,m) ->
                 update(c,"INSERT INTO llm.model_providers VALUES(?,?) ON CONFLICT(id) DO UPDATE SET label=excluded.label",
                         id,m.displayName()));
@@ -56,11 +56,14 @@ final class DefinitionRows {
             revision(update(c,"DELETE FROM llm.actual_models WHERE id=?",id));
         }
         changed(old.actualModels(),next.actualModels(),(id,m) -> {
-            update(c,"""
-                    INSERT INTO llm.actual_models(id,provider,label,coding_only,kind) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-                    provider=excluded.provider,label=excluded.label,coding_only=excluded.coding_only
-                    """,id,m.modelProvider(),m.displayName(),m.codingOnly(),m.kind());
-            update(c,"DELETE FROM llm.model_aliases WHERE model=?",id);
+            var prior = old.actualModels().get(id);
+            revision(update(c,"""
+                    INSERT INTO llm.actual_models(id,provider,label,kind,profile) VALUES(?,?,?,?,?::jsonb)
+                    ON CONFLICT(id) DO UPDATE SET provider=excluded.provider,label=excluded.label,
+                        profile=excluded.profile
+                    """,id,m.modelProvider(),m.displayName(),m.kind(),m.profile()==null ? null : JSON.toJson(m.profile())));
+            if (prior != null && m.aliases().equals(prior.aliases())) return;
+            if (prior != null) update(c,"DELETE FROM llm.model_aliases WHERE model=?",id);
             for (int i=0; i<m.aliases().size(); i++)
                 update(c,"INSERT INTO llm.model_aliases VALUES(?,?,?)",m.aliases().get(i),id,i);
         });

@@ -8,6 +8,8 @@ import com.xa.mass.worker.javase.Consumption;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost;
 import com.xa.mass.worker.javase.QuotaSettings;
 import com.xa.mass.worker.javase.SupplyDefinitions;
+import com.xa.mass.worker.javase.ModelLibrary;
+import com.xa.mass.worker.javase.ModelLibrary.*;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -23,6 +25,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.CacheControl;
 import org.springframework.web.bind.annotation.*;
 
 @Tag(name = ApiTags.TASKS)
@@ -115,7 +118,7 @@ public final class SupplyController {
         try {
             var input = input(request);
             if (op == ManagedBuiltInChatHost.Operation.VERIFY && definitions.map(d -> d.catalog().models()).orElseGet(resources::models).stream().noneMatch(model ->
-                    model.modelId().equals(input.get("model")) && !model.codingOnly()))
+                    model.modelId().equals(input.get("model"))))
                 throw new Failure(403, "model_denied");
             if (op == ManagedBuiltInChatHost.Operation.REFERENCE || op == ManagedBuiltInChatHost.Operation.LINK ||
                     op == ManagedBuiltInChatHost.Operation.ADOPT)
@@ -138,9 +141,9 @@ public final class SupplyController {
     }
 
     private static final String DEFINITION_ACCESS = "Independent XA LLM definitions. Requires projects.manage and chat.use for chat.";
-    public record DefineMaker(long revision, String operation, String id, String displayName) {}
-    public record DefineModel(long revision, String operation, String id, String displayName, String modelProvider,
-                              Boolean codingOnly, java.util.List<String> aliases, Boolean defaultModel,
+    public record DefineMaker(long revision, String operation, String id, String displayName, Long profileRevision) {}
+    public record DefineModel(long revision, String operation, String id, String displayName, String modelProvider, Long profileRevision,
+                              java.util.List<String> aliases, Boolean defaultModel,
                               @Schema(allowableValues = {"chat","video"}) String kind) {}
     public record DefineChannel(long revision, String operation, String id, String displayName, String addressMode,
                                 String endpoint, String authentication, Map<String,String> modelMapping, String confirmation,
@@ -180,6 +183,88 @@ public final class SupplyController {
             HttpServletRequest request, HttpServletResponse response) {
         authorize(caller, request, response);
         return definitions().read();
+    }
+
+    public record ReviewLibrary(long revision, long profileRevision, ModelDocument document) {}
+    public record ApplyLibrary(long revision, long profileRevision, ModelDocument document, String confirmation) {}
+
+    private static final String LIBRARY = "/definitions/model-library";
+    private static final String RULES = DEFINITION_ACCESS + " At most 100 models and 100 makers per request, 128 KiB total. "
+            + "Use the portable document schema at GET /api/v1/llm/supply/definitions/model-library/schema. "
+            + "Invalid rows include a zero-based path in the error. Omissions preserve existing values. Null clears optional profile fields. No deletion or channel, pricing, alias or permission changes.";
+
+    public record LibraryError(String code, String path) {}
+
+    @java.lang.annotation.Target(java.lang.annotation.ElementType.METHOD)
+    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+    @ApiResponse(responseCode = "400", description = "Invalid document or row", content = @Content(
+            mediaType = "application/json", schema = @Schema(implementation = LibraryError.class)))
+    @ApiResponse(responseCode = "409", description = "Conflict or stale review", content = @Content(
+            mediaType = "application/json", schema = @Schema(implementation = LibraryError.class)))
+    @ApiResponse(responseCode = "404", description = "Definitions disabled", content = @Content(
+            mediaType = "application/json", schema = @Schema(implementation = SupplyError.class)))
+    @ApiResponse(responseCode = "503", description = "Storage unavailable", content = @Content(
+            mediaType = "application/json", schema = @Schema(implementation = SupplyError.class)))
+    private @interface LibraryErrors {}
+
+    @io.swagger.v3.oas.annotations.Hidden
+    @ExceptionHandler(InvalidRow.class)
+    ResponseEntity<LibraryError> entryFailure(InvalidRow error) {
+        return ResponseEntity.status(error.status).cacheControl(CacheControl.noStore())
+                .body(new LibraryError(error.code, error.path));
+    }
+
+    @Capability("projects.manage")
+    @LibraryErrors
+    @ApiResponse(responseCode = "200", description = "Maintained model library")
+    @GetMapping(value = LIBRARY, produces = "application/json")
+    @Operation(summary = "Export maintained model profiles", description = DEFINITION_ACCESS
+            + " Only document is portable. Submit it alongside both revisions for review. Excludes inferred reference data.")
+    public LibrarySnapshot library(@Parameter(hidden = true) TaskCaller caller, HttpServletRequest request, HttpServletResponse response) {
+        return ModelLibrary.export(directory(caller, request, response));
+    }
+
+    @Capability("projects.manage")
+    @LibraryErrors
+    @ApiResponse(responseCode = "200", description = "Version 1 document schema")
+    @GetMapping(value = LIBRARY + "/schema", produces = "application/json")
+    @Operation(summary = "Get the portable model document JSON Schema", description = DEFINITION_ACCESS)
+    public Map<String,Object> librarySchema(@Parameter(hidden = true) TaskCaller caller,
+                                            HttpServletRequest request, HttpServletResponse response) throws IOException {
+        authorize(caller, request, response);
+        try (var stream = SupplyController.class.getResourceAsStream("/model-library.schema.json")) {
+            if (stream == null) throw new Failure(503, "schema_unavailable");
+            return ManagedBuiltInChatHost.parse(new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+        }
+    }
+
+    @Capability("projects.manage")
+    @LibraryErrors
+    @ApiResponse(responseCode = "200", description = "Reviewed model document and confirmation")
+    @PostMapping(value = LIBRARY + "/review", consumes = "application/json", produces = "application/json")
+    @Operation(summary = "Review a model document without writes", description = RULES,
+            requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ReviewLibrary.class))))
+    public LibraryReview reviewLibrary(@Parameter(hidden = true) TaskCaller caller,
+                                       HttpServletRequest request, HttpServletResponse response) {
+        authorize(caller, request, response);
+        try { return definitions().reviewLibrary(input(request)); }
+        catch (IllegalArgumentException | IOException invalid) { throw new Failure(400, "invalid_model_library"); }
+    }
+
+    @Capability("projects.manage")
+    @LibraryErrors
+    @ApiResponse(responseCode = "200", description = "Updated global definitions")
+    @PostMapping(value = LIBRARY + "/apply", consumes = "application/json", produces = "application/json")
+    @Operation(summary = "Apply a reviewed model document in one transaction", description = RULES
+            + " Submit the review confirmation with the same document and both revisions. Re-read after conflicts or uncertain delivery.",
+            requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ApplyLibrary.class))))
+    public SupplyDefinitions.Directory applyLibrary(@Parameter(hidden = true) TaskCaller caller,
+                                                     HttpServletRequest request, HttpServletResponse response) {
+        authorize(caller, request, response);
+        try { return definitions().applyLibrary(input(request)); }
+        catch (IllegalArgumentException | IOException invalid) { throw new Failure(400, "invalid_model_library"); }
     }
 
     private ResponseEntity<SupplyDefinitions.Directory> define(TaskCaller caller, HttpServletRequest request,

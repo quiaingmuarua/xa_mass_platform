@@ -19,6 +19,13 @@ import { createPreviewTransport } from "@/llm/preview/transport";
 import { parsePolicy, groupOptions } from "@/llm/consumption/policy";
 import { lifecycleSchema } from "@/llm/shared/observations";
 import { approvals } from "@/llm/supply/approvals";
+import { profileSchema } from "@/llm/shared/modelProfile";
+import {
+  snapshotSchema,
+  reviewSchema,
+  documentSchema,
+  libraryPath
+} from "@/llm/reference/library";
 import { directorySchema } from "@/llm/supply/definitions";
 import { magpieReading, managementSchema, quotaSettings } from "@/llm/supply/managed";
 import { channel, provider } from "@/llm/supply/summary";
@@ -176,6 +183,29 @@ describe("xa-llm/web OpenAPI contract proof", () => {
     expect(openapi.components.schemas.VideoRow.properties?.receipt).toMatchObject({
       $ref: "#/components/schemas/VideoReceipt"
     });
+  });
+
+  it("advertises model library JSON success and error documents separately", () => {
+    const base = "/api/v1/llm/supply/definitions/model-library";
+    for (const [suffix, method, output] of [
+      ["", "get", "LibrarySnapshot"],
+      ["/schema", "get", null],
+      ["/review", "post", "LibraryReview"],
+      ["/apply", "post", "Directory"]
+    ] as const) {
+      const op = openapi.paths[base + suffix][method] as {
+        responses: Record<
+          string,
+          { content: Record<string, { schema: OpenApiSchema }> }
+        >;
+      };
+      const result = (status: number) =>
+        op.responses[status].content["application/json"].schema;
+      if (output) expect(result(200).$ref).toBe("#/components/schemas/" + output);
+      else expect(result(200).type).toBe("object");
+      expect(result(409).$ref).toBe("#/components/schemas/LibraryError");
+      expect(result(503).$ref).toBe("#/components/schemas/SupplyError");
+    }
   });
 
   it("preserves explicit contracts for protocols and operations outside observed workspace requests", () => {
@@ -363,6 +393,42 @@ describe("xa-llm/web OpenAPI contract proof", () => {
         name: "supply/approvals.ts#approvals",
         zodSchema: approvals,
         openapiName: "Approvals",
+        strict: true
+      },
+      {
+        name: "profileSchema",
+        zodSchema: profileSchema,
+        openapiName: "ModelProfile",
+        strict: true
+      },
+      {
+        name: "capabilities",
+        zodSchema: profileSchema.shape.capabilities.unwrap().unwrap(),
+        openapiName: "ProfileCapabilities",
+        strict: true
+      },
+      {
+        name: "specifications",
+        zodSchema: profileSchema.shape.specifications.unwrap().unwrap(),
+        openapiName: "ProfileSpecifications",
+        strict: true
+      },
+      {
+        name: "source",
+        zodSchema: profileSchema.shape.source.unwrap().unwrap(),
+        openapiName: "ProfileSource",
+        strict: true
+      },
+      {
+        name: "documentSchema",
+        zodSchema: documentSchema,
+        openapiName: "ModelDocument",
+        strict: true
+      },
+      {
+        name: "reviewSchema",
+        zodSchema: reviewSchema,
+        openapiName: "LibraryReview",
         strict: true
       },
       {
@@ -589,6 +655,29 @@ describe("xa-llm/web OpenAPI contract proof", () => {
       validateAgainstOpenApi({ $ref: "#/components/schemas/View" }, supply)
     ).toEqual([]);
 
+    const library = "/supply" + libraryPath;
+    const exported = snapshotSchema.parse(
+      await transport("/api/v1/llm", signal, library, undefined, adminCaller)
+    );
+    expect(
+      validateAgainstOpenApi({ $ref: "#/components/schemas/LibrarySnapshot" }, exported)
+    ).toEqual([]);
+    const preview = reviewSchema.parse(
+      await transport("/api/v1/llm", signal, library + "/review", exported, adminCaller)
+    );
+    expect(
+      validateAgainstOpenApi({ $ref: "#/components/schemas/LibraryReview" }, preview)
+    ).toEqual([]);
+    expect(preview.changes.every((c) => c.operation === "unchanged")).toBe(true);
+    await expect(
+      transport(
+        "/api/v1/llm",
+        signal,
+        library + "/apply",
+        { ...exported, confirmation: preview.confirmation },
+        memberCaller
+      )
+    ).rejects.toMatchObject({ status: 403 });
     const definitions = await transport(
       "/api/v1/llm",
       signal,

@@ -53,14 +53,6 @@ public final class MessagesController {
         this.mapper = mapper;
     }
 
-    // A workload check only. Neither header confers access to a model.
-    static boolean codingClient(HttpServletRequest request) {
-        String sessionHeader = ProviderAffinity.sessionHeader(request);
-        if (sessionHeader.equals("X-XA-Session-Id")) return false;
-        var sessions = Collections.list(request.getHeaders(sessionHeader));
-        return sessions.size() == 1 && !sessions.getFirst().isBlank();
-    }
-
     String resolveBody(MessagesModelToken token, String raw, int bytes, String target, MessageInputs.Admission admission) {
         admission.resize(bytes + token.byteDelta(target));
         return token.replace(raw, target);
@@ -205,7 +197,7 @@ public final class MessagesController {
                 }
                 // Only retain names that resolved in the request catalog, never arbitrary input.
                 if (call != null) call.requestedModel = model;
-                String denial = ClientModels.denial(resource, !playground && codingClient(request), scope);
+                String denial = ClientModels.denial(resource, scope);
                 if (denial != null) {
                     output.deny(denial);
                     return;

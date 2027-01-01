@@ -26,7 +26,6 @@ export const accessReasons: Record<string, string> = {
   channel_required: "请在个人 API Key 中为该厂商选择获准的渠道。",
   model_not_granted:
     "当前 Key 所选渠道不覆盖这个模型，请核对用户组的模型范围和 Key 的渠道选择。",
-  coding_only: "该模型仅限受支持的编码客户端，请在 Playground 选择通用模型。",
   channel_changed: "所选渠道已变化，请刷新个人 API Key 和模型列表。",
   channel_denied: "当前 Key 或渠道授权已变化，请核对最新分配。"
 };
@@ -114,6 +113,11 @@ export const apiErrors: Record<string, string> = {
   incompatible_channel: "当前映射不同或已有引用，无法直接关联。",
   fixed_target: "请核对固定地址与认证方式。更换目标需要新建定义。",
   alias_conflict: "该 ID 已用于客户端别名。",
+  model_batch_too_large:
+    "每批最多登记 100 个厂商和 100 个模型，合计 128 KiB，请拆分后保存。",
+  invalid_model_library: "请核对模型资料格式、新增模型的显示名称和规格。",
+  model_kind_locked: "已登记模型的类型不可更改，请使用新的模型 ID。",
+  unknown_model_provider: "厂商尚未登记，请在同一文档中提供 modelProviders。",
   invalid_definition: "请检查名称、认证方式及模型引用。",
   host_address: "请在首次采用渠道时填写当前 Host 的服务地址。",
   endpoint_invalid: "请核对请求地址、端口和路径。不允许内嵌凭据、查询参数或片段。",
@@ -157,7 +161,8 @@ export class WorkspaceApiError extends Error {
 
   constructor(
     public readonly code: string,
-    public readonly status?: number
+    public readonly status?: number,
+    public readonly path?: string
   ) {
     super(
       Object.hasOwn(apiErrors, code)
@@ -237,7 +242,11 @@ export async function workspaceRequest(
   if (!response.ok)
     throw new WorkspaceApiError(
       String(json?.code ?? json?.error?.code ?? ""),
-      response.status
+      response.status,
+      typeof json?.path === "string" &&
+      /^document\.(modelProviders|models)\[\d{1,2}\]$/.test(json.path)
+        ? json.path
+        : undefined
     );
   if (signal.aborted) throw new WorkspaceApiError("expired");
   return json;

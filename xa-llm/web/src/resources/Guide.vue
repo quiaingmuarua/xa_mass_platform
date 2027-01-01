@@ -48,19 +48,10 @@ const targetMaker = computed(() => props.catalog.modelProviders?.[target.value] 
 const missing = computed(
   () => !!target.value && !props.catalog.models.includes(target.value)
 );
-const codingOnly = computed(
-  () =>
-    !!target.value &&
-    !missing.value &&
-    !props.catalog.playgroundModels.includes(target.value)
-);
 const client = computed<Client>(() =>
-  codingOnly.value
-    ? "claude"
-    : typeof route.query.client === "string" &&
-        Object.hasOwn(clients, route.query.client)
-      ? (route.query.client as Client)
-      : "claude"
+  typeof route.query.client === "string" && Object.hasOwn(clients, route.query.client)
+    ? (route.query.client as Client)
+    : "claude"
 );
 const desktop = computed(() => client.value === "desktop");
 const focused = computed(
@@ -74,7 +65,7 @@ const scope = computed(() => String(route.query.maker ?? targetMaker.value));
 const makerName = (id: string) =>
   props.catalog.providerDisplayNames?.[id] || id || "厂商未登记";
 const channelName = (id: string) => choices.value[id]?.displayName || id;
-const candidates = computed(() => guideModels(props.catalog, client.value));
+const candidates = computed(() => guideModels(props.catalog));
 const forClient = (m: GuideModel) => !mapped.value || !!m.desktop.length;
 const suitable = (m: GuideModel) =>
   forClient(m) &&
@@ -154,7 +145,7 @@ const problem = computed(() => {
     return "原目标 " + target.value + " 已不在本人目录中，请返回模型页核对资格。";
   if (!props.catalog.models.length)
     return "暂无获准访问的模型。请联系管理员核对用户组和渠道授权。";
-  if (!candidates.value.length) return "当前目录只有仅编码模型，请使用 Claude Code。";
+  if (!candidates.value.length) return "当前没有已授权的对话模型。";
   if (personal.value) {
     if (pinned.value && !key.value) return "指定的 Key 已撤销或失效，请重新选择。";
     if (mapped.value && !authorized.value.some(suitable))
@@ -162,7 +153,7 @@ const problem = computed(() => {
     if (!authorized.value.some(suitable))
       return "没有覆盖当前范围的已授权渠道，请联系管理员核对厂商、模型和渠道授权。";
     if (key.value && !selected.value?.valid)
-      return "所选 Key 无法用于当前范围，请核对分配、用途和渠道覆盖。";
+      return "所选 Key 无法用于当前范围，请核对分配和渠道覆盖。";
     if (!key.value)
       return available.value.length
         ? "有 " + available.value.length + " 把 Key 符合条件，请选择本次接入身份。"
@@ -298,7 +289,7 @@ function createKey(join = false) {
 }
 function tryModel(id: string) {
   const m = output.value.find((item) => item.id === id);
-  if (!m || m.coding || busy.value) return;
+  if (!m || busy.value) return;
   const channel =
     key.value && channelFor(assigned(key.value), choices.value, id, m.maker);
   if (personal.value && !channel) return;
@@ -322,8 +313,7 @@ function tryModel(id: string) {
               : "接入指南"
           }}
         </h2>
-        <p v-if="codingOnly">仅限编码客户端。使用个人 API Key 在新会话中启动。</p>
-        <p v-else>
+        <p>
           {{
             target
               ? "选择客户端并复制当前模型的配置。"
@@ -343,7 +333,6 @@ function tryModel(id: string) {
     <div class="gateway-tabs" role="group" aria-label="接入客户端">
       <template v-for="(title, id) in clients" :key="id"
         ><button
-          v-if="!codingOnly || id === 'claude'"
           :aria-pressed="client === id"
           :aria-label="title"
           @click="navigate({ client: id })"
@@ -531,7 +520,6 @@ function tryModel(id: string) {
                     <b>{{ m.name }}</b>
                     <small v-if="m.id === target" class="tag">当前目标</small>
                     <code v-if="m.name !== m.id">{{ m.id }}</code>
-                    <small v-if="m.coding">仅编码 · 需有效会话</small>
                     <template v-if="mapped"
                       ><small v-for="alias in m.desktop" :key="alias"
                         >{{ alias }} → {{ m.id }}</small
@@ -560,7 +548,7 @@ function tryModel(id: string) {
               缺少启用的兼容映射，未包含在此入口中。</small
             >
             <small class="hint"
-              >范围按目录授权和用途计算，实际可执行情况以调用结果为准。</small
+              >范围按模型和渠道授权计算，实际可执行情况以调用结果为准。</small
             >
           </div></template
         >

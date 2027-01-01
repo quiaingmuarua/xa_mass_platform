@@ -247,12 +247,12 @@ class Workspace:
         for label in ("模型服务", "用户与授权", "成员管理", "调用追踪"):
             expect(nav.get_by_text(label, exact=True)).to_have_count(0)
         card = user.locator(".model-card").filter(has_text=model)
-        click(card, "立即试用")
+        click(card, "开始对话")
         user.get_by_placeholder("例如 My Coding Key").fill("Alice Coding")
         click(user, "签发并显示一次")
         click(user, "显示")
         token = user.locator(".one-time code").inner_text()
-        click(user, "我已保存，继续试用")
+        click(user, "我已保存，开始对话")
         expect(user.get_by_label("消息", exact=True)).to_be_enabled()
         expect(user.get_by_label("使用个人 Key").locator("option:checked")).to_contain_text("Alice Coding")
         expect(user.get_by_role("link", name="查看本次调用")).to_have_count(0)
@@ -262,7 +262,7 @@ class Workspace:
         # A new login has no conversation. Select the existing key explicitly
         # on the catalog, then require the new turn to keep both selections.
         user.get_by_label("模型授权范围").select_option(value=key_id)
-        click(user.locator(".model-card").filter(has_text=model), "立即试用")
+        click(user.locator(".model-card").filter(has_text=model), "开始对话")
         expect(user.get_by_label("使用个人 Key")).to_have_value(key_id)
 
     def order(self, user, prompt, *, model=FLASH, answer="模拟回复"):

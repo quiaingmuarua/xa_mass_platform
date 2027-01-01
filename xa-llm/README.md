@@ -162,10 +162,13 @@ Use one stable ID for the catalog entry, Worker capability, model grant,
 session preference and Usage grouping. Register the maker explicitly. In
 **模型库**, select a maker once to register multiple models, including
 namespaced IDs such as `organization/model` when they identify the model
-itself. Each registration has its own revision and result. The workspace
-stops on an uncertain response and requires readback before continuing.
+itself. The picker and [model document](#model-library-json) use one review
+and one transaction per batch. Channel, Provider and Magpie setup share
+this registration path. They can add missing entries without altering
+existing registrations. A separate channel or Host operation follows only
+after successful registration. An uncertain response requires readback.
 In **API 渠道**, filter registered models by maker and check
-the purpose next to each mapping. For example, Anthropic's
+the actual and upstream names for each mapping. For example, Anthropic's
 `claude-haiku-4.5` might use `copilot/claude-haiku-4.5` on one channel and
 `vendor/haiku-45` on another. A client alias resolves on entry. The upstream
 response supplies its own name for that call. A channel can describe an
@@ -175,9 +178,8 @@ Desktop names belong to the shared [maker entry](deployment/README.md#desktop-ma
 
 Only combine supply after confirming equivalent versions, permitted users,
 client workloads, data destinations and commercial terms. Personal keys
-require a model and a trusted global channel. Keep incompatible resources
-on distinct IDs, for example
-`flash` and `flash-coding` with `coding-only: true` on the latter. Restrict
+require a model and a trusted global channel. A model can be mapped on several channels under the same stable ID.
+Review supplier terms before granting access. Restrict
 each instance to its own subset even if both use the same outbound name.
 Subscription labels, name prefixes and affinity confer no access. A change
 of ID requires a [coordinated deployment](deployment/README.md#model-id-cutover).
@@ -356,9 +358,9 @@ a Session ID. Keep registration credentials and supplier keys on the Host.
 
 | Relative to the Base URL | Contract |
 | --- | --- |
-| `GET /v1/models` | Client-eligible models and exact aliases. Discovery requires no Worker or inference Task. |
+| `GET /v1/models` | Authorized chat models and exact aliases. Discovery requires no Worker or inference Task. |
 | `POST /v1/messages` | One JSON or SSE inference request. The client supplies history, including tool results. |
-| `GET /catalog` | Personal workspace catalog, including authorized coding-only models. `playgroundModels` is the subset eligible for Playground. |
+| `GET /catalog` | Personal workspace catalog. `playgroundModels` contains its chat models and excludes video. |
 | `GET /configuration` | Deployment declarations and this caller's access flags. Requires `projects.observe` on `chat` or `runtime.view`. Managers of `chat` can request `?include=supply` for the effective built-in declaration. |
 
 The first two routes serve Messages clients. The other two are XA LLM
@@ -369,7 +371,7 @@ application reads. A catalog entry establishes admission only. Check the
 
 Use a clean environment without other account keys. The SDK appends
 `/v1/messages` to the Base URL. Replace the example URL and choose an
-authorized general-purpose model. The reference deployment offers `qwen3-0.6b`.
+authorized chat model. The reference deployment offers `qwen3-0.6b`.
 
 ```sh
 export ANTHROPIC_BASE_URL=https://runtime.example.com/api/v1/llm
@@ -391,11 +393,11 @@ The SDK example needs no session header. Send the history on each turn, includin
 the assistant's original content blocks and correlated tool results. The upstream
 decides whether a cacheable prefix can be reused. Use returned cache-read and
 cache-creation usage as evidence. A stable session ID neither enables nor proves a hit.
-For Claude Code with a coding-only model use the [separate launch example](#personal-development-session).
+For Claude Code use the [separate launch example](#personal-development-session).
 
 The [Java 21 consumer](acceptance/README.md#native-messages) runs from an
 unpacked `xa-llm-check` ZIP with a Base URL, consumer key file and authorized
-general-purpose model. Use `check` for a complete streamed answer and `tools`
+chat model. Use `check` for a complete streamed answer and `tools`
 to test one tool round trip separately. Neither needs an administrator, a
 Worker credential, Python, or a source checkout.
 
@@ -414,7 +416,7 @@ The native provider response keeps its original model name.
 | Under `/api/v1/llm` | Contract |
 | --- | --- |
 | GET `/desktop/{modelProvider}/v1/models` | Eligible compatibility names in configuration order, filtered before pagination. No Worker lookup. |
-| POST `/desktop/{modelProvider}/v1/messages` | Personal Bearer key, the same admission, workload checks, input budgets, scheduling and JSON or SSE execution as Native. |
+| POST `/desktop/{modelProvider}/v1/messages` | Personal Bearer key, the same authorization, input budgets, scheduling and JSON or SSE execution as Native. |
 | POST `/supply/definitions/desktop/{modelProvider}` | Administrators replace a maker's mappings using the current directory revision. See [activation and rollback](deployment/README.md#desktop-mappings). |
 
 **Non-Claude targets are experimental.** Explain the real model, channel,
@@ -423,7 +425,7 @@ tools, reasoning, cache behavior or context window. After changing targets,
 start a new session. Old tool results and thinking signatures can be incompatible.
 The [Windows controlled check](acceptance/README.md#desktop-gateway) distinguishes
 client behavior from provider capabilities and direct TLS. A Desktop URL grants
-no special coding eligibility. Unknown mappings return 400, inaccessible models
+no extra model access. Unknown mappings return 400, inaccessible models
 return 403 and inactive profiles return 404 for authenticated requests.
 
 #### Existing Native setup
@@ -438,8 +440,7 @@ showed Sonnet 5 even with a different display name. Name the profile after
 the actual model and make the route clear to every user before activation.
 
 `GET /api/v1/llm/v1/models` and `client.models.list(limit=1000)` return authorized
-declarations in order, with each model followed by its exact aliases. Coding-only
-entries require the same eligible client headers as inference. No Worker or Task
+declarations in order, with each model followed by its exact aliases. Discovery and inference use the same model and channel grants across clients. No Worker or Task
 is needed. Use `limit` (1–1000, default 20) and one of `before_id` or `after_id`.
 The epoch denotes an unknown release date.
 
@@ -489,7 +490,7 @@ from an observed execution.
 ## Personal development session
 
 Use the [workspace guide](#console-workspace) to select an authorized model.
-The following staging example uses a coding-only model and assumes separate
+The following staging example uses Claude Code and assumes separate
 authorization for that upstream. Check the deployment and allowance first.
 For an isolated [Claude Code session](https://code.claude.com/docs/en/llm-gateway-connect)
 start a fresh PowerShell child with an existing private `XA_MASS_API_KEY` environment
@@ -510,17 +511,16 @@ claude
 exit
 ```
 
-Coding-only models require the client's own User-Agent and corresponding
-native session header. These identify the workload and confer no permission.
-For general-purpose models use the [standard SDK example](#standard-sdk-without-session-headers).
+Claude Code and OpenCode can supply their native session headers for
+Provider affinity. Model access remains independent of client identity.
+Other clients can use the [standard SDK example](#standard-sdk-without-session-headers).
 
 ## Console workspace
 
 Open `/llm/` directly or from the application switcher or Scenarios. The model catalog
-shows the Gateway Base URL, model IDs, makers, aliases and client restrictions.
+shows the Gateway Base URL, model IDs, makers, aliases and capabilities.
 Administrators can inspect the entire library. Members see the models covered
-by their enabled user group. Check the selected personal key for the subset
-available to a particular client. All callers need an eligible key to use a model.
+by their enabled user group. The selected personal Key determines the channel for each maker. All callers need an eligible key to use a model.
 Select a model to open the Playground or its integration guide. The guide
 uses credential placeholders and only offers eligible examples. The Console
 and XA LLM share a build, theme and choice of browser session or current-tab key. The site has its own
@@ -529,14 +529,13 @@ login at `/llm/login`, router and conversations. It resolves the caller through
 links and `/chat` lead to the corresponding pages. Moving within the site
 keeps streams and drafts. Leaving for Console prompts before discarding work.
 
-From a model card, **立即试用** continues to Playground or targeted Key
+From a model card, **开始对话** continues to Playground or targeted Key
 issuance. **接入应用** keeps the selected model in the first copyable command.
 For Claude Code the launch command sets `ANTHROPIC_MODEL` to the actual ID.
 SDK and HTTP examples call Messages only when a user runs the example.
 Without a target, the [model discovery](https://code.claude.com/docs/en/llm-gateway-protocol#model-discovery)
-option queries the credential's scope. The picker filters names and discovery
-can lack coding-session headers. Pi uses a [static list](https://docs.pi.dev/latest/models-configuration)
-of eligible ordinary models. Desktop retains its separate compatibility settings.
+option queries the credential's scope. Discovery works without session headers. Pi uses a [static list](https://docs.pi.dev/latest/models-configuration)
+of eligible chat models. Desktop retains its separate compatibility settings.
 
 The guide and Playground check the user's
 keys and authorized channels for the selected scope. A single eligible
@@ -580,7 +579,7 @@ dimensions. Delegated observers without `platform.use` see the pool summary
 and bounded samples across models. A truncated sample keeps its full-pool
 totals. An empty pool shows zero and an unavailable read shows a dash.
 
-The Models page offers cards, a compact list, maker and purpose filters and a
+The Models page offers cards, a compact list, maker and model type filters and a
 detail view. A model may be authorized without a matching Worker. Playground
 links to personal Usage by Message ID. A missing record can still be pending,
 outside retention or outside the caller's scope. Refresh explicitly to retry.
@@ -637,7 +636,7 @@ execution evidence intact.
 ### Global definitions
 
 The [model library](deployment/README.md#global-definitions) owns actual IDs,
-makers, display names, coding restrictions, Native aliases and the optional
+makers, display names, Native aliases and the optional
 default model. A successful save publishes the validated snapshot immediately.
 The library may start empty. Adding a model alone creates no group grant,
 Worker or capacity. A running Host keeps its installed channel mapping.
@@ -648,9 +647,13 @@ Workers. Operations on Host references require managed built-in supply.
 
 | Operation | Effect |
 | --- | --- |
-| GET `/definitions` | Read the administrator snapshot and directory revision. |
+| GET `/definitions` | Read global definitions, `revision` and `profileRevision`. |
+| GET `/definitions/model-library` | Export the [portable document](#model-library-json) and current versions. |
+| GET `/definitions/model-library/schema` | Download the JSON Schema for that document. |
+| POST `/definitions/model-library/review` | Validate and list additions, changes and unchanged entries. |
+| POST `/definitions/model-library/apply` | Confirm the reviewed batch and publish the resulting directory. |
 | POST `/definitions/model-providers` | Register a maker or edit its display name. |
-| POST `/definitions/models` | Register a model with its maker. Edit its name, aliases, coding restriction or default selection. The maker is locked for personal consumption. Send revision, ID and operation=delete to remove an unused model. |
+| POST `/definitions/models` | Register a model with its maker. Edit its name, aliases or default selection. The maker is locked for personal consumption. Send revision, ID and operation=delete to remove an unused model. |
 | POST `/definitions/channels/review` | Review the models added to whole-channel grants and the affected groups, members and keys. |
 | POST `/definitions/channels` | Create a channel, rename it or append mappings. Existing pairs, target and authentication stay fixed. |
 | POST `/channels/{id}/remove` | Remove an empty managed Host reference with the current Host revision and its local ID as confirmation. |
@@ -659,12 +662,74 @@ Workers. Operations on Host references require managed built-in supply.
 | POST `/channels/{id}/adopt` | Rejected. Create a new reference and instance for a new mapping. |
 
 Definition edits send `operation` (`create` or `update`), stable `id`,
-the directory `revision` and complete editable fields. If an extension affects
-whole-channel groups, include the reviewed `confirmation`. A stale review
+the directory `revision` and complete editable fields. Updates to an existing
+maker or model also carry the `profileRevision` from the same read. If an
+extension affects whole-channel groups, include the reviewed `confirmation`. A stale review
 requires another read and review. Fixed subsets stay unchanged. Creating
 a Host reference uses the Host revision, `definitionId` and `definitionRevision`.
 Only mapping changes advance the execution version. Use the [API reference](../server_jvm/README.md#api-reference-and-response-contract)
 for the individual bodies. A conflict requires a fresh read and confirmation.
+
+### Model library JSON
+
+Use **模型库 → 导入 JSON** or the management API with `chat.use` and
+`projects.manage` on Project `chat`. **编辑 JSON** opens the selected
+entry. **导出 JSON** downloads the whole deployment's maintained document.
+It excludes inferred reference fields, credentials, prices and access policy.
+
+```json
+{
+  "schemaVersion": 1,
+  "modelProviders": [{ "id": "Lab", "displayName": "Lab" }],
+  "models": [
+    {
+      "id": "lab-v1",
+      "modelProvider": "Lab",
+      "displayName": "Lab V1",
+      "kind": "chat",
+      "profile": {
+        "family": "Lab",
+        "inputModalities": ["text", "image"],
+        "outputModalities": ["text"],
+        "specifications": { "contextWindow": 32768, "maxOutputTokens": 4096 },
+        "capabilities": { "toolCalling": true, "reasoning": false }
+      }
+    }
+  ]
+}
+```
+
+For an Agent, let `L` be `/api/v1/llm/supply/definitions/model-library`.
+
+1. Read `GET L` and `GET L/schema`. Validate the portable `document` against
+   the schema. Include a new maker in `modelProviders` or refer to an existing
+   maker. A new model needs a display name. Its ID, maker and `kind`
+   (`chat` or `video`) are stable in this API.
+2. Send `{revision, profileRevision, document}` to `POST L/review`. Check
+   each operation and changed field path. Review has no side effects.
+   Invalid rows identify their zero-based path. Split large exports into
+   batches of up to 100 makers and 100 models. Each HTTP body including
+   confirmation must fit 128 KiB. Keep duplicates out of each batch.
+3. Send the same body plus the returned `confirmation` to `POST L/apply`.
+   The server rechecks both versions, validates the entire batch and
+   publishes one PostgreSQL transaction. On conflict or a lost reply, read
+   the library again and review against its current versions before deciding
+   whether to submit. An unchanged batch writes nothing.
+
+Omitted rows and fields survive. Arrays replace whole lists. Use `null` to
+clear a local override, including `profile: null` for all local specifications.
+Missing facts can fall back to a unique bundled match. Explicit `false` wins.
+Use token counts for chat and resolutions, aspect ratios and duration in
+seconds for video. Optional `source` contains an HTTPS `url` without credentials,
+query or fragment and optionally `asOf` (`YYYY-MM-DD`). The Runtime never
+fetches that link. The member catalog projects facts for visible models only.
+
+A pure display change advances `profileRevision` and preserves the directory
+revision used by pending Key authorizations. Adding definitions advances both
+versions once per batch. Model registration alone grants no consumption and
+does not install a protocol or a Worker. Manage aliases,
+defaults and deletion in the existing model editor. The price snapshot,
+channel and group terms remain independent.
 
 ### Standard model reference
 
@@ -680,9 +745,9 @@ rewrite historical calls or remove an installed channel.
 deployment snapshot of [models.dev](https://models.dev/). Select a maker and
 search the full list. Confirm the maker before registering a new actual ID. A channel's full upstream
 name and the deployment's actual ID remain separate. Review missing links,
-variants, coding restrictions and ambiguous local IDs explicitly. The
+variants and ambiguous local IDs explicitly. The
 reference never authorizes consumption or changes installed routes.
-To fill the model form quickly, use **粘贴 JSON** with a single maker and
+For a quick entry in **添加模型**, use **粘贴 JSON 或模型 ID** with one maker and
 model IDs, for example `{"modelProvider":"Anthropic","models":["claude-haiku-5-5"]}`.
 The channel form can prepare a different upstream name and a public HTTPS
 target in one draft, even before the model has been registered.
@@ -763,7 +828,7 @@ Choose a matching group or use the account subset to
 create one. Review the full scope before assigning membership. Open the guide
 with an eligible key or issue a new key. Save its one-time secret before leaving. In Playground, start an ordinary
 turn and use the Message ID in Usage to check the actual channel and model.
-For a coding-only model, use the Claude Code guide. Register any missing model
+Register any missing model
 in the library and check the installed channel mapping.
 
 With [managed supply](deployment/README.md#managed-supply) enabled, the same
@@ -1166,7 +1231,7 @@ is off. An administrator can set up the account and open group assignment even w
 personal use of its models. Group membership and the personal Key selection still govern calls.
 
 A local Messages rejection can return a fixed `X-XA-Access-Reason` code for the Key,
-group, channel or coding-client requirement. The same reason appears in Usage. A known
+group, model or channel requirement. The same reason appears in Usage. A known
 requested name can be retained before admission. No executed model, Worker or delivery
 is inferred from it. Older `model_access` rows remain ambiguous. Check the submission
 and upstream status before attributing a 403 to the Host.
@@ -1202,8 +1267,7 @@ prices. A release changes estimates for future calls only.
 
 The [standard reference](#standard-model-reference) uses the model maker's
 direct base rates per million text Tokens. Match the actual ID or canonical
-maker/ID exactly. A local -coding variant can use the base ID only when the
-exact variant is absent. When neither identity exists, the exact upstream
+maker/ID exactly. For existing IDs ending in `-coding`, a missing exact match can still resolve the base price. This pricing rule confers no access and registration never adds the suffix. When neither identity exists, the exact upstream
 name in an official offer from the same maker can identify a single
 canonical model. Multiple targets, conflicting prices or a collision with an
 unpriced model stay unpriced. This lookup does not change model, route or
@@ -1557,7 +1621,7 @@ Every Messages call uses ready-stock weighting by default. A trusted deployment
 can [enable affinity](deployment/README.md#optional-provider-affinity) for all admitted
 models through its existing TARGET declaration. Verify equivalent usage, billing
 and data access terms for each interchangeable supply. The application still
-checks Project, user and coding-client restrictions first.
+checks Project access, identity, model and selected channel first.
 
 | Request | Choice among candidates matching the model and channel |
 | --- | --- |
@@ -1573,8 +1637,7 @@ ratio regardless of configured capacity. Bounded refill can hide supply.
 Borrowing alone cannot establish upstream saturation.
 
 Claude Code and OpenCode use their native session headers. Other clients can
-send `X-XA-Session-Id`, which stays at Runtime and never satisfies coding-only
-admission. Playground generates one per conversation. The key includes the
+send `X-XA-Session-Id`, which stays at Runtime. Playground generates one per conversation. The key includes the
 authenticated caller, Project, client header kind, session and resolved model.
 Aliases share one preference. One Runtime retains up to 4,096 keyed digests
 in access order, including pending first calls. Entries expire after 30 idle

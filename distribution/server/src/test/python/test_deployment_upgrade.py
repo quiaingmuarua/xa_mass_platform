@@ -272,6 +272,23 @@ class SchemaTest(unittest.TestCase):
             current.update(history=points_snapshot["history"]+[[21, "21", "SQL", "V21__video_settlement.sql", 21, True]],
                            validatedRank=20, migration=21, minimumRuntimeContract=14)
             self.assertEqual(database.db.check(migrating_from=points_snapshot), current)
+            video = dict(current, validatedRank=21)
+            profiles = dict(video,history=video["history"]+[[22, "22", "SQL", "V22__llm_model_profiles.sql", 22, True]],
+                            migration=22, minimumRuntimeContract=15)
+            current.update(profiles)
+            self.assertEqual(database.db.check(migrating_from=video), current)
+            saved = dict(current, validatedRank=22)
+            current.update(history=saved["history"]+[[23, "23", "SQL", "V23__unify_model_access.sql", 23, True]],
+                           validatedRank=22, migration=23, minimumRuntimeContract=16)
+            self.assertEqual(database.db.check(migrating_from=saved), current)
+            current["history"][-1][3] = "V23__unreviewed.sql"
+            with self.assertRaises(ValueError):
+                database.db.check(migrating_from=saved)
+            current.update(saved, validatedRank=21)
+            current["history"][-1][3] = "V22__unreviewed.sql"
+            with self.assertRaises(ValueError):
+                database.db.check(migrating_from=video)
+            current.update(video, validatedRank=20)
             current["history"][-1][3] = "V21__unreviewed.sql"
             with self.assertRaises(ValueError):
                 database.db.check(migrating_from=points_snapshot)

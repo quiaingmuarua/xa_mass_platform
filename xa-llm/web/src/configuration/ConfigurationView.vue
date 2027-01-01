@@ -75,15 +75,7 @@ function inputSize(bytes: number) {
             <td>{{ m.queryFunction }}</td>
             <td>{{ targetText(m) }}</td>
             <td>
-              {{
-                !m.allowed
-                  ? "无权限"
-                  : m.codingOnly
-                    ? "仅编码客户端"
-                    : m.restricted
-                      ? "已授权"
-                      : "项目授权"
-              }}
+              {{ !m.allowed ? "无权限" : m.restricted ? "已授权" : "项目授权" }}
             </td>
           </tr>
         </tbody>

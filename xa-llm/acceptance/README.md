@@ -301,7 +301,7 @@ encountered using only the product, its published instructions and
 the visible execution evidence. Review source after closing the walk.
 
 Use an isolated standard Runtime with personal mode and an empty managed
-Host. Publish two ordinary test IDs. Prepare a controlled HTTPS Messages
+Host. Register two test IDs. Prepare a controlled HTTPS Messages
 origin with distinct synthetic credentials. Use the production workspace
 to create the maker, actual models, channel, local reference and disabled
 account. Confirm zero upstream submissions before the explicit check.
@@ -317,7 +317,7 @@ that model on the new channel. Reuse the original key without replaying history.
 Check both origins and hold the selected route busy to rule out fallback.
 Never use a live subscription for this check.
 
-In the local preview use the Go preset to check coding-only filtering,
+In the local preview use the Go preset to check stable model ID reuse,
 authorization before key issuance, client setup and independent accounts.
 Exercise stale revisions and unknown responses separately. A failed write
 must leave earlier registrations discoverable without resending credentials.
@@ -1399,7 +1399,7 @@ test status only. The CLI session is confined to disposable storage.
 
 Manual only. Obtain separate consent for real usage. Confirm official DeepSeek
 charges and Go coverage with **Use balance off** before choosing live mode.
-Go is for the personal coding client only. The supply machine needs Java 21,
+This manual example exercises Go from a personal coding client. The supply machine needs Java 21,
 Python 3.11+, an existing unprivileged `xa-mass-llm` user and private
 `deepseek.key` and `opencode-go.key` files under its
 `/etc/xa-mass-llm-worker/credentials/`. SSH uses a known trusted host with
