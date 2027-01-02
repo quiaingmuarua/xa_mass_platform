@@ -1,12 +1,12 @@
 import { describe, it, expect, vi } from "vitest";
 import { createDemo } from "@/llm/preview/data";
 import { createPreviewTransport } from "@/llm/preview/transport";
+import { decide } from "@/llm/consumption/access";
 import { historySchema } from "@/llm/usage/history";
 import {
   groupIssued,
   groupKey,
   priceRange,
-  resolution,
   type ConsumptionGroup
 } from "@/llm/consumption/keys";
 import { directorySchema } from "@/llm/supply/definitions";
@@ -137,12 +137,27 @@ describe("fixed consumption group through the workspace boundary", () => {
       (g) => g.groupIdentity === a.groupIdentity || g.groupIdentity === b.groupIdentity
     );
     expect(priceRange(both, flash)).toBe("入 0.1–0.15 · 出 0.4–0.6");
-    expect(resolution(both, [a, b], flash, "anthropic_messages").key).toBeUndefined();
-    expect(resolution(both, [a, b], flash, "openai_responses").key).toEqual(a);
-    expect(
-      resolution(both, [a, b], flash, "openai_responses", b.groupIdentity, a.keyId)
-        .invalid
-    ).toBe(true);
+    const catalog = {
+      models: [flash],
+      playgroundModels: [flash],
+      defaultModel: flash,
+      consumptionEnabled: true,
+      modelProviders: {
+        [flash]: Object.keys(a.assignments).find((maker) =>
+          both.some((g) => g.channels[a.assignments[maker]]?.models[flash] === maker)
+        )!
+      }
+    };
+    const resolve = (
+      protocol: "anthropic_messages" | "openai_responses",
+      group?: string,
+      keyId?: string
+    ) => decide(catalog, { model: flash, protocol, group, keyId }, [a, b], {}, both);
+    expect(resolve("anthropic_messages").state).toBe("choose-key");
+    expect(resolve("openai_responses").selected?.key).toEqual(a);
+    expect(resolve("openai_responses", b.groupIdentity, a.keyId).state).toBe(
+      "unavailable"
+    );
     await expect(f.run(b, flash, "responses")).rejects.toThrow();
     await f.run(a, flash, "responses");
     await f.run(a, qwen, "native", "complete", "local-qwen");

@@ -15,6 +15,8 @@ import { useJourney } from "../shared/journey";
 import { label as identityLabel } from "../supply/onboarding";
 import {
   clients,
+  destinationFor,
+  guideLocation,
   assigned,
   canExtend,
   protocolFor,
@@ -32,6 +34,7 @@ import {
   quoteFor,
   type ConsumptionGroup,
   initialChoices,
+  playgroundChannel,
   issued as legacyIssued,
   personal as legacyKey,
   groupIssued,
@@ -50,6 +53,7 @@ const props = defineProps<{
 const {
   keys,
   publishKeys,
+  select,
   choices,
   prices,
   error,
@@ -182,44 +186,60 @@ const focus = computed(() => goal?.model || targetMaker.value || "全部厂商")
 const requiredModels = computed(() =>
   goal && session.catalog.value ? requestedModels(session.catalog.value, goal) : []
 );
-function resume(key?: PersonalKey) {
+function resume(key?: PersonalKey, verify = false) {
   if (!goal) return;
-  if (
-    goal.destination === "playground" &&
-    requestedProtocol.value !== "seedance" &&
-    key &&
-    secret.value &&
-    delivered.value?.keyId === key.keyId
-  )
+  if (goal.destination === "guide" && !verify) {
+    clear();
+    void router.replace(
+      guideLocation({
+        ...goal,
+        keyId: key?.keyId ?? goal.keyId,
+        group: key?.groupIdentity ?? goal.group
+      })
+    );
+    return;
+  }
+  if (!key || !goal.model) {
+    clear();
+    void router.replace("/llm/");
+    return;
+  }
+  const dest = accessTarget(key, goal.model, requestedProtocol.value);
+  if (!dest) return;
+  if (goal.destination === "guide")
+    dest.returnGuide = {
+      ...goal,
+      keyId: dest.keyId,
+      channel: dest.channel,
+      group: dest.group
+    };
+  enter(key, dest);
+}
+function accessTarget(
+  key: PersonalKey,
+  model: string,
+  protocol?: ReturnType<typeof protocolFor>
+) {
+  const match =
+    session.catalog.value &&
+    select(session.catalog.value, {
+      model,
+      keyId: key.keyId,
+      protocol,
+      group: goal?.group ?? key.groupIdentity,
+      channel: goal?.channel
+    }).selected;
+  if (!match) {
+    error.value = "当前 Key 与目标型号或授权不符，请保存密钥后刷新核对。";
+    return;
+  }
+  return destinationFor(model, match, authorization.value, protocol);
+}
+function enter(key: PersonalKey, dest: NonNullable<ReturnType<typeof accessTarget>>) {
+  if (!dest.video && secret.value && delivered.value?.keyId === key.keyId)
     session.provideSecret(key.keyId, secret.value);
   clear();
-  const keyId = key?.keyId ?? goal.keyId;
-  if (goal.destination === "guide") {
-    void router.replace({
-      path: "/llm/guide",
-      query: {
-        model: goal.model,
-        group: key?.groupIdentity ?? goal.group,
-        maker: goal.maker,
-        keyId,
-        client: goal.client,
-        protocol: goal.protocol,
-        channel: goal.channel,
-        native: goal.native ? "1" : undefined
-      }
-    });
-  } else if (key) {
-    journey.play({
-      model: goal.model,
-      video: requestedProtocol.value === "seedance",
-      protocol:
-        requestedProtocol.value === "openai_responses"
-          ? "openai_responses"
-          : "anthropic_messages",
-      keyId: key.keyId,
-      channel: key.assignments[targetMaker.value!]
-    });
-  } else void router.replace("/llm/");
+  journey.play(dest);
 }
 function closeGoal() {
   if (goal && !delivered.value && !busy.value && !continuing) resume();
@@ -441,9 +461,7 @@ function chatModel(key: PersonalKey) {
   return offered(key).find(
     (m) =>
       session.catalog.value?.playgroundModels.includes(m) &&
-      Object.values(channels).some(
-        (c) => supports(c, m) || supports(c, m, "openai_responses")
-      )
+      !!playgroundChannel(key, channels, m)
   );
 }
 function configuration(key: PersonalKey) {
@@ -475,16 +493,9 @@ function configure(key: PersonalKey) {
   void router.push(to);
 }
 function play(key: PersonalKey) {
-  const m = chatModel(key);
-  if (!m) return;
-  if (secret.value && delivered.value?.keyId === key.keyId)
-    session.provideSecret(key.keyId, secret.value);
-  clear();
-  journey.play({
-    model: m,
-    keyId: key.keyId,
-    channel: key.assignments[session.catalog.value?.modelProviders?.[m] ?? ""]
-  });
+  const model = chatModel(key);
+  const dest = model && accessTarget(key, model);
+  if (dest) enter(key, dest);
 }
 function mayLeave() {
   return !secret.value || window.confirm("已保存个人 Key？离开后无法再次查看明文。");
@@ -836,7 +847,17 @@ onMounted(() => {
           return;
         }
         if (ready.length > 1) {
-          if (goal.destination === "playground") journey.play({ model: goal.model });
+          if (goal.destination === "playground")
+            journey.play({
+              model: goal.model,
+              group: goal.group,
+              channel: goal.channel,
+              protocol:
+                requestedProtocol.value === "openai_responses"
+                  ? "openai_responses"
+                  : "anthropic_messages",
+              video: requestedProtocol.value === "seedance"
+            });
           else resume();
           return;
         }
@@ -977,7 +998,7 @@ function revoke(key: PersonalKey) {
             → {{ channelName(delivered.assignments[targetMaker]) }}</template
           ></strong
         >
-        <button class="primary" @click="resume(delivered)">
+        <button class="primary" :disabled="busy" @click="resume(delivered)">
           我已保存，{{
             goal.destination === "playground"
               ? requestedProtocol === "seedance"
@@ -985,6 +1006,18 @@ function revoke(key: PersonalKey) {
                 : "开始对话"
               : "继续配置客户端"
           }}
+        </button>
+        <button
+          v-if="
+            goal.destination === 'guide' &&
+            goal.model &&
+            requestedProtocol !== 'seedance' &&
+            session.catalog.value?.playgroundModels.includes(goal.model)
+          "
+          :disabled="busy"
+          @click="resume(delivered, true)"
+        >
+          带入 Playground 验证
         </button>
       </footer>
       <footer v-else-if="delivered">

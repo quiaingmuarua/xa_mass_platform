@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { decide, supports, protocolLabel } from "../consumption/access";
+import {
+  destinationFor,
+  supports,
+  protocolLabel,
+  type ConsumptionTarget
+} from "../consumption/access";
 import { useJourney } from "../shared/journey";
 import { computed, ref, toRefs, watch } from "vue";
 import {
@@ -9,7 +14,6 @@ import {
   groupModelsList,
   priceRange,
   quoteFor,
-  resolution,
   pendingMaker,
   type ConsumptionGroup
 } from "../consumption/keys";
@@ -35,7 +39,7 @@ import {
 } from "../shared/observations";
 import CopyValue from "../shared/CopyValue.vue";
 import PriceTable from "../shared/PriceTable.vue";
-import { priceSummary, trim } from "../shared/pricing";
+import { priceSummary, freePrice } from "../shared/pricing";
 
 import ModelCover from "../reference/ModelCover.vue";
 import ModelTags from "../reference/ModelTags.vue";
@@ -53,7 +57,6 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   refresh: [];
-  use: [model: string, keyId?: string, channel?: string];
 }>();
 const profile = useModelProfile(props.manage);
 const selection = ref("");
@@ -69,7 +72,9 @@ const {
   visible: memberships,
   scope: groupId,
   forKey,
-  remember,
+  select,
+  membership,
+  authorization,
   recall,
   choices,
   prices,
@@ -109,10 +114,11 @@ const groupOffers = computed(() => {
   for (const channel of fixed
     ? includedGroups.value.flatMap((g) => Object.values(g.channels))
     : Object.values(choices.value)) {
-    const free = trim(channel.multiplier) === "0";
     for (const id of Object.keys(channel.models)) {
       offers.set(id, {
-        free: free && offers.get(id)?.free !== false,
+        free:
+          freePrice(prices.value[id]?.rates, channel.multiplier) &&
+          offers.get(id)?.free !== false,
         messages: supports(channel, id) || !!offers.get(id)?.messages,
         responses:
           supports(channel, id, "openai_responses") || !!offers.get(id)?.responses
@@ -133,75 +139,40 @@ const {
   maker,
   group: groupFilter
 } = toRefs(journey.filters.models);
-const activeChat = ref("");
-function startChat(model: string, identity = groupId.value) {
-  if (fixed) {
-    actionError.value = "";
-    const pinned = selection.value || recall("playground", identity);
-    const result = resolution(
-      memberships.value,
-      keys.value,
-      model,
-      undefined,
-      identity,
-      pinned
-    );
-    if (result.key) {
-      activeChat.value = "";
-      remember("playground", result.key);
-      emit(
-        "use",
-        model,
-        result.key.keyId,
-        eligible(result.key, forKey(result.key), model)
-      );
-      return;
-    }
-    if (!result.offers.length) {
-      actionError.value =
-        "当前没有可对话的消费组，请在 API Key 页核对授权和待确认的渠道。";
-      return;
-    }
-    if (!pinned && !result.matches.length && result.offers.length === 1) {
-      activeChat.value = "";
-      journey.createFor({
-        model,
-        destination: "playground",
-        protocol: Object.values(result.offers[0].channels).some((c) =>
-          supports(c, model)
-        )
-          ? "messages"
-          : "responses",
-        group: result.offers[0].groupIdentity
-      });
-      return;
-    }
-    activeChat.value = model;
+const activeChat = ref<ConsumptionTarget>();
+const chatOptions = computed(
+  () => activeChat.value && select(props.catalog, activeChat.value)
+);
+function startChat(model: string, group = groupId.value, keyId = selection.value) {
+  if (busy.value || error.value) return;
+  const goal = { model, group: group || undefined, keyId: keyId || undefined };
+  const result = select(props.catalog, goal);
+  actionError.value = result.reason;
+  if (result.state === "unavailable") return;
+  if (result.state === "choose-key") {
+    activeChat.value = goal;
     return;
   }
-  actionError.value = "";
-  const decision = decide(
-    props.catalog,
-    model,
-    keys.value,
-    choices.value,
-    selection.value || undefined
-  );
-  if (decision.state === "create-key") {
+  activeChat.value = undefined;
+  if (result.state === "create-key") {
+    const protocol = result.offers.some((o) =>
+      o.protocols.includes("anthropic_messages")
+    )
+      ? "messages"
+      : "responses";
     journey.createFor({
       model,
       destination: "playground",
-      protocol: decision.channels.some((id) => supports(choices.value[id], model))
-        ? "messages"
-        : "responses"
+      protocol,
+      group: result.offers[0].group?.groupIdentity
     });
-  } else if (decision.state === "ready") {
-    emit("use", model, decision.keyId, decision.channel);
-  } else if (decision.state === "choose-key") {
-    emit("use", model);
-  } else if (decision.state === "unavailable") {
-    actionError.value = decision.reason;
+    return;
   }
+  journey.play(
+    result.selected
+      ? destinationFor(model, result.selected, authorization.value)
+      : { model }
+  );
 }
 const route = useRoute();
 const router = useRouter();
@@ -228,17 +199,6 @@ function selectGroup(event: Event) {
   filter.value = "全部模型";
   if (route.query.group || route.query.keyId) void router.replace("/llm/");
 }
-const chatOptions = computed(() =>
-  resolution(includedGroups.value, keys.value, activeChat.value, undefined)
-);
-function chatAs(id: string) {
-  const selected = chatOptions.value.matches.find((k) => k.keyId === id);
-  if (!selected) return;
-  remember("playground", selected);
-  const m = activeChat.value;
-  activeChat.value = "";
-  emit("use", m, id, eligible(selected, forKey(selected), m));
-}
 function inspect(event: MouseEvent, id: string) {
   if (
     (event.target as Element).closest("a, button") ||
@@ -247,7 +207,11 @@ function inspect(event: MouseEvent, id: string) {
     return;
   void router.push({
     path: "/llm/",
-    query: { model: id, keyId: selection.value || undefined }
+    query: {
+      model: id,
+      group: groupId.value || undefined,
+      keyId: selection.value || undefined
+    }
   });
 }
 const models = computed(() => {
@@ -585,6 +549,7 @@ function guide(
             >
             <button
               v-if="fixed && m.video"
+              :disabled="busy || !!error"
               class="llm-button primary-action"
               @click="
                 journey.play({
@@ -615,40 +580,66 @@ function guide(
       :model-value="true"
       title="选择对话身份"
       size="min(480px,100%)"
-      @close="activeChat = ''"
+      @close="activeChat = undefined"
     >
-      <div class="choice">
-        <h3>{{ activeChat }}</h3>
-        <section v-for="g in chatOptions.offers" :key="g.groupIdentity">
-          <b>{{ g.name }}</b>
-          <p>{{ quoteFor(g, activeChat).label }}</p>
+      <div v-if="chatOptions" class="choice">
+        <div>
+          <h3>
+            {{ catalog.modelDisplayNames?.[activeChat.model] || activeChat.model }}
+          </h3>
+          <p>选择本次使用的 Key，价格按下方各组的授权计算。</p>
+        </div>
+        <section v-for="match in chatOptions.matches" :key="match.key.keyId">
+          <div class="choice-name">
+            <b>{{ match.key.name }}</b>
+            <code>{{ match.key.keyId.slice(0, 8) }}</code>
+            <small v-if="match.key.keyId === recall('playground', activeChat.group)"
+              >最近使用</small
+            >
+          </div>
+          <p>
+            {{ match.group?.name || membership?.name }} ·
+            {{ match.choice.displayName }} ·
+            {{ protocolLabel(match.choice, activeChat.model) }}
+          </p>
+          <p>
+            {{
+              match.group
+                ? quoteFor(match.group, activeChat.model).label
+                : priceSummary(prices[activeChat.model]?.rates, match.choice.multiplier)
+            }}
+          </p>
           <button
-            v-for="item in chatOptions.matches.filter(
-              (k) => k.groupIdentity === g.groupIdentity
-            )"
-            :key="item.keyId"
             class="llm-button"
-            @click="chatAs(item.keyId)"
-          >
-            {{ item.name }} · {{ item.keyId.slice(0, 8) }}
-          </button>
-          <button
-            v-if="!chatOptions.matches.some((k) => k.groupIdentity === g.groupIdentity)"
-            class="llm-button primary-action"
             @click="
-              journey.createFor({
-                model: activeChat,
-                destination: 'playground',
-                protocol: Object.values(g.channels).some((c) => supports(c, activeChat))
-                  ? 'messages'
-                  : 'responses',
-                group: g.groupIdentity
-              })
+              startChat(activeChat.model, match.group?.groupIdentity, match.key.keyId)
             "
           >
-            创建 API Key
+            使用 {{ match.key.name }}
           </button>
         </section>
+        <p v-if="chatOptions.reason" class="llm-warning" role="alert">
+          {{ chatOptions.reason }}
+        </p>
+        <template
+          v-for="offer in chatOptions.offers"
+          :key="offer.group?.groupIdentity || offer.channel"
+        >
+          <section
+            v-if="
+              offer.group && !chatOptions.matches.some((m) => m.group === offer.group)
+            "
+          >
+            <b>{{ offer.group.name }} · {{ offer.choice.displayName }}</b>
+            <p>{{ quoteFor(offer.group, activeChat.model).label }}</p>
+            <button
+              class="llm-button"
+              @click="startChat(activeChat.model, offer.group.groupIdentity)"
+            >
+              创建 API Key
+            </button>
+          </section>
+        </template>
       </div>
     </ElDrawer>
     <div v-if="!visible.length" class="llm-empty">
@@ -717,7 +708,8 @@ function guide(
           <h3>我的消费组</h3>
           <section v-for="g in detail.offered" :key="g.groupIdentity">
             <b>{{ g.name }}</b> ·
-            {{ g.channels[offersFor(g, detail.id)!]?.displayName }}
+            {{ g.channels[offersFor(g, detail.id)!]?.displayName }} ·
+            {{ protocolLabel(g.channels[offersFor(g, detail.id)!], detail.id) }}
             <p>{{ quoteFor(g, detail.id).label }}</p>
             <router-link v-if="pendingMaker(g, detail.id)" to="/llm/keys"
               >确认渠道变更</router-link
@@ -735,13 +727,19 @@ function guide(
                   :to="guide(detail, 'claude', g.groupIdentity)"
                   >配置 Claude Code</router-link
                 >
-                <button
-                  class="llm-button primary-action"
-                  @click="startChat(detail.id, g.groupIdentity)"
-                >
-                  开始对话
-                </button>
               </template>
+              <button
+                v-if="
+                  detail.playground &&
+                  (offersFor(g, detail.id, 'anthropic_messages') ||
+                    offersFor(g, detail.id, 'openai_responses'))
+                "
+                class="llm-button primary-action"
+                :disabled="busy || !!error"
+                @click="startChat(detail.id, g.groupIdentity)"
+              >
+                开始对话
+              </button>
               <router-link
                 v-if="detail.video"
                 class="llm-button"
@@ -856,6 +854,25 @@ function guide(
   gap: 12px;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.choice h3 {
+  margin: 0;
+}
+.choice-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.choice-name code {
+  font-size: 12px;
+  color: var(--rv-text-secondary);
+}
+.choice-name small {
+  color: var(--rv-primary);
+  background: var(--rv-primary-soft);
+  border-radius: 4px;
+  padding: 1px 6px;
 }
 .choice > section {
   padding: 15px 0;

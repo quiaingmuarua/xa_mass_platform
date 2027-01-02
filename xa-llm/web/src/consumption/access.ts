@@ -1,6 +1,9 @@
 import type { ChatCatalog } from "../chat/source";
-import type { Choices, PersonalKey } from "./keys";
-export type NativeProtocol = "anthropic_messages" | "openai_responses" | "seedance";
+import type { Choices, ConsumptionGroup, PersonalKey } from "./keys";
+import type { Destination } from "../chat/session";
+import { textDimensions, type Protocol } from "../shared/protocols";
+export type NativeProtocol = Protocol;
+export const textProtocols = textDimensions.map((p) => p.protocol);
 
 export function supports(
   choice: Choices[string] | undefined,
@@ -54,6 +57,22 @@ export type GuideIntent = {
   protocol?: "responses" | "messages";
   channel?: string;
 };
+export function guideLocation(goal: GuideIntent) {
+  return {
+    path: "/llm/guide",
+    query: {
+      model: goal.model,
+      group: goal.group,
+      maker: goal.maker,
+      keyId: goal.keyId,
+      client: goal.client,
+      protocol: goal.protocol,
+      channel: goal.channel,
+      native: goal.native ? "1" : undefined
+    }
+  };
+}
+
 export type ConnectionIntent =
   | GuideIntent
   | {
@@ -209,85 +228,122 @@ export function coversRequest(
     (m) => !!channelFor(assignments, choices, m.id, m.maker, protocol, expected)
   );
 }
-export type AccessDecision =
-  | { state: "ready"; keyId?: string; channel?: string }
-  | { state: "choose-key"; keyIds: string[] }
-  | { state: "create-key"; channels: string[] }
-  | { state: "unavailable"; reason: string };
+// A choice is one complete route. Never combine a grant from one group
+// with a protocol, assignment or price from another one.
+export type ConsumptionTarget = {
+  model: string;
+  keyId?: string;
+  group?: string;
+  channel?: string;
+  protocol?: NativeProtocol;
+};
+type Offer = {
+  group?: ConsumptionGroup;
+  channel: string;
+  choice: Choices[string];
+  protocols: NativeProtocol[];
+};
+export type RouteMatch = Offer & { key: PersonalKey };
+
 export function decide(
   catalog: ChatCatalog,
-  model: string,
+  target: ConsumptionTarget,
   keys: PersonalKey[],
   choices: Choices,
-  selected?: string,
-  protocol?: NativeProtocol
-): AccessDecision {
-  const unavailable = (reason: string): AccessDecision => ({
-    state: "unavailable",
-    reason
+  groups?: ConsumptionGroup[]
+) {
+  const { model, protocol, keyId } = target;
+  const maker = catalog.modelProviders?.[model];
+  const video = catalog.videoModels?.includes(model);
+  const requested: NativeProtocol[] = video ? ["seedance"] : textProtocols;
+  const offers: Offer[] = [];
+  const matches: RouteMatch[] = [];
+  const reject = (reason: string) => ({
+    state: "unavailable" as const,
+    offers,
+    matches,
+    reason,
+    selected: undefined
   });
   if (!catalog.models.includes(model))
-    return unavailable("当前模型不在可用范围，请核对用户组和个人 Key 的渠道选择。");
-  if (!catalog.playgroundModels.includes(model) || catalog.videoModels?.includes(model))
-    return unavailable("当前模型不支持 Playground 对话。");
-  if (!catalog.consumptionEnabled) return { state: "ready" };
-  const maker = catalog.modelProviders?.[model];
-  if (!maker) return unavailable("模型缺少厂商归属，请联系管理员。");
-  const protocols: NativeProtocol[] = protocol
-    ? [protocol]
-    : ["anthropic_messages", "openai_responses"];
-  const route = (key: PersonalKey) =>
-    protocols
-      .map((p) => channelFor(assigned(key), choices, model, maker, p))
-      .find(Boolean);
-  if (selected) {
-    const key = keys.find((k) => k.keyId === selected);
-    if (!key) return unavailable("原 Key 已失效或撤销，请重新选择。");
-    if (key.enabled === false || key.expired)
-      return unavailable(
-        key.enabled === false
-          ? "个人 Key 已暂停，请恢复或重新选择。"
-          : "个人 Key 已过期，请延长有效期或重新选择。"
-      );
-    const channel = route(key);
-    if (channel) return { state: "ready", keyId: selected, channel };
-    const preferred = assigned(key)[maker];
-    return unavailable(
-      !preferred
-        ? "当前 Key 未分配该厂商。"
-        : choices[preferred]
-          ? "所选渠道未提供此模型。"
-          : "当前渠道授权不可用，请核对授权。"
-    );
+    return reject("当前模型不在可用范围，请核对用户组和个人 Key 的渠道选择。");
+  if (!video && !catalog.playgroundModels.includes(model))
+    return reject("当前模型不支持 Playground 对话。");
+  if (!catalog.consumptionEnabled && !groups)
+    return {
+      state: "ready" as const,
+      offers,
+      matches,
+      selected: undefined,
+      reason: ""
+    };
+  if (!maker) return reject("模型缺少厂商归属，请联系管理员。");
+  const byGroup = new Map<string | undefined, Map<string, Offer>>();
+  function add(channels: Choices, group?: ConsumptionGroup) {
+    if (target.group && group?.groupIdentity !== target.group) return;
+    if (group && (!group.enabled || group.pending.some((p) => p.maker === maker)))
+      return;
+    const byChannel = new Map<string, Offer>();
+    for (const [channel, choice] of Object.entries(channels)) {
+      if (target.channel && channel !== target.channel) continue;
+      if (!Object.hasOwn(choice.models, model) || choice.models[model] !== maker)
+        continue;
+      const protocols = requested.filter((p) => supports(choice, model, p));
+      if (!protocols.length || (protocol && !protocols.includes(protocol))) continue;
+      const offer = { group, channel, choice, protocols };
+      offers.push(offer);
+      byChannel.set(channel, offer);
+    }
+    if (byChannel.size) byGroup.set(group?.groupIdentity, byChannel);
   }
-  const channels = [
-    ...new Set(protocols.flatMap((p) => matchingChannels(choices, model, maker, p)))
-  ];
-  if (!channels.length)
-    return unavailable("没有获准且支持此模型的渠道，请联系管理员核对渠道授权。");
-  const matches = keys.filter(route);
-  if (!matches.length) return { state: "create-key", channels };
-  if (matches.length > 1)
-    return { state: "choose-key", keyIds: matches.map((k) => k.keyId) };
-  return {
-    state: "ready",
-    keyId: matches[0].keyId,
-    channel: assigned(matches[0])[maker]
-  };
+  if (groups) for (const group of groups) add(group.channels, group);
+  else add(choices);
+  for (const key of keys) {
+    const channel = assigned(key)[maker];
+    const offer = channel && byGroup.get(key.groupIdentity)?.get(channel);
+    if (offer) matches.push({ ...offer, key });
+  }
+  const selected = keyId
+    ? matches.find((m) => m.key.keyId === keyId)
+    : matches.length === 1 && byGroup.size === 1
+      ? matches[0]
+      : undefined;
+  if (keyId && !selected) {
+    const k = keys.find((k) => k.keyId === keyId);
+    if (!k) return reject("原 Key 已失效或撤销，请重新选择。");
+    if (k.enabled === false) return reject("个人 Key 已暂停，请恢复或重新选择。");
+    if (k.expired) return reject("个人 Key 已过期，请延长有效期或重新选择。");
+    if (k.groupState && k.groupState !== "active")
+      return reject("当前 Key 的消费组不可用，请核对成员资格或恢复 Key。");
+    if (target.group && target.group !== k.groupIdentity)
+      return reject("当前 Key 不属于指定的消费组，请重新选择。");
+    if (!assigned(k)[maker])
+      return reject("当前 Key 未分配该厂商，或渠道授权需要确认。");
+    return reject("所选 Key 不支持当前型号、协议或指定渠道，请重新选择。");
+  }
+  if (!offers.length)
+    return reject("没有获准且支持此型号和协议的渠道，请核对授权或待确认的渠道。");
+  const state = selected
+    ? "ready"
+    : !matches.length && byGroup.size === 1
+      ? "create-key"
+      : "choose-key";
+  return { state, offers, matches, selected, reason: "" };
 }
-export function explanation(result: AccessDecision) {
-  switch (result.state) {
-    case "ready":
-      return "";
-    case "unavailable":
-      return result.reason;
-    case "choose-key":
-      return "有 " + result.keyIds.length + " 把可用 Key，请选择本次输入去向。";
-    case "create-key":
-      return (
-        "有 " +
-        result.channels.length +
-        " 个渠道支持此模型，请选择个人 Key 或创建新 Key。"
-      );
-  }
+
+export function destinationFor(
+  model: string,
+  match: RouteMatch,
+  authorization: string,
+  protocol: NativeProtocol = match.protocols[0]
+): Destination {
+  if (!match.protocols.includes(protocol)) throw new Error("当前消费身份不支持此协议");
+  return {
+    model,
+    channel: match.channel,
+    keyId: match.key.keyId,
+    group: match.group?.groupIdentity,
+    authorization,
+    ...(protocol === "seedance" ? { video: true } : { protocol })
+  };
 }

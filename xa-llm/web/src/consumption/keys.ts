@@ -1,7 +1,14 @@
 import { z } from "zod";
 import { chatSessionKey } from "../chat/session";
+import type { ChatCatalog } from "../chat/source";
 import { consumptionGroupsKey } from "../shared/context";
-import { assigned, supports, type NativeProtocol } from "./access";
+import {
+  assigned,
+  supports,
+  decide,
+  type ConsumptionTarget,
+  type NativeProtocol
+} from "./access";
 import {
   computed,
   inject,
@@ -11,7 +18,7 @@ import {
   type InjectionKey
 } from "vue";
 import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
-import { grantedModels } from "../shared/protocols";
+import { grantedModels, type ModelScope } from "../shared/protocols";
 import { validId, validModel } from "../supply/summary";
 import {
   multiplierSchema,
@@ -192,33 +199,6 @@ export function pendingMaker(g: ConsumptionGroup, m: string) {
   const channel = groupOffers(g, m);
   return channel && g.pending.some((p) => p.maker === g.channels[channel].models[m]);
 }
-export function resolution(
-  groups: ConsumptionGroup[],
-  keys: PersonalKey[],
-  model: string,
-  protocol: NativeProtocol | undefined,
-  group?: string,
-  keyId?: string,
-  channel?: string
-) {
-  const offers = groups.filter(
-    (g) =>
-      (!group || g.groupIdentity === group) &&
-      groupOffers(g, model, protocol, channel) &&
-      !pendingMaker(g, model)
-  );
-  const byGroup = new Map(offers.map((g) => [g.groupIdentity, g.channels]));
-  const matches = keys.filter((k) => {
-    const channels = k.groupIdentity && byGroup.get(k.groupIdentity);
-    return channels && eligible(k, channels, model);
-  });
-  const key = keyId
-    ? matches.find((k) => k.keyId === keyId)
-    : offers.length === 1 && matches.length === 1
-      ? matches[0]
-      : undefined;
-  return { offers, matches, key, invalid: !!keyId && !key };
-}
 export function initialChoices(choices: Choices, defaults: Record<string, string>) {
   const options = new Map<string, Set<string>>();
   for (const [id, c] of Object.entries(choices))
@@ -235,7 +215,11 @@ export function initialChoices(choices: Choices, defaults: Record<string, string
 }
 export type PersonalKey = z.infer<typeof personal> &
   Partial<Pick<z.infer<typeof groupKey>, "groupIdentity" | "groupName" | "groupState">>;
-export type KeySeed = { channel: string; models: string[] };
+export type KeySeed = {
+  channel: string;
+  models: string[];
+  modelsByProtocol?: ModelScope;
+};
 export type Choices = z.infer<typeof channels>;
 export function eligible(key: PersonalKey, choices: Choices, model: string) {
   return Object.entries(assigned(key)).find(
@@ -258,8 +242,7 @@ function newSnapshot() {
     revision = ref(0);
   const remembered = new Map<string, string>();
   function remember(client: string, key: PersonalKey) {
-    if (!key.groupIdentity) return;
-    remembered.set(client + "/" + key.groupIdentity, key.keyId);
+    if (key.groupIdentity) remembered.set(client + "/" + key.groupIdentity, key.keyId);
     remembered.set(client + "/", key.keyId);
   }
   function recall(client: string, identity = "") {
@@ -377,6 +360,14 @@ export function useKeys(base: string) {
   const visible = computed(() =>
     groups.value.filter((g) => g.enabled && Object.keys(g.channels).length > 0)
   );
+  const select = (catalog: ChatCatalog, target: ConsumptionTarget) =>
+    decide(
+      catalog,
+      target,
+      keys.value,
+      data.choices.value,
+      fixed ? groups.value : undefined
+    );
   const error = ref(""),
     busy = ref(false);
   onBeforeUnmount(() => abort.abort());
@@ -444,6 +435,7 @@ export function useKeys(base: string) {
     return "分组「" + g.name + "」暂时没有可用型号，请核对用户组与渠道映射。";
   });
   return {
+    select,
     summary: data.summary,
     official: data.official,
     groupGap,

@@ -95,15 +95,25 @@ describe("Protocol belongs to the selected channel", () => {
     expect(eligible(code, channels, "flash")).toBe("code");
     expect(playgroundChannel(code, channels, "flash")).toBe("code");
     expect(forKey(guideModels(catalog), channels, code)).toEqual([]);
-    expect(decide(catalog, "flash", [code, messages], channels)).toEqual({
+    expect(
+      decide(catalog, { model: "flash" }, [code, messages], channels)
+    ).toMatchObject({
       state: "choose-key",
-      keyIds: [code.keyId, messages.keyId]
+      matches: [{ key: code }, { key: messages }]
     });
     expect(
-      decide(catalog, "flash", [code, messages], channels, code.keyId)
-    ).toMatchObject({ state: "ready", channel: "code" });
+      decide(catalog, { model: "flash", keyId: code.keyId }, [code, messages], channels)
+    ).toMatchObject({
+      state: "ready",
+      selected: { channel: "code", protocols: ["openai_responses"] }
+    });
     expect(
-      decide(catalog, "flash", [code], channels, code.keyId, "anthropic_messages").state
+      decide(
+        catalog,
+        { model: "flash", keyId: code.keyId, protocol: "anthropic_messages" },
+        [code],
+        channels
+      ).state
     ).toBe("unavailable");
     expect(usageSelection({ entrypoint: "responses" })).toEqual({
       entrypoint: "responses"

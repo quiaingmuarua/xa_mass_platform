@@ -1,7 +1,33 @@
-import { modelIds } from "../supply/summary";
+import {
+  mappings,
+  modelIds,
+  textDimensions,
+  type ModelScope
+} from "../shared/protocols";
+import { parseModels } from "../shared/observations";
+import { accountScope, type Management } from "../supply/managed";
 import type { Directory } from "../supply/definitions";
-import type { Management } from "../supply/managed";
 import { coordinate, needsReview, type Inventory } from "./inventory";
+
+// Only suggest pairs confirmed across this account's observed Workers.
+// Decode each dimension once per sample, even for a large model mapping.
+function observedScope(
+  workers: Inventory["instances"][number]["workers"],
+  models: string[]
+) {
+  const scope: ModelScope = {};
+  if (!workers.length) return scope;
+  for (const { protocol, property } of textDimensions) {
+    let common = models;
+    for (const w of workers) {
+      const supported = new Set(parseModels(w.workerProperties[property]));
+      common = common.filter((m) => supported.has(m));
+      if (!common.length) break;
+    }
+    if (common.length) scope[protocol] = common;
+  }
+  return scope;
+}
 
 // A channel listed in the catalog may have no accounts. A Worker reports
 // Host-local names, which are not enough to link a remote account to a channel.
@@ -15,6 +41,7 @@ export function serviceInventory(
     host: string;
     id: string;
     models: string[];
+    modelsByProtocol: ModelScope;
     count?: number;
     samples: number;
     conflict: boolean;
@@ -58,7 +85,21 @@ export function serviceInventory(
         ? managed.providers[p.id]
         : undefined;
     const models = declaration?.models ?? [...p.models];
-    const mapping = new Set(modelIds(directory.apiProviders[id]));
+    const template = directory.apiProviders[id];
+    const adopted =
+      installed && managed?.available && managed.apiProviders[installed.apiProvider];
+    // A single-route Host may predate per-protocol declarations. Never
+    // inherit a newer composite template from just its list of model IDs.
+    const modelsByProtocol: ModelScope =
+      adopted && installed
+        ? accountScope(adopted, installed)
+        : (declaration?.modelsByProtocol ??
+          (template && !template.protocols
+            ? { [template.protocol ?? "anthropic_messages"]: models }
+            : observedScope(p.workers, models)));
+    const mapping = new Set(
+      mappings(template, modelsByProtocol).map((pair) => pair.id)
+    );
     // Never suggest an authorization from an ambiguous observation or an
     // obsolete model mapping. The live group editor reviews the proposed scope.
     const canShare =
@@ -73,6 +114,7 @@ export function serviceInventory(
       id: p.id,
       local: ref && !conflict ? local : undefined,
       models,
+      modelsByProtocol,
       installed,
       canShare,
       count: declaration?.maxParallel,

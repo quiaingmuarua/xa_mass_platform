@@ -1998,6 +1998,41 @@ describe("from model to first delivery", () => {
     ).toEqual(["/keys"]);
     expect(stream).not.toHaveBeenCalled();
   });
+  it("keeps Responses from the guide across explicit Key changes, never submits an implicit fallback", async () => {
+    const demo = createDemo({ strict: true });
+    const a = existing(demo, { DeepSeek: "direct" }, "work");
+    const b = existing(demo, { DeepSeek: "direct" }, "home");
+    const { session, stream, el, press, router } = await open(
+      demo,
+      "/guide?model=" + flash + "&client=codex&keyId=" + a
+    );
+    await press("在 Playground 验证 Responses");
+    const key = () => el('select[aria-label="使用个人 Key"]') as HTMLSelectElement;
+    const protocol = () => el('select[aria-label="调用协议"]') as HTMLSelectElement;
+    await vi.waitFor(() => expect(key()?.value).toBe(a));
+    await vi.waitFor(() => expect(protocol().value).toBe("openai_responses"));
+    const change = async (element: HTMLSelectElement, value: string) => {
+      element.value = value;
+      element.dispatchEvent(new Event("change", { bubbles: true }));
+      await nextTick();
+    };
+    await change(key(), b);
+    expect(session.current.value).toMatchObject({
+      model: flash,
+      keyId: b,
+      channel: "direct",
+      protocol: "openai_responses"
+    });
+    expect(protocol().value).toBe("openai_responses");
+    await router.push("/llm/guide?model=" + flash + "&client=codex");
+    await vi.waitFor(() =>
+      expect(
+        el('select[aria-label="接入 Key"]')?.querySelectorAll("option").length
+      ).toBe(3)
+    );
+    expect((el('select[aria-label="接入 Key"]') as HTMLSelectElement).value).toBe("");
+    expect(stream).not.toHaveBeenCalled();
+  });
   it("prefers Codex on a Responses-only grant without waiting for an online instance", async () => {
     const demo = createDemo({ strict: true });
     demo.groups.assign("first", "coding", demo.groups.version, demo.data.value);
@@ -2011,6 +2046,15 @@ describe("from model to first delivery", () => {
     await router.push("/llm/guide?model=" + flash + "&keyId=" + id);
     await vi.waitFor(() =>
       expect(el(".snippet pre")?.textContent).toContain('wire_api = "responses"')
+    );
+    const verify = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("在 Playground 验证 Responses")
+    );
+    verify!.click();
+    await vi.waitFor(() =>
+      expect((el('select[aria-label="调用协议"]') as HTMLSelectElement)?.value).toBe(
+        "openai_responses"
+      )
     );
     await router.push("/llm/guide?model=" + flash + "&client=claude&keyId=" + id);
     await vi.waitFor(() => expect(host.textContent).toContain("没有支持 Messages"));

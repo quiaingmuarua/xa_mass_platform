@@ -263,12 +263,15 @@ async function readPage(stack: string[] = [], snapshot = "") {
     if (!stack.length) firstPage = data.snapshot;
     previous.value = stack;
     page.value = data;
+    const only = data.rows.length === 1 ? data.rows[0] : undefined;
     if (
-      ((target && filters.value.messageId === target) ||
-        (fixed && filters.value.callId)) &&
-      data.rows.length === 1
+      only &&
+      ((target &&
+        filters.value.messageId === target &&
+        only.call.messageId === target) ||
+        (filters.value.callId && only.callId === filters.value.callId))
     )
-      focused.value = data.rows[0];
+      focused.value = only;
   } catch (e) {
     if (!signal.aborted) error.value = failure(e);
   } finally {

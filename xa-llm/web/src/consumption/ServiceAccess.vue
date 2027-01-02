@@ -1,35 +1,63 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { llmIdentity } from "../identity";
+import { mappings, nativeName } from "../shared/protocols";
 import { useJourney } from "../shared/journey";
 import type { Directory } from "../supply/definitions";
 import { serviceGoal, coversService, type ModelGroup } from "./groups";
 import { groupOptions } from "./policy";
 import { canExtend, supports } from "./access";
-import { eligible, useKeys, type KeySeed } from "./keys";
+import { eligible, useKeys, type KeySeed, type Choices } from "./keys";
 
 const props = defineProps<{ base: string; directory: Directory; service: KeySeed }>();
 const emit = defineEmits<{ close: [] }>();
 const journey = useJourney();
-const { busy, error, keys, choices, fixed, visible, forKey, request, load, run } =
-  useKeys(props.base);
+const {
+  busy,
+  error,
+  keys,
+  choices,
+  fixed,
+  visible,
+  forKey,
+  request,
+  load,
+  run,
+  authorization
+} = useKeys(props.base);
 const groups = ref<ModelGroup[]>([]);
 const team = ref(false);
 const group = ref("");
 const model = ref("");
+const pairs = computed(() =>
+  mappings(
+    props.directory.apiProviders[props.service.channel],
+    props.service.modelsByProtocol
+  )
+);
+function protocols(id: string, granted?: Choices) {
+  return pairs.value
+    .filter(
+      (pair) =>
+        pair.id === id &&
+        (!granted || supports(granted[props.service.channel], id, pair.protocol))
+    )
+    .map((pair) => pair.protocol);
+}
 const available = computed(() =>
   props.service.models.filter((id) =>
     fixed
-      ? visible.value.some((g) =>
-          Object.hasOwn(g.channels[props.service.channel]?.models ?? {}, id)
-        )
-      : Object.hasOwn(choices.value[props.service.channel]?.models ?? {}, id)
+      ? visible.value.some((g) => protocols(id, g.channels).length)
+      : protocols(id, choices.value).length
   )
 );
 const matches = computed(() =>
-  keys.value.filter(
-    (k) => eligible(k, forKey(k), model.value) === props.service.channel
-  )
+  keys.value.flatMap((k) => {
+    const grants = forKey(k);
+    if (eligible(k, grants, model.value) !== props.service.channel) return [];
+    const routes = protocols(model.value, grants);
+    return routes.length ? [{ key: k, routes }] : [];
+  })
 );
 const target = computed(() => model.value || props.service.models[0]);
 const mayExpand = computed(() =>
@@ -47,7 +75,7 @@ function issue() {
   emit("close");
 }
 const selfScope = computed(() => ({
-  channel: props.service.channel,
+  ...props.service,
   models: [target.value]
 }));
 const suitable = computed(() =>
@@ -161,44 +189,58 @@ function open(action: "self" | "create" | "extend" | "grant", id?: string) {
         </select>
       </label>
       <template v-if="available.includes(model)">
-        <div v-for="k in matches" :key="k.keyId" class="detail-actions">
+        <div
+          v-for="{ key: k, routes } in matches"
+          :key="k.keyId"
+          class="detail-actions"
+        >
           <b>{{ k.groupName ? k.groupName + " · " : "" }}{{ k.name }}</b>
-          <button
-            v-if="
-              directory.actualModels[model]?.kind !== 'video' &&
-              supports(forKey(k)[service.channel], model)
-            "
-            class="solid-action"
-            @click="journey.play({ model, keyId: k.keyId, channel: service.channel })"
-          >
-            开始对话
-          </button>
-          <router-link
-            v-if="supports(forKey(k)[service.channel], model, 'openai_responses')"
-            :to="{
-              path: '/llm/guide',
-              query: {
-                client: 'codex',
-                model,
-                keyId: k.keyId,
-                channel: service.channel
-              }
-            }"
-            >配置 Codex</router-link
-          >
-          <router-link
-            v-if="
-              supports(forKey(k)[service.channel], model) ||
-              directory.actualModels[model]?.kind === 'video'
-            "
-            :to="{
-              path: '/llm/guide',
-              query: { model, keyId: k.keyId, channel: service.channel }
-            }"
-          >
-            接入应用
-          </router-link>
+          <template v-for="p in routes" :key="p">
+            <button
+              v-if="p !== 'seedance'"
+              class="solid-action"
+              @click="
+                journey.play({
+                  model,
+                  keyId: k.keyId,
+                  channel: service.channel,
+                  group: k.groupIdentity,
+                  protocol: p,
+                  authorization
+                })
+              "
+            >
+              开始对话 · {{ nativeName(p) }}
+            </button>
+            <router-link
+              :to="{
+                path: '/llm/guide',
+                query: {
+                  model,
+                  keyId: k.keyId,
+                  group: k.groupIdentity,
+                  channel: service.channel,
+                  client:
+                    p === 'openai_responses'
+                      ? 'codex'
+                      : p === 'anthropic_messages'
+                        ? 'claude'
+                        : undefined
+                }
+              }"
+              >{{
+                p === "openai_responses"
+                  ? "配置 Codex"
+                  : p === "anthropic_messages"
+                    ? "配置 Claude Code"
+                    : "视频接入"
+              }}</router-link
+            >
+          </template>
         </div>
+        <small v-if="matches.length"
+          >按渠道调度，实际执行账号以本次调用记录为准。</small
+        >
         <button :class="matches.length ? 'llm-text' : 'solid-action'" @click="issue">
           {{
             !matches.length && mayExpand

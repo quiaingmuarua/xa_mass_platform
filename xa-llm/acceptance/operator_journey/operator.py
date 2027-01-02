@@ -425,10 +425,14 @@ class Journey:
         self.operations["extendedOriginalKey"] = True
         self.assign("bob1", "basic")
         require(len(self.admin.request(GROUPS)["groups"]) == 3, "Missing groups")
-        self.bob = self.issue("bob1", self.bob_login, "Bob")
+        page, token = self.ui.issue_from_guide(self.bob_key, FLASH)
+        self.witness.add_credentials({"Bob": token})
+        key, = self.bob_login.request(BASE + "/keys")
+        require(key["assignments"] == {"fiction": "economy"}, "Guide issued a different target")
+        self.bob = Consumer(self, "bob1", self.bob_login, token, key["keyId"])
         self.bob.models(FLASH)
         self.bob.deny(PRO)
-        browser_agent(self, self.bob_key)
+        browser_agent(self, page)
         for group, models, channel, accounts in [
             ("flash", (FLASH,), self.subscription, self.primary),
             ("basic", (FLASH,), "economy", {"free": "free"}),

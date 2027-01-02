@@ -30,7 +30,7 @@ export function requestFailure(response: Response) {
             : status === 404
               ? "请核对渠道、型号和上游请求名。"
               : status === 504
-                ? "当前没有可交付的执行资源。"
+                ? "请求超时，请先核对本次调用记录。"
                 : "模型请求失败。";
   const seconds = Number(response.headers.get("X-XA-Metering-Retry-After"));
   return new RunFailure(

@@ -268,12 +268,17 @@ serving a locally rebuilt `frontend/dist` without restarting Runtime), see
   message ID with the Runtime ID. The first upstream verification is
   charged separately from consumer traffic.
 - The [browser Agent task](operator_journey/agent_task.py) adds a controlled
-  origin to the existing gateway. The same personal Bearer must work for
-  Messages and Responses on one channel. Chromium receives a random table,
+  origin to the existing gateway. A member issues a Key from the Claude
+  Code guide, explicitly brings it to Playground, then reuses it through
+  Codex. The browser checks both native paths without selecting a protocol
+  in Playground. A valid but mismatched Bearer after reload must be denied
+  before upstream work. Chromium receives a random table,
   runs a schema lookup, two parallel sums and a dependent query. Only the
   requested results go to the origin. It checks the call IDs, sums, maximum
-  row and follow-up context. Compare five distinct public deliveries per
-  protocol against Worker identity, member history and Token counts.
+  row and follow-up context. Compare the five distinct Agent deliveries
+  per protocol against Worker identity, member history and Token counts.
+  After clearing the dataset, one more Messages request in that session
+  must retain the answer but omit all tool IDs and the private row marker.
   These requests have their own `operator.browserAgent` evidence. Keep them
   separate from the primary simulator's execution and charge counts.
 - The internal [management client](operator_journey/client.py) uses explicit

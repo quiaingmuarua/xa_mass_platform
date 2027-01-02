@@ -1,12 +1,21 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { ArrowDown, Refresh, Search, Plus, Key, Check } from "@element-plus/icons-vue";
+import {
+  ArrowDown,
+  Refresh,
+  Search,
+  Plus,
+  Key,
+  Check,
+  VideoPlay
+} from "@element-plus/icons-vue";
 import { chatSessionKey } from "../chat/session";
 import type { ChatCatalog } from "../chat/source";
 import {
   clients,
   assigned,
+  destinationFor,
   guideModels,
   forKey,
   channelFor,
@@ -19,6 +28,7 @@ import {
 } from "../consumption/access";
 import { useKeys, groupOffers, pendingMaker, quoteFor } from "../consumption/keys";
 import { useJourney } from "../shared/journey";
+import { priceSummary } from "../shared/pricing";
 import { previewModeKey } from "../shared/context";
 import CopyValue from "../shared/CopyValue.vue";
 import GuideConfig from "./GuideConfig.vue";
@@ -41,7 +51,9 @@ const {
   visible: memberships,
   scope: groupId,
   chosen,
-  byIdentity,
+  select,
+  authorization,
+  prices,
   recall,
   remember,
   error,
@@ -140,23 +152,12 @@ const explicitGroup = computed(() =>
       ""
   )
 );
-const selectedId = computed(() => {
-  if (!fixed || pinned.value) return pinned.value;
-  const id = recall(clientSlot.value, explicitGroup.value);
-  if (!id) return "";
-  const stored = keys.value.find((k) => k.keyId === id);
-  if (!stored) return id;
-  const g = byIdentity(stored.groupIdentity);
-  return !g || compatibleGroups.value.includes(g) ? id : "";
-});
 watch(
-  [compatibleGroups, selectedId, explicitGroup, keys],
+  [compatibleGroups, explicitGroup],
   () => {
     if (!fixed) return;
-    const byKey = keys.value.find((k) => k.keyId === selectedId.value)?.groupIdentity;
     groupId.value =
       explicitGroup.value ||
-      byKey ||
       (compatibleGroups.value.length === 1
         ? compatibleGroups.value[0].groupIdentity
         : "");
@@ -205,15 +206,15 @@ const options = computed(() =>
 );
 const available = computed(() => options.value.filter((o) => o.valid));
 const selected = computed(() =>
-  selectedId.value
-    ? options.value.find((o) => o.key.keyId === selectedId.value)
+  pinned.value
+    ? options.value.find((o) => o.key.keyId === pinned.value)
     : available.value.length === 1
       ? available.value[0]
       : undefined
 );
 const key = computed(() => selected.value?.key);
 watch(selected, (option) => {
-  if (fixed && option?.valid && pinned.value) remember(clientSlot.value, option.key);
+  if (option?.valid && pinned.value) remember(clientSlot.value, option.key);
 });
 const visible = computed(() =>
   personal.value ? (selected.value?.models ?? []) : candidates.value
@@ -267,7 +268,7 @@ const problem = computed(() => {
     return "暂无获准访问的模型。请联系管理员核对用户组和渠道授权。";
   if (!candidates.value.length) return "当前没有已授权的对话模型。";
   if (personal.value) {
-    if (fixed && selectedId.value && !key.value)
+    if (fixed && pinned.value && !key.value)
       return "原 Key 已失效或不属于该消费组，请手动重新选择。";
     if (fixed && !groupId.value && compatibleGroups.value.length > 1)
       return "多个消费组可用，请先选择本次使用的消费组。";
@@ -445,7 +446,7 @@ function navigate(change: Record<string, string | undefined>) {
     model: target.value || undefined,
     group: fixed ? explicitGroup.value || undefined : undefined,
     maker: typeof route.query.maker === "string" ? route.query.maker : undefined,
-    keyId: pinned.value || undefined,
+    keyId: pinned.value || key.value?.keyId || undefined,
     native: route.query.native === "1" ? "1" : undefined,
     client: client.value,
     protocol: httpMode.value,
@@ -481,13 +482,36 @@ function createKey(join = false) {
   if (join) journey.joinFor?.(goal);
   else journey.createFor(goal);
 }
-function tryModel(id: string) {
-  const m = output.value.find((item) => item.id === id);
-  if (!m || busy.value) return;
-  const channel =
-    key.value && channelFor(assigned(key.value), choices.value, id, m.maker);
-  if (personal.value && !channel) return;
-  journey.play({ model: id, keyId: key.value?.keyId, channel });
+const playground = computed(() => {
+  if (!channel.value || !key.value || problem.value || !pick.value) return;
+  const match = select(props.catalog, {
+    model: pick.value,
+    protocol: protocol.value,
+    keyId: key.value.keyId,
+    group: groupId.value,
+    channel: channel.value
+  }).selected;
+  return (
+    match && destinationFor(pick.value, match, authorization.value, protocol.value)
+  );
+});
+function tryModel() {
+  const target = playground.value;
+  if (!target || busy.value) return;
+  journey.play({
+    ...target,
+    returnGuide: {
+      destination: "guide",
+      model: target.model,
+      keyId: target.keyId,
+      channel: target.channel,
+      client: client.value,
+      protocol: httpMode.value,
+      group: target.group,
+      native: desktop.value && !mapped.value,
+      maker: maker.value || undefined
+    }
+  });
 }
 </script>
 <template>
@@ -602,7 +626,7 @@ function tryModel(id: string) {
           >个人 API Key
           <select
             aria-label="接入 Key"
-            :value="key?.keyId ?? selectedId"
+            :value="key?.keyId ?? pinned"
             :disabled="busy || !options.length"
             @change="
               navigate({
@@ -616,7 +640,7 @@ function tryModel(id: string) {
                 !loaded ? "正在读取…" : options.length ? "选择个人 Key" : "暂无个人 Key"
               }}
             </option>
-            <option v-if="selectedId && !key" :value="selectedId" disabled>
+            <option v-if="pinned && !key" :value="pinned" disabled>
               原 Key 已失效
             </option>
             <option
@@ -626,6 +650,15 @@ function tryModel(id: string) {
               :disabled="!item.valid"
             >
               {{ item.key.name }} · {{ item.key.keyId.slice(0, 8) }}
+              <template
+                v-if="
+                  item.valid &&
+                  available.length > 1 &&
+                  recall(clientSlot, groupId) === item.key.keyId
+                "
+              >
+                · 最近使用</template
+              >
               <template v-if="!item.valid"> · 当前不适用</template>
               <template v-else-if="!focused">
                 · {{ Object.keys(item.key.assignments).length }} 个厂商 ·
@@ -683,6 +716,9 @@ function tryModel(id: string) {
         >
           {{ quoteFor(chosen, pick || target).label }}
         </p>
+        <p v-else-if="channel && choices[channel] && pick" class="focus">
+          {{ priceSummary(prices[pick]?.rates, choices[channel].multiplier) }}
+        </p>
         <p v-if="problem" role="status" class="notice">
           {{ problem }} <router-link v-if="missing" to="/llm/">返回模型页</router-link>
         </p>
@@ -702,6 +738,14 @@ function tryModel(id: string) {
         >
           选择分组并继续配置
         </button>
+        <template v-if="playground">
+          <button class="solid-action" :disabled="busy" @click="tryModel">
+            <VideoPlay />在 Playground 验证 {{ responses ? "Responses" : "Messages" }}
+          </button>
+          <small class="hint"
+            >发送后可核对原生协议和消费。客户端配置与工具执行仍需在客户端验证。</small
+          >
+        </template>
         <button
           v-if="canCreate"
           :class="problem && !available.length ? 'solid-action' : 'llm-text new-key'"
@@ -856,9 +900,7 @@ function tryModel(id: string) {
           :base="mapped ? base + '/desktop/' + maker : base"
           :mapped="mapped"
           :target="target"
-          :busy="busy"
           :preview="isPreview"
-          @play="tryModel"
         />
       </div>
     </div>

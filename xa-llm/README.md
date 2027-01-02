@@ -606,9 +606,9 @@ links and `/chat` lead to the corresponding pages. Moving within the site
 keeps streams and drafts. Leaving for Console prompts before discarding work.
 
 From a model card, **开始对话** continues to Playground or targeted Key
-issuance. **接入应用** keeps the selected model in the first copyable command.
+issuance. **配置客户端** keeps the selected model in the first copyable command.
 For Claude Code the launch command sets `ANTHROPIC_MODEL` to the actual ID.
-SDK and HTTP examples call Messages only when a user runs the example.
+Codex uses Responses. HTTP supports either native text protocol. Copying a configuration never starts an inference.
 Without a target, the [model discovery](https://code.claude.com/docs/en/llm-gateway-protocol#model-discovery)
 option queries the credential's scope. Discovery works without session headers. Pi uses a [static list](https://docs.pi.dev/latest/models-configuration)
 of eligible chat models. Desktop retains its separate compatibility settings.
@@ -617,9 +617,13 @@ The guide and Playground check the user's
 keys and authorized channels for the selected scope. A single eligible
 key is preselected. With multiple matches the user chooses. A targeted
 issuance checks coverage again before saving and returns to the chosen
-client, maker scope and optional target after the user acknowledges the one-time token. An invalid
-explicit key requires another choice. Switching model, key or observed
-channel preserves a conversation with messages or a draft. A new conversation
+client, maker scope and optional target after the user acknowledges the one-time token.
+The separate **带入 Playground 验证** action makes the secret available in
+this login’s memory. The guide and Playground carry the same protocol, Key and
+channel through that verification. Reusing a Key across clients requires
+access to both protocols. An invalid explicit Key or incompatible protocol
+requires a new choice. Switching model, Key, protocol or observed channel
+preserves a conversation with messages or a draft. A new conversation
 starts empty unless the user asks to copy the unsent draft. Sending is explicit.
 
 | Destination | Link | Additional reads |

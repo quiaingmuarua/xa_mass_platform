@@ -246,7 +246,10 @@ export function serviceGoal(
   model = service.models[0]
 ): GuideIntent {
   const channel = service.channel;
-  const pairs = mappings(directory.apiProviders[channel]).filter((m) => m.id === model);
+  const pairs = mappings(
+    directory.apiProviders[channel],
+    service.modelsByProtocol
+  ).filter((m) => m.id === model);
   const client = pairs.some((m) => m.protocol === "anthropic_messages")
     ? "claude"
     : pairs.some((m) => m.protocol === "openai_responses")
