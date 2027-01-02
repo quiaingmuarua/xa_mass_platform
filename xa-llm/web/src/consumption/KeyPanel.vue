@@ -5,6 +5,7 @@ import { ElDrawer } from "element-plus";
 import { protection, protectionChange, statuses, amount, date } from "./protection";
 import { Plus, Refresh } from "@element-plus/icons-vue";
 import { chatSessionKey } from "../chat/session";
+import { pagePaths } from "../pages";
 import CopyValue from "../shared/CopyValue.vue";
 import PriceTable from "../shared/PriceTable.vue";
 import { multiplierLabel } from "../shared/pricing";
@@ -236,10 +237,13 @@ function accessTarget(
   return destinationFor(model, match, authorization.value, protocol);
 }
 function enter(key: PersonalKey, dest: NonNullable<ReturnType<typeof accessTarget>>) {
-  if (!dest.video && secret.value && delivered.value?.keyId === key.keyId)
-    session.provideSecret(key.keyId, secret.value);
+  if (!dest.video) takeSecret(key);
   clear();
   journey.play(dest);
+}
+function takeSecret(key: PersonalKey) {
+  if (secret.value && delivered.value?.keyId === key.keyId)
+    session.provideSecret(key.keyId, secret.value);
 }
 function closeGoal() {
   if (goal && !delivered.value && !busy.value && !continuing) resume();
@@ -456,12 +460,18 @@ function offered(key: PersonalKey) {
 function videoModel(key: PersonalKey) {
   return offered(key).find((m) => session.catalog.value?.videoModels?.includes(m));
 }
-function chatModel(key: PersonalKey) {
+function chatModels(key: PersonalKey) {
   const channels = forKey(key);
-  return offered(key).find(
+  return offered(key).filter(
     (m) =>
       session.catalog.value?.playgroundModels.includes(m) &&
       !!playgroundChannel(key, channels, m)
+  );
+}
+function resumeChat(key: PersonalKey) {
+  return (
+    router.options.history.state.fromPlayground === true &&
+    session.current.value?.keyId === key.keyId
   );
 }
 function configuration(key: PersonalKey) {
@@ -493,7 +503,20 @@ function configure(key: PersonalKey) {
   void router.push(to);
 }
 function play(key: PersonalKey) {
-  const model = chatModel(key);
+  // Return to the original selection. Playground rechecks it, including revoked grants.
+  if (resumeChat(key)) {
+    takeSecret(key);
+    clear();
+    void router.push(pagePaths.chat);
+    return;
+  }
+  const [model, other] = chatModels(key);
+  if (other) {
+    takeSecret(key);
+    clear();
+    void router.push({ path: pagePaths.models, query: { keyId: key.keyId } });
+    return;
+  }
   const dest = model && accessTarget(key, model);
   if (dest) enter(key, dest);
 }
@@ -1024,8 +1047,12 @@ function revoke(key: PersonalKey) {
         <button class="primary" @click="configure(delivered)">
           我已保存，配置客户端
         </button>
-        <button v-if="chatModel(delivered)" @click="play(delivered)">
-          我已保存，使用此 Key 进入 Playground
+        <button v-if="chatModels(delivered).length" @click="play(delivered)">
+          我已保存，{{
+            chatModels(delivered).length > 1
+              ? "选择模型进入 Playground"
+              : "使用此 Key 进入 Playground"
+          }}
         </button>
       </footer>
     </section>
@@ -1198,7 +1225,12 @@ function revoke(key: PersonalKey) {
         </div>
       </details>
       <footer>
-        <button v-if="chatModel(key)" @click="play(key)">进入 Playground</button>
+        <button v-if="resumeChat(key)" @click="play(key)">返回 Playground</button>
+        <button v-else-if="chatModels(key).length" @click="play(key)">
+          {{
+            chatModels(key).length > 1 ? "选择模型进入 Playground" : "进入 Playground"
+          }}
+        </button>
         <router-link
           v-if="
             key.enabled !== false && !key.expired && (!fixed || offered(key).length)

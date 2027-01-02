@@ -1,5 +1,7 @@
 import {
   ToolLoopAgent,
+  JSONParseError,
+  TypeValidationError,
   asSchema,
   isStepCount,
   wrapLanguageModel,
@@ -8,22 +10,32 @@ import {
   type LanguageModelMiddleware,
   type LanguageModelUsage
 } from "ai";
+import type { FailureStage } from "./report";
 
 export type AgentEvent =
   | { type: "step"; index: number }
+  | { type: "omitted-arguments" }
   | { type: "text"; text: string }
   | { type: "tool"; id: string; name: string; input: unknown }
   | { type: "result"; id: string; output: unknown; ms: number }
   | { type: "end"; usage: LanguageModelUsage; reason: string; model: string };
 
-export class RunFailure extends Error {}
+export class RunFailure extends Error {
+  constructor(
+    message: string,
+    readonly stage: FailureStage = "unknown"
+  ) {
+    super(message);
+  }
+}
 
 // The provider parses the wire. Hold only its finish marker until EOF, so invalid
 // batches or truncated streams cannot start even the first tool in a parallel set.
 function guard(
   tools: ToolSet,
   calls: Set<string>,
-  last: () => boolean
+  last: () => boolean,
+  emit: (event: AgentEvent) => void
 ): LanguageModelMiddleware {
   return {
     async wrapStream({ doStream }) {
@@ -40,8 +52,14 @@ function guard(
         stream: result.stream.pipeThrough(
           new TransformStream<Part, Part>({
             async transform(part, out) {
+              if (
+                part.type === "error" &&
+                (TypeValidationError.isInstance(part.error) ||
+                  JSONParseError.isInstance(part.error))
+              )
+                throw new RunFailure("浏览器无法解析模型响应事件", "protocol_decode");
               if (finish || part.type === "error")
-                throw new RunFailure("模型响应未完整交付");
+                throw new RunFailure("模型响应未完整交付", "stream");
               // The SDK can normalize response.incomplete to "tool-calls" and
               // collapse duplicate terminals. Inspect its decoded events here;
               // never forward raw data into the application or model history.
@@ -49,15 +67,25 @@ function guard(
                 const event = part.rawValue as {
                   type?: string;
                   response?: { status?: string };
+                  item?: { type?: string; status?: string; arguments?: unknown };
                 };
                 const type = event?.type;
+                if (
+                  type === "response.output_item.added" &&
+                  event.item?.type === "function_call" &&
+                  event.item.arguments === undefined
+                ) {
+                  if (event.item.status !== "in_progress")
+                    throw new RunFailure("工具开始事件不完整", "protocol_decode");
+                  emit({ type: "omitted-arguments" });
+                }
                 if (
                   ended ||
                   type === "response.incomplete" ||
                   type === "response.failed" ||
                   type === "error"
                 )
-                  throw new RunFailure("模型响应未完整交付");
+                  throw new RunFailure("模型响应未完整交付", "stream");
                 if (type === "response.created") terminal = "response.completed";
                 if (type === "message_start") terminal = "message_stop";
                 if (type === "response.completed" || type === "message_stop") {
@@ -65,16 +93,17 @@ function guard(
                     terminal !== type ||
                     (event.response?.status && event.response.status !== "completed")
                   )
-                    throw new RunFailure("模型终态不匹配");
+                    throw new RunFailure("模型终态不匹配", "protocol_decode");
                   ended = true;
                 }
                 return;
               }
               if (part.type === "response-metadata") started = true;
               if (!started && (part.type === "text-delta" || part.type === "tool-call"))
-                throw new RunFailure("缺少模型响应起始事件");
+                throw new RunFailure("缺少模型响应起始事件", "protocol_decode");
               if (part.type === "tool-input-start") {
-                if (pending.has(part.id)) throw new RunFailure("工具调用重复");
+                if (pending.has(part.id))
+                  throw new RunFailure("工具调用重复", "protocol_decode");
                 pending.add(part.id);
               }
               if (part.type === "tool-call") {
@@ -83,14 +112,16 @@ function guard(
                 if (
                   !id ||
                   calls.has(id) ||
+                  (terminal === "response.completed" && !pending.has(id)) ||
                   !Object.hasOwn(tools, name) ||
                   !tools[name]?.execute ||
                   part.providerExecuted
                 )
-                  throw new RunFailure("工具未知或调用标识重复");
+                  throw new RunFailure("工具或调用标识不匹配", "protocol_decode");
                 const schema = asSchema(tools[name].inputSchema);
                 const valid = await schema.validate?.(JSON.parse(part.input));
-                if (!valid?.success) throw new RunFailure("工具参数无效");
+                if (!valid?.success)
+                  throw new RunFailure("工具参数无效", "protocol_decode");
                 pending.delete(id);
                 calls.add(id);
                 count++;
@@ -106,7 +137,7 @@ function guard(
                 pending.size ||
                 finish.finishReason.unified !== (count ? "tool-calls" : "stop")
               )
-                throw new RunFailure("响应中断、超限或工具参数不完整");
+                throw new RunFailure("响应中断、超限或工具参数不完整", "stream");
               out.enqueue(finish);
             }
           })
@@ -140,7 +171,7 @@ export async function runAgent(input: {
   const agent = new ToolLoopAgent({
     model: wrapLanguageModel({
       model: input.model,
-      middleware: guard(tools, calls, () => index === steps)
+      middleware: guard(tools, calls, () => index === steps, emit)
     }),
     instructions: input.instructions,
     tools,
@@ -175,7 +206,7 @@ export async function runAgent(input: {
     },
     onToolExecutionEnd({ toolOutput, toolCall, toolExecutionMs }) {
       if (toolOutput.type === "tool-error") {
-        failure = new RunFailure("本地工具执行失败");
+        failure = new RunFailure("本地工具执行失败", "tool");
         controller.abort();
       } else if (toolOutput.type === "tool-result")
         emit({
@@ -201,10 +232,10 @@ export async function runAgent(input: {
           emit({ type: "text", text: part.text });
           break;
         case "tool-call":
-          if (part.invalid) throw new RunFailure("工具参数无效");
+          if (part.invalid) throw new RunFailure("工具参数无效", "protocol_decode");
           break;
         case "tool-error":
-          throw new RunFailure("本地工具执行失败");
+          throw new RunFailure("本地工具执行失败", "tool");
         case "finish-step":
           emit({
             type: "end",
@@ -222,11 +253,13 @@ export async function runAgent(input: {
           throw new RunFailure("执行已中断");
       }
     }
-    if (!complete) throw new RunFailure("没有收到完整回答");
+    if (!complete) throw new RunFailure("没有收到完整回答", "stream");
     // response.messages contains only the final step. Keep complete call/result pairs for follow-ups.
     return await result.responseMessages;
   } catch (error) {
     if (failure) throw failure;
+    if (error instanceof SyntaxError)
+      throw new RunFailure("浏览器无法解析工具参数", "protocol_decode");
     if (signal.aborted)
       throw new RunFailure(input.signal.aborted ? "已停止接收" : "已达到执行时间上限");
     throw error instanceof RunFailure ? error : new RunFailure("模型响应未完整交付");

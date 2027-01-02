@@ -1076,12 +1076,14 @@ export function createDemo({
           try {
             if (rejected) {
               trace.status = 403;
+              trace.failure = "admission";
               trace.messageId = crypto.randomUUID();
               return;
             }
             if (!actual) {
               trace.messageId = crypto.randomUUID();
               trace.status = 504;
+              trace.failure = "binding";
               throw new Error("模拟请求等待绑定超时，当前没有支持该模型的实例");
             }
             trace.workerId = actual.workerId;

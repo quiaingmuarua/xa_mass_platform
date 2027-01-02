@@ -116,6 +116,7 @@ export async function execute(
       safe.set("X-XA-Expected-Authorization", task.authorization!);
     }
     let response: Response;
+    step.sent = true;
     try {
       response = mock
         ? await mock(JSON.parse(init.body), step, init.signal ?? signal)
@@ -150,7 +151,7 @@ export async function execute(
     ) {
       error = !response.ok
         ? requestFailure(response)
-        : new RunFailure("响应类型错误或缺少调用标识");
+        : new RunFailure("响应类型错误或缺少调用标识", "protocol_decode");
       if (
         response.status === 401 ||
         [
@@ -172,8 +173,10 @@ export async function execute(
           response.status === 403 ||
           response.status === 429 ||
           h.has("X-XA-Access-Reason"))
-      )
+      ) {
         step.settlement = "准入拒绝";
+        step.failure = "admission";
+      }
       if (
         response.status === 403 &&
         !h.has("X-XA-Access-Reason") &&
@@ -222,6 +225,8 @@ export async function execute(
             step = task.steps[event.index - 1];
           }
           start = performance.now();
+        } else if (event.type === "omitted-arguments") {
+          step.omittedArguments = true;
         } else if (event.type === "text") {
           step.firstDataMs ??= elapsed();
           text(event.text);
@@ -246,6 +251,9 @@ export async function execute(
     });
     task.history?.(history);
   } catch (e) {
-    throw error ?? e;
+    const failure = error ?? e;
+    if (!signal.aborted)
+      step.failure ??= failure instanceof RunFailure ? failure.stage : "unknown";
+    throw failure;
   }
 }

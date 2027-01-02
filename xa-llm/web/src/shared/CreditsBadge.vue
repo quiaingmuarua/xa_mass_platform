@@ -75,7 +75,10 @@ function label(raw?: string | null) {
         type="button"
         :title="value.balance.availablePoints ?? '核对中'"
       >
-        <span>可用余额</span> {{ label(value.balance.availablePoints) }}
+        <template v-if="!fixed && !value.chargeCredits">仅统计 · 不扣积分</template>
+        <template v-else
+          ><span>可用余额</span> {{ label(value.balance.availablePoints) }}</template
+        >
       </button></template
     >
     <div class="credits">

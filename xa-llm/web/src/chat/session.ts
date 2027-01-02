@@ -22,6 +22,7 @@ export const turnStatusText = {
 export interface Turn {
   id: string;
   model: string;
+  agent?: boolean;
   prompt: string;
   reply: string;
   status: keyof typeof turnStatusText;
@@ -361,6 +362,7 @@ export function createChatSession(source?: ChatSource, owner?: string) {
     const turn = reactive<Turn>({
       id: crypto.randomUUID(),
       model: c.model,
+      agent: !!c.agent,
       prompt: c.draft,
       reply: "",
       status: "streaming",

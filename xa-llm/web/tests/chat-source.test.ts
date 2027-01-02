@@ -376,6 +376,8 @@ it("confirms exactly the browser delivery and debit, with only a single delayed 
     entrypoint: "responses",
     messageId: "r1",
     outcome: "completed",
+    reason: "",
+    tokens: { input: 282, output: 30, cacheRead: 640, cacheCreation: 0 },
     submitted: true,
     receiptVerified: true,
     nativeStop: true,
@@ -423,7 +425,13 @@ it("confirms exactly the browser delivery and debit, with only a single delayed 
   expect(step.debited).toBeUndefined();
   expect(step.verified).toBeUndefined();
   await read();
-  expect(step).toMatchObject({ verified: true, debited: "0.013" });
+  expect(step).toMatchObject({
+    verified: true,
+    debited: "0.013",
+    ordinaryInput: 282,
+    inputTokens: 922,
+    cacheRead: 640
+  });
   expect(fetcher).toHaveBeenCalledTimes(4);
   expect(
     fetcher.mock.calls.every(
@@ -442,6 +450,17 @@ it("confirms exactly the browser delivery and debit, with only a single delayed 
     fetcher.mockResolvedValueOnce(page(changes));
     await read();
     expect(step.verified).toBe(false);
+  }
+  for (const [outcome, reason, failure] of [
+    ["timeout", "binding", "binding"],
+    ["timeout", "execution", "timeout"],
+    ["upstream_error", "upstream_http", "upstream"],
+    ["rejected", "access", "admission"],
+    ["interrupted", "disconnect", "stream"]
+  ] as const) {
+    fetcher.mockResolvedValueOnce(page({ outcome, reason }));
+    await read();
+    expect(step).toMatchObject({ verified: false, failure });
   }
   expect(requestFailure(new Response(null, { status: 504 })).message).toContain(
     "请求超时"

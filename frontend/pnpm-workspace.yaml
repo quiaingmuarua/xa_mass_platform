@@ -1,6 +1,9 @@
 packages:
   - "."
 
+patchedDependencies:
+  "@ai-sdk/openai@4.0.145": patches/openai-responses-start.patch
+
 allowBuilds:
   esbuild: true
   vue-demi: true

@@ -864,6 +864,9 @@ runs locally using the public Messages or Responses API. Enter a prompt for
 one call or opt into tools for a multi-step task. Check each Message ID in
 personal Usage. **停止接收** preserves visible text and stops subsequent steps.
 The browser cannot infer Worker termination from cancellation.
+**管理 Key** returns to the selected model and protocol. Starting separately
+with a multi-model Key opens model selection. **复制诊断信息** reports the
+browser result and per-request delivery separately, without private content.
 
 **清除数据** removes the current dataset, tool arguments and results and
 native tool history. Visible answers and drafts can still contain excerpts.

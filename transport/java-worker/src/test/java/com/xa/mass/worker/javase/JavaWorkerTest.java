@@ -39,6 +39,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
+import mockwebserver3.Dispatcher;
 import mockwebserver3.MockResponse;
 import mockwebserver3.MockWebServer;
 import mockwebserver3.RecordedRequest;
@@ -48,6 +49,8 @@ class JavaWorkerTest {
 
     private static final String WORKER_ID =
             "server-issued-worker-id";
+    private static final String PREPARE_PATH = "/api/v1/worker-groups/group-1/workers:prepare";
+    private static final String SOCKET_PATH = "/api/v1/worker-delivery/websocket";
 
     private MockWebServer server;
     private JavaWorker worker;
@@ -71,14 +74,12 @@ class JavaWorkerTest {
     @Test
     void injectsFixedClientKeyAndDelegatesEachStartToSharedRuntime()
             throws Exception {
-        enqueueSession();
+        serveSessions();
         worker = worker(Map.of("runtime", "java"));
 
         assertEquals(0, server.getRequestCount());
 
-        worker.start();
-        RecordedRequest firstPrepare = takeRequest();
-        takeRequest();
+        RecordedRequest firstPrepare = startSession();
 
         assertEquals(
                 "fixed-installation",
@@ -89,13 +90,8 @@ class JavaWorkerTest {
         worker.stop();
         await(() -> worker.snapshot().state()
                 == WorkerLifecycle.State.STOPPED);
-        enqueueSession();
-        worker.start();
-        RecordedRequest secondPrepare = takeRequest();
-        takeRequest();
-        assertTrue(secondPrepare.getTarget().endsWith(
-                "/workers:prepare"
-        ));
+        RecordedRequest secondPrepare = startSession();
+        assertEquals("fixed-installation", properties(secondPrepare).get("clientWorkerKey"));
         assertEquals(WORKER_ID, worker.snapshot().workerId());
     }
 
@@ -107,7 +103,7 @@ class JavaWorkerTest {
                         "runtime", "java",
                         "region", "initial"
                 ));
-        enqueueSession();
+        serveSessions();
         worker = JavaWorker.create(
                 URI.create(server.url("/").toString()),
                 "group-1",
@@ -121,9 +117,7 @@ class JavaWorkerTest {
                 )
         );
 
-        worker.start();
-        RecordedRequest firstPrepare = takeRequest();
-        takeRequest();
+        RecordedRequest firstPrepare = startSession();
         assertEquals("initial", properties(firstPrepare).get("region"));
 
         properties.set(Map.of(
@@ -133,14 +127,7 @@ class JavaWorkerTest {
         worker.stop();
         await(() -> worker.snapshot().state()
                 == WorkerLifecycle.State.STOPPED);
-        enqueueSession();
-        worker.start();
-        RecordedRequest secondPrepare = takeRequest();
-        takeRequest();
-
-        assertTrue(secondPrepare.getTarget().endsWith(
-                "/workers:prepare"
-        ));
+        RecordedRequest secondPrepare = startSession();
         assertEquals("updated", properties(secondPrepare).get("region"));
     }
 
@@ -381,24 +368,43 @@ class JavaWorkerTest {
         );
     }
 
-    private void enqueueSession() {
-        URI endpoint = URI.create(server.url(
-                "/api/v1/worker-delivery/websocket"
-        ).toString().replaceFirst("^http", "ws"));
-        server.enqueue(new MockResponse.Builder()
-                .code(200)
-                .body("{\"status\":\"prepared\",\"workerId\":\"" + WORKER_ID + "\","
-                        + "\"transportType\":\"WEBSOCKET\","
-                        + "\"endpointUri\":\"" + endpoint + "\"}")
-                .build());
-        server.enqueue(new MockResponse.Builder()
-                .webSocketUpgrade(new WebSocketListener() {
-                    @Override
-                    public void onClosing(okhttp3.WebSocket socket, int code, String reason) {
-                        socket.close(code, reason);
-                    }
-                })
-                .build());
+    private void serveSessions() {
+        String endpoint = server.url(SOCKET_PATH).toString().replaceFirst("^http", "ws");
+        // MockWebServer records requests before dispatch. A restart can reach Prepare
+        // while the previous connection's upgrade is still waiting for its response.
+        server.setDispatcher(new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest request) {
+                if (PREPARE_PATH.equals(request.getTarget())) {
+                    return new MockResponse.Builder()
+                            .body("{\"status\":\"prepared\",\"workerId\":\"" + WORKER_ID + "\","
+                                    + "\"transportType\":\"WEBSOCKET\","
+                                    + "\"endpointUri\":\"" + endpoint + "\"}")
+                            .build();
+                }
+                if (SOCKET_PATH.equals(request.getTarget())) {
+                    return new MockResponse.Builder().webSocketUpgrade(new WebSocketListener() {
+                        @Override
+                        public void onClosing(okhttp3.WebSocket socket, int code, String reason) {
+                            socket.close(code, reason);
+                        }
+                    }).build();
+                }
+                return new MockResponse.Builder().code(404).build();
+            }
+        });
+    }
+
+    private RecordedRequest startSession() throws InterruptedException {
+        worker.start();
+        RecordedRequest prepare = takeRequest();
+        assertEquals("POST", prepare.getMethod());
+        assertEquals(PREPARE_PATH, prepare.getTarget());
+        RecordedRequest upgrade = takeRequest();
+        assertEquals("GET", upgrade.getMethod());
+        assertEquals(SOCKET_PATH, upgrade.getTarget());
+        assertTrue("websocket".equalsIgnoreCase(upgrade.getHeaders().get("Upgrade")));
+        return prepare;
     }
 
     @SuppressWarnings("unchecked")

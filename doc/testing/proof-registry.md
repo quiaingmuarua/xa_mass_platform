@@ -585,6 +585,9 @@ Reject cross-agent reads and delegated assignment. Verify the roster on restart.
 a Key issued in the Claude Code guide and explicitly carried into Playground.
 Reopen the same model through Codex and reuse that Key. Fail if the browser
 needs to correct the protocol, issues a second Key or starts a hidden request.
+One parallel Responses batch contains both empty and omitted initial arguments.
+Require the browser to identify the latter, execute both calls, and report
+the text-only follow-up without attributing another tool execution to it.
 Require Chromium to compute
 the results on random data, return parallel and dependent tool IDs and answer
 a follow-up. A further Messages request after clearing the data must keep

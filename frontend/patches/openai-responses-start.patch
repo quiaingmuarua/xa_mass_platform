@@ -1,0 +1,7 @@
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -7082 +7082,2 @@
+-				arguments: z.string(),
++				// XA LLM: Responses may start a function_call without arguments. The done schema stays strict.
++				arguments: z.string().default(""),

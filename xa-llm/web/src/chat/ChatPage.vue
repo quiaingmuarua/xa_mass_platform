@@ -36,6 +36,7 @@ import {
   type Destination
 } from "./session";
 import { utf8Bytes, type TextProtocol } from "./source";
+import { diagnostics, executions, failureMessage, requests } from "./report";
 
 const props = defineProps<{ mock?: ChatMockControls; base?: string }>();
 const journey = useJourney();
@@ -81,6 +82,7 @@ const videoKeys = computed(() => videoSelection.value?.matches.map((m) => m.key)
 const toolSupport = computed(
   () => catalog.value?.modelProfiles?.[current.value.model]?.capabilities?.toolCalling
 );
+const usedTools = computed(() => current.value.turns.some((t) => executions(t) > 0));
 const ready = ref(false);
 const historyDrawer = ref(false),
   dataDrawer = ref(false),
@@ -343,9 +345,10 @@ function keydown(e: KeyboardEvent) {
   }
 }
 function consumption(turn: Turn) {
-  const charged = turn.steps.flatMap((s) => (s.debited ? [s.debited] : []));
+  const steps = requests(turn);
+  const charged = steps.flatMap((s) => (s.debited ? [s.debited] : []));
   const states = new Set(
-    turn.steps
+    steps
       .filter((s) => !s.debited)
       .map(
         (s) =>
@@ -359,11 +362,15 @@ function consumption(turn: Turn) {
   );
   return [
     ...(charged.length ? ["已扣款 " + sumPoints(charged) + " 积分"] : []),
+    ...(steps.some((s) => s.unpriced) ? ["缺少标准价"] : []),
     ...states
   ].join(" · ");
 }
-function total(t: Turn, key: "inputTokens" | "outputTokens") {
-  return t.steps.reduce((n, s) => n + (s[key] ?? 0), 0);
+function total(t: Turn, key: "inputTokens" | "outputTokens" | "cacheRead") {
+  const steps = requests(t);
+  if (!steps.length || steps.some((s) => s[key] == null)) return "—";
+  const sum = steps.reduce((n, s) => n + s[key]!, 0);
+  return Number.isSafeInteger(sum) ? sum : "—";
 }
 watch([selected, () => current.value.keyId, videoMode], () => {
   secret.value = "";
@@ -585,7 +592,11 @@ const selectionLabels: Record<string, string> = {
               )
             "
           >
-            <option v-if="incompatible" disabled :value="current.protocol">
+            <option
+              v-if="current.protocol && !allowedProtocols.includes(current.protocol)"
+              disabled
+              :value="current.protocol"
+            >
               {{ protocolLabel(current.protocol) }} · 不适用
             </option>
             <option v-for="p in allowedProtocols" :key="p" :value="p">
@@ -597,7 +608,11 @@ const selectionLabels: Record<string, string> = {
             :to="guideLocation(current.returnGuide)"
             >返回 {{ clients[current.returnGuide.client] }} 配置</router-link
           >
-          <router-link v-if="requiresKey" to="/llm/keys">管理 Key</router-link>
+          <router-link
+            v-if="requiresKey"
+            :to="{ path: '/llm/keys', state: { fromPlayground: true } }"
+            >管理 Key</router-link
+          >
         </div>
         <div v-if="routed && ready && !error && choices[routed]" class="cost">
           <details class="chat-price">
@@ -691,9 +706,12 @@ const selectionLabels: Record<string, string> = {
             </button>
           </template>
           <small v-else
-            ><template v-if="toolSupport === false">模型资料标记为不支持工具。</template
+            ><template v-if="usedTools">本会话已执行工具。</template
+            ><template v-else-if="toolSupport === false"
+              >模型资料标记为不支持工具。</template
             ><template v-else-if="toolSupport == null">模型工具能力待验证。</template
-            >工具结果会发给所选模型，每次任务最多调用模型 6 次，按次计费。</small
+            >工具结果会发给所选模型，每次任务最多调用模型 6
+            次，按组内规则逐次计量。</small
           >
         </div>
       </div>
@@ -793,7 +811,13 @@ const selectionLabels: Record<string, string> = {
               data-testid="chat-turn-status"
               :class="turn.status"
               role="status"
-              >{{ turnStatusText[turn.status] }}</span
+              >{{
+                turn.status === "incomplete" && turn.agent
+                  ? "Agent 任务未完成"
+                  : turn.status === "complete" && turn.agent && !executions(turn)
+                    ? "已回答，本次未执行工具"
+                    : turnStatusText[turn.status]
+              }}</span
             >
             <CopyValue v-if="turn.reply" :value="turn.reply" label="回答" />
           </div>
@@ -831,9 +855,7 @@ const selectionLabels: Record<string, string> = {
             role="status"
             class="hint"
           >
-            {{
-              turn.reason || "任务中断"
-            }}。本轮不会进入下次上下文，请核对已发生的消费。
+            {{ failureMessage(turn) }}。本轮不会进入下次上下文，请核对已发生的消费。
             <button
               class="llm-text"
               :disabled="busy || !!current.draft"
@@ -846,23 +868,34 @@ const selectionLabels: Record<string, string> = {
             </button>
           </p>
           <div v-if="turn.status !== 'streaming'" class="chat-meta">
-            <span v-if="current.agent || turn.tools.length"
-              >{{ turn.steps.length }} 次模型调用 ·
-              {{ turn.tools.filter((t) => t.ms != null).length }} 次工具执行</span
+            <span v-if="turn.agent || turn.tools.length"
+              >{{ requests(turn).length }} 次模型请求 ·
+              {{ executions(turn) }} 次工具执行</span
             >
             <span v-if="turn.firstDataMs != null">首段 {{ turn.firstDataMs }} ms</span>
             <span v-if="turn.elapsedMs != null">耗时 {{ turn.elapsedMs }} ms</span>
-            <span v-if="turn.steps.some((t) => t.inputTokens != null)"
-              >输入 {{ total(turn, "inputTokens") }} · 输出
-              {{ total(turn, "outputTokens") }} Tokens</span
+            <span
+              v-if="
+                turn.steps.some((t) => t.inputTokens != null || t.outputTokens != null)
+              "
+              >总输入 {{ total(turn, "inputTokens") }}
+              <template v-if="turn.steps.some((t) => t.cacheRead != null)">
+                · 缓存读取 {{ total(turn, "cacheRead") }}</template
+              >
+              · 输出 {{ total(turn, "outputTokens") }} Tokens</span
             >
             <template v-if="requiresKey">
               <span v-if="turn.steps.some((s) => s.messageId)">
                 平台交付 {{ turn.steps.filter((s) => s.verified).length }} /
-                {{ turn.steps.length }} 已确认
+                {{ requests(turn).length }} 已确认
               </span>
               <b>{{ consumption(turn) }}</b>
             </template>
+            <CopyValue
+              :value="() => diagnostics(current, turn)"
+              label="诊断信息"
+              caption
+            />
             <router-link
               v-if="turn.steps.length === 1 && turn.trace.messageId"
               :to="{ path: '/llm/usage', query: { messageId: turn.trace.messageId } }"
@@ -873,6 +906,10 @@ const selectionLabels: Record<string, string> = {
             <summary>执行详情</summary>
             <div v-for="(s, i) in turn.steps" :key="i" class="step">
               <strong>第 {{ i + 1 }} 次 · {{ protocolLabel(current.protocol) }}</strong>
+              <span v-if="current.channel">渠道 {{ current.channel }}</span>
+              <span v-if="s.omittedArguments"
+                >浏览器已兼容工具开始事件省略的初始参数</span
+              >
               <code v-if="s.messageId">请求 {{ s.messageId }}</code>
               <span v-if="s.elapsedMs != null"
                 >耗时 {{ s.elapsedMs }} ms<template v-if="s.firstDataMs != null">
@@ -880,15 +917,18 @@ const selectionLabels: Record<string, string> = {
                 ></span
               >
               <span v-if="s.inputTokens != null || s.outputTokens != null"
-                >输入 {{ s.inputTokens ?? "—" }} · 输出
+                >总输入 {{ s.inputTokens ?? "—" }} · 输出
                 {{ s.outputTokens ?? "—" }} Tokens</span
               >
               <span v-if="s.responseModel"
                 >{{ s.responseModel }} · {{ s.stopReason }}</span
               >
-              <span v-if="s.cacheRead != null || s.cacheWrite != null"
-                >缓存读取 {{ s.cacheRead ?? "—" }} · 写入
-                {{ s.cacheWrite ?? "—" }}</span
+              <span
+                v-if="
+                  s.ordinaryInput != null || s.cacheRead != null || s.cacheWrite != null
+                "
+                >普通输入 {{ s.ordinaryInput ?? "—" }} · 缓存读取
+                {{ s.cacheRead ?? "—" }} · 缓存写入 {{ s.cacheWrite ?? "—" }}</span
               >
               <span v-if="s.provider">Provider {{ s.provider }}</span>
               <span v-if="s.preferredProvider">首选 {{ s.preferredProvider }}</span>

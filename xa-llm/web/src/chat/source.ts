@@ -1,5 +1,7 @@
 import type { ModelMessage } from "ai";
 import type { Rows } from "./data-tools";
+import type { FailureStage } from "./report";
+import { cacheInput } from "../shared/tokens";
 import { catalogProtocols } from "../shared/protocols";
 import type { NativeProtocol } from "../consumption/access";
 import { profileSchema, fitsKind, type Profile } from "../shared/modelProfile";
@@ -29,6 +31,11 @@ export interface ChatCatalog {
   defaultModel: string;
 }
 export interface Diagnostics {
+  sent?: boolean;
+  failure?: FailureStage;
+  omittedArguments?: boolean;
+  ordinaryInput?: number;
+  unpriced?: boolean;
   settlement?: string;
   verified?: boolean;
   lookup?: "pending" | "unavailable" | "mismatch";
@@ -139,6 +146,22 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         }
         step.lookup = undefined;
         step.verified = confirmedDelivery(line.call);
+        const { tokens, outcome, reason } = line.call;
+        step.ordinaryInput = tokens.input ?? undefined;
+        step.inputTokens ??= cacheInput(line.call)?.total;
+        step.outputTokens ??= tokens.output ?? undefined;
+        step.cacheRead ??= tokens.cacheRead ?? undefined;
+        step.cacheWrite ??= tokens.cacheCreation ?? undefined;
+        step.unpriced = line.consumptionPricing === "unpriced";
+        if (!step.verified) {
+          if (outcome === "timeout")
+            step.failure = reason === "binding" ? "binding" : "timeout";
+          else if (outcome === "upstream_error") step.failure = "upstream";
+          else if (outcome === "rejected") step.failure = "admission";
+          else if (outcome === "execution_error") step.failure = "execution";
+          else if (outcome === "interrupted") step.failure = "stream";
+          else step.failure ??= "unknown";
+        }
         if (line.debitStatus === "charged" && line.debitedPoints != null) {
           step.debited = line.debitedPoints;
           step.settlement = "已扣款 " + step.debited + " 积分";

@@ -1,11 +1,17 @@
 import { z } from "zod";
 import { loginInstance, playgroundStorage } from "@/access-session";
 import type { Conversation } from "./session";
+import { failures, type FailureStage } from "./report";
 
 const protocol = z.enum(["anthropic_messages", "openai_responses"]);
 // Whitelist the display projection. Never serialize SDK messages, provider
 // metadata, tool arguments/results, input datasets or live credentials.
 const step = z.object({
+  sent: z.boolean().optional(),
+  failure: z.enum(Object.keys(failures) as FailureStage[]).optional(),
+  omittedArguments: z.boolean().optional(),
+  ordinaryInput: z.number().optional(),
+  unpriced: z.boolean().optional(),
   messageId: z.string().max(128).optional(),
   inputTokens: z.number().optional(),
   outputTokens: z.number().optional(),
@@ -20,6 +26,7 @@ const step = z.object({
 });
 const turn = z.object({
   id: z.uuid(),
+  agent: z.boolean().optional(),
   prompt: z.string(),
   model: z.string(),
   reply: z.string(),

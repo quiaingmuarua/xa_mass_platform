@@ -3,7 +3,7 @@ import { ref, onBeforeUnmount } from "vue";
 import { CopyDocument, Check } from "@element-plus/icons-vue";
 
 const props = defineProps<{
-  value: string;
+  value: string | (() => string);
   label: string;
   caption?: boolean;
 }>();
@@ -11,7 +11,9 @@ const status = ref("");
 let timer: ReturnType<typeof setTimeout> | undefined;
 async function copy() {
   try {
-    await navigator.clipboard.writeText(props.value);
+    await navigator.clipboard.writeText(
+      typeof props.value === "function" ? props.value() : props.value
+    );
     status.value = "已复制";
   } catch {
     status.value = "请手动复制";
