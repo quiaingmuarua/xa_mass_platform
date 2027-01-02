@@ -155,8 +155,8 @@ class EvidenceTest(unittest.TestCase):
                 reconcile(wrong, state)
 
     def test_browser_cannot_be_substituted(self):
-        require_browser(0, 2)
-        for writes, grants in ((1, 2), (0, 0)):
+        require_browser(0, 3)
+        for writes, grants in ((1, 3), (0, 2), (0, 4)):
             with self.assertRaises(ValueError):
                 require_browser(writes, grants)
 

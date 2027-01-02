@@ -14,10 +14,9 @@ import type { Action } from "../supply/managed";
 import { usagePreview } from "./usageHistory";
 import { previewUsage } from "../usage/preview";
 import type { Demo } from "./data";
-import { previewReference, planLibrary, exportLibrary } from "./library";
+import { previewPrice, previewReference, planLibrary, exportLibrary } from "./library";
 import { libraryPath } from "../reference/library";
 import schema from "../reference/model-library.schema.json";
-import { suggested, suggestions } from "../reference/pricing";
 import type { Price } from "../shared/pricing";
 
 function cloneJson<T>(value: T): T {
@@ -219,6 +218,8 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       throw new WorkspaceApiError("access_denied", 403);
     // Consumption keys
     if (pathname === "/keys" || pathname.startsWith("/keys/")) {
+      if (body?.assignments && body.authorization !== demo.authorization(userId))
+        throw new WorkspaceApiError("revision_conflict", 409);
       return cloneJson(demo.consumer(userId, pathname, body));
     }
 
@@ -231,12 +232,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       for (const channel of Object.values(channels))
         for (const [model, maker] of Object.entries(channel.models)) {
           if (channel.modelsByProtocol?.seedance?.includes(model)) continue;
-          const rates = suggested(suggestions(reference, maker, model));
-          prices[model] = {
-            currency: "USD",
-            revision: rates ? Number(reference.date.replaceAll("-", "")) : 0,
-            rates
-          };
+          prices[model] = previewPrice(reference, maker, model);
         }
       return cloneJson({
         groupName: group?.name ?? "",
@@ -244,7 +240,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
         channels,
         prices,
         defaults: { ...(group?.defaults ?? {}) },
-        authorization: `preview:${group?.groupIdentity}:${group?.revision}:${demo.data.value.directory.revision}`
+        authorization: demo.authorization(userId)
       });
     }
 

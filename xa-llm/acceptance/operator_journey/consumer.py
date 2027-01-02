@@ -62,6 +62,7 @@ class Consumer:
             channel=channel,
             account=accounts[provider],
             worker=worker,
+            runtime_view=self.login is lab.admin,
         )
         lab.report.calls.append(
             dict(

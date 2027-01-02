@@ -4,7 +4,71 @@ import { recentMetrics } from "../usage/metrics";
 import { previewUsage } from "../usage/preview";
 import { accountType } from "./customers";
 
-// Preview history predates group pricing. Never relabel it with the current policy.
+import {
+  componentAmount,
+  consumptionRate,
+  sumPoints,
+  trim,
+  type Price
+} from "../shared/pricing";
+
+export type PreviewCall = Call & {
+  quote?: {
+    groupId: string;
+    groupIdentity: string;
+    groupName: string;
+    multiplier: string;
+    price: Price;
+  };
+};
+
+// Only calls admitted in this preview carry a price snapshot. Never reprice old samples.
+function estimate({ quote, outcome, tokens }: PreviewCall) {
+  if (!quote)
+    return {
+      price: { revision: 0 },
+      consumptionPricing: "legacy",
+      pricing: outcome === "rejected" ? "not_applicable" : "unpriced"
+    };
+  const { price, multiplier } = quote;
+  const amount = (factor: string) => {
+    const input = componentAmount(
+      consumptionRate(price.rates?.input, factor),
+      tokens.input
+    );
+    const output = componentAmount(
+      consumptionRate(price.rates?.output, factor),
+      tokens.output
+    );
+    return input != null && output != null ? sumPoints([input, output]) : undefined;
+  };
+  const complete = outcome === "completed";
+  const free = trim(multiplier) === "0";
+  const valuePoints = complete && price.rates ? amount("1") : undefined;
+  const consumptionPoints = complete
+    ? free
+      ? "0"
+      : price.rates
+        ? amount(multiplier)
+        : undefined
+    : undefined;
+  const pricing = !complete
+    ? "not_applicable"
+    : !price.rates
+      ? "unpriced"
+      : valuePoints == null
+        ? "incomplete"
+        : "estimated";
+  return {
+    ...quote,
+    pricing,
+    valuePoints,
+    consumptionPoints,
+    chargeCredits: false,
+    debitStatus: !complete ? "not_completed" : free ? "free" : "observation_only",
+    consumptionPricing: complete && free ? "free" : pricing
+  };
+}
 export function usagePreview(
   path: string,
   p: URLSearchParams,
@@ -12,7 +76,7 @@ export function usagePreview(
   admin: boolean,
   observe: boolean,
   models: string[],
-  calls: Call[],
+  calls: PreviewCall[],
   agents: ReadonlyMap<string, string> = new Map()
 ) {
   const now = Date.now(),
@@ -55,7 +119,11 @@ export function usagePreview(
     throw new Error("global_only");
   q.set("limit", "100");
   if (q.get("key")) q.set("consumptionKeyId", q.get("key")!);
-  const result = previewUsage(q, admin, models, calls, user, observe);
+  const eligible =
+    p.get("period") === "15m"
+      ? calls.filter((c) => c.finishedAt >= now - 900000)
+      : calls;
+  const result = previewUsage(q, admin, models, eligible, user, observe);
   if (!result.enabled) throw new Error("disabled");
   const fields: Record<string, keyof Call> = {
     channel: "actualApiProvider",
@@ -65,6 +133,7 @@ export function usagePreview(
     maker: "modelProvider",
     user: "userId"
   };
+  const prices = new Map(result.recent.map((c) => [c.sequence, estimate(c)]));
   const rows = result.recent.filter(
     (c) =>
       (!p.has("streaming") || String(c.streaming) === p.get("streaming")) &&
@@ -73,11 +142,11 @@ export function usagePreview(
       (!p.has("customerKind") ||
         p.get("customerKind") ===
           (agents.get(c.userId) ? "managed" : accountType(c.userId, agents))) &&
-      (!p.has("group") || p.get("group") === "legacy") &&
-      (!p.has("consumptionPricing") || p.get("consumptionPricing") === "legacy") &&
-      (!p.has("pricing") ||
-        p.get("pricing") ===
-          (c.outcome === "rejected" ? "not_applicable" : "unpriced")) &&
+      (!p.has("group") ||
+        p.get("group") === ((c as PreviewCall).quote?.groupIdentity ?? "legacy")) &&
+      (!p.has("consumptionPricing") ||
+        p.get("consumptionPricing") === prices.get(c.sequence)?.consumptionPricing) &&
+      (!p.has("pricing") || p.get("pricing") === prices.get(c.sequence)?.pricing) &&
       Object.keys(fields).every((k) => !p.has(k) || c[fields[k]] === p.get(k)) &&
       (!p.has("host") || c.provider?.split("/")[0] === p.get("host")) &&
       (!p.has("instance") || c.provider?.split("/")[1] === p.get("instance")) &&
@@ -88,20 +157,27 @@ export function usagePreview(
     return {
       snapshot,
       gap: false,
-      rows: rows.map((c) => ({
+      rows: rows.slice(0, Number(p.get("limit")) || 100).map((c) => ({
         callId: "preview-" + c.sequence,
         call: {
           ...c,
           nativeStop: !!c.nativeStop,
           workerId: observe ? c.workerId : undefined
         },
-        price: { revision: 0 },
-        consumptionPricing: "legacy",
-        pricing: c.outcome === "rejected" ? "not_applicable" : "unpriced"
+        ...prices.get(c.sequence)
       }))
     };
   const metric = recentMetrics(rows);
   const success = rows.filter((c) => c.outcome === "completed");
+  const successful = success.map((c) => prices.get(c.sequence)!);
+  const count = (kind: string) =>
+    successful.filter((v) => v.consumptionPricing === kind).length;
+  const values = successful.flatMap((v) =>
+    "valuePoints" in v && v.valuePoints ? [v.valuePoints] : []
+  );
+  const amounts = successful.flatMap((v) =>
+    "consumptionPoints" in v && v.consumptionPoints ? [v.consumptionPoints] : []
+  );
   function part(k: keyof Call["tokens"]) {
     const values = success.map((c) => c.tokens[k]).filter((v) => v != null);
     return { tokens: values.reduce((a, b) => a + b, 0), samples: values.length };
@@ -120,7 +196,7 @@ export function usagePreview(
   const key = fields[p.get("groupBy") ?? "model"];
   const ids = rows.map((c) =>
     p.get("groupBy") === "group"
-      ? "legacy"
+      ? ((c as PreviewCall).quote?.groupIdentity ?? "legacy")
       : p.get("groupBy") === "agent"
         ? accountType(c.userId, agents)
         : String(c[key] ?? "") || null
@@ -141,15 +217,19 @@ export function usagePreview(
         .length,
       interruptions: rows.filter((c) => c.outcome === "interrupted").length,
       priced: 0,
-      estimated: 0,
-      unpriced: success.length,
-      incomplete: 0,
-      consumptionValued: 0,
-      consumptionEstimated: 0,
-      free: 0,
-      consumptionUnpriced: 0,
-      consumptionIncomplete: 0,
-      legacy: success.length,
+      estimated: values.length,
+      valuePoints: values.length ? sumPoints(values) : undefined,
+      estimatedPoints: values.length ? sumPoints(values) : undefined,
+      unpriced: successful.filter((v) => v.pricing === "unpriced").length,
+      incomplete: successful.filter((v) => v.pricing === "incomplete").length,
+      consumptionValued: amounts.length,
+      consumptionPoints: amounts.length ? sumPoints(amounts) : undefined,
+      consumptionEstimated: count("estimated"),
+      consumptionEstimatedPoints: count("estimated") ? sumPoints(amounts) : undefined,
+      free: count("free"),
+      consumptionUnpriced: count("unpriced"),
+      consumptionIncomplete: count("incomplete"),
+      legacy: count("legacy"),
       failedConsumptionValued: 0,
       activeUsers: new Set(success.map((c) => c.userId)).size,
       input: part("input"),

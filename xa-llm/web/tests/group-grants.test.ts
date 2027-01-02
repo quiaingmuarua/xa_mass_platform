@@ -1,5 +1,7 @@
 import { createApp, nextTick } from "vue";
 import { expect, it, vi } from "vitest";
+import { usagePreview } from "@/llm/preview/usageHistory";
+import { historySchema } from "@/llm/usage/history";
 import { createDemo } from "@/llm/preview/data";
 import { directorySchema, channelDraft } from "@/llm/supply/definitions";
 import { managementSchema } from "@/llm/supply/managed";
@@ -240,6 +242,49 @@ it.each([
     }
   }
 );
+
+it("preserves the preview quote on dispatch and distinguishes a free route from unpriced history", async () => {
+  const { demo, group, user, issue, stream } = setup();
+  const key = issue();
+  const send = stream(key, flash, "direct");
+  const initial = group.groupFor(user)!;
+  group
+    .reviewGroup({
+      ...initial,
+      recommended: true,
+      channels: {
+        ...initial.channels,
+        direct: { ...initial.channels.direct, multiplier: "0" }
+      }
+    })
+    .commit();
+  await send;
+  await stream(key, flash, "direct");
+  const rows = historySchema.parse(
+    usagePreview(
+      "/usage/history",
+      new URLSearchParams({ key: key.keyId }),
+      user,
+      false,
+      false,
+      [flash],
+      demo.records.value
+    )
+  ).rows;
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toMatchObject({
+    consumptionPricing: "free",
+    consumptionPoints: "0",
+    debitStatus: "free"
+  });
+  expect(rows[1]).toMatchObject({
+    consumptionPricing: "estimated",
+    debitStatus: "observation_only",
+    multiplier: initial.channels.direct.multiplier
+  });
+  expect(Number(rows[1].consumptionPoints)).toBeGreaterThan(0);
+  expect(rows.every((row) => !row.debitedPoints)).toBe(true);
+});
 
 it("reviews pricing separately, rejects stale confirmations and keeps Key assignments intact", async () => {
   const { demo, user, issue, mine } = setup();

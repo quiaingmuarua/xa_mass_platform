@@ -13,7 +13,7 @@ from member_calls import verify_delivery
 STAGES = {
     "deployment": "标准 ZIP 部署与管理员登录",
     "supply": "首个渠道与账号",
-    "authorization": "项目代理授权与客户原端激活",
+    "authorization": "管理员自用授权、项目代理授权与客户原端激活",
     "playground": "消费者登录、签发 Key 与首单",
     "consumer": "SDK 消费与权限隔离",
     "operator": "供给扩张、模型授权与凭据轮换",
@@ -30,7 +30,7 @@ def fingerprint(value):
 
 
 def require_browser(writes, grants):
-    require(writes == 0 and grants == 2, "First grants must come from the browser")
+    require(writes == 0 and grants == 3, "First grants must come from the browser")
 
 
 def verify_recovery(before, after, writes):
@@ -139,7 +139,7 @@ class Report:
 COST = {"fake-flash": 1, "fake-pro": 3, "fake-reasoning": 5}
 
 
-def verify_success(row, personal, event, *, mid, native, user, key, model, channel, account, worker):
+def verify_success(row, personal, event, *, mid, native, user, key, model, channel, account, worker, runtime_view=False):
     upstream = model.replace("lab-", "fake-")
     for view in (row, personal):
         verify_delivery(view, mid=mid, user=user, key=key, model=model, channel=channel)
@@ -153,8 +153,11 @@ def verify_success(row, personal, event, *, mid, native, user, key, model, chann
         "Unexpected execution or charge",
     )
     require(row.get("workerId") == worker and worker, "Wrong delivery Worker")
-    require(not any(personal.get(k) for k in ("provider", "apiProvider", "workerId", "taskId", "preferredProvider")),
-            "Private supply exposed")
+    fields = ("provider", "apiProvider", "workerId", "taskId", "preferredProvider")
+    if runtime_view:
+        require(all(personal.get(k) == row.get(k) for k in fields), "Administrator receipt differs across scopes")
+    else:
+        require(not any(personal.get(k) for k in fields), "Private supply exposed")
 
 
 def reconcile(calls, state):

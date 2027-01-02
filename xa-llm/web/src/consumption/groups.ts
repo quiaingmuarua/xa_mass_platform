@@ -1,5 +1,5 @@
-import { modelIds } from "../shared/protocols";
-import type { ConnectionIntent } from "./access";
+import { mappings, modelIds } from "../shared/protocols";
+import { protocolFor, type ConnectionIntent, type GuideIntent } from "./access";
 import type { Directory } from "../supply/definitions";
 import type { KeySeed } from "./keys";
 import { multiplierSchema } from "../shared/pricing";
@@ -152,6 +152,35 @@ export function groupProblem(
   if (Object.entries(draft.defaults).some(([m, c]) => !options.get(m)?.includes(c)))
     return "请核对默认渠道。";
   return "";
+}
+
+export function serviceGoal(
+  directory: Directory,
+  service: KeySeed,
+  model = service.models[0]
+): GuideIntent {
+  const channel = service.channel;
+  const pairs = mappings(directory.apiProviders[channel]).filter((m) => m.id === model);
+  const client = pairs.some((m) => m.protocol === "anthropic_messages")
+    ? "claude"
+    : pairs.some((m) => m.protocol === "openai_responses")
+      ? "codex"
+      : "http";
+  return { destination: "guide", model, channel, client };
+}
+
+export function targetRoutes(directory: Directory, goal?: ConnectionIntent) {
+  if (!goal?.model) return [];
+  const protocol = protocolFor(
+    goal,
+    directory.actualModels[goal.model]?.kind === "video"
+  );
+  return Object.entries(directory.apiProviders).flatMap(([channel, api]) =>
+    (!goal.channel || goal.channel === channel) &&
+    mappings(api).some((r) => r.protocol === protocol && r.id === goal.model)
+      ? [{ channel, models: [goal.model!] }]
+      : []
+  );
 }
 
 export function coversService(

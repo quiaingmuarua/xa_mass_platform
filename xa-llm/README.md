@@ -348,6 +348,12 @@ concurrent use. Supply can be offline without hiding a grant. `/v1/models`,
 Desktop and Playground expose only models with a Messages mapping on
 the selected channel. Neither client can switch protocols on failure.
 
+In **模型广场**, open the model details and choose **配置 Codex**.
+Select a personal Key or extend one that has no assignment for this maker.
+After a request, choose **核对最近调用** to check the latest matching
+deliveries in the last 15 minutes. Check task success in Codex itself.
+`/llm/guide?client=http&protocol=responses` provides a streaming HTTP example.
+
 Set `XA_LLM_API_KEY` in the client's environment. In a private Codex home use
 the following `config.toml`, substituting the authorized model and portal.
 

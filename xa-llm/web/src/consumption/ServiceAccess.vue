@@ -3,13 +3,13 @@ import { computed, onMounted, ref } from "vue";
 import { llmIdentity } from "../identity";
 import { useJourney } from "../shared/journey";
 import type { Directory } from "../supply/definitions";
-import { coversService, type ModelGroup } from "./groups";
+import { serviceGoal, coversService, type ModelGroup } from "./groups";
 import { groupOptions } from "./policy";
-import { supports } from "./access";
+import { canExtend, supports } from "./access";
 import { eligible, useKeys, type KeySeed } from "./keys";
 
 const props = defineProps<{ base: string; directory: Directory; service: KeySeed }>();
-const emit = defineEmits<{ issue: [KeySeed]; close: [] }>();
+const emit = defineEmits<{ close: [] }>();
 const journey = useJourney();
 const { busy, error, keys, choices, request, load, run } = useKeys(props.base);
 const groups = ref<ModelGroup[]>([]);
@@ -26,8 +26,29 @@ const matches = computed(() =>
     (k) => eligible(k, choices.value, model.value) === props.service.channel
   )
 );
+const target = computed(() => model.value || props.service.models[0]);
+const mayExpand = computed(() =>
+  keys.value.some((k) =>
+    canExtend(
+      k,
+      choices.value[props.service.channel]?.models[target.value],
+      choices.value
+    )
+  )
+);
+const intent = () => serviceGoal(props.directory, props.service, target.value);
+function issue() {
+  journey.createFor(intent());
+  emit("close");
+}
+const selfScope = computed(() => ({
+  channel: props.service.channel,
+  models: [target.value]
+}));
 const suitable = computed(() =>
-  groups.value.filter((g) => coversService(g, props.service, props.directory))
+  groups.value.filter((g) =>
+    coversService(g, team.value ? props.service : selfScope.value, props.directory)
+  )
 );
 const chosen = computed(() => groups.value.find((g) => g.id === group.value));
 const covered = computed(() => chosen.value && suitable.value.includes(chosen.value));
@@ -47,22 +68,24 @@ function share() {
 function refresh() {
   void run(async () => {
     await load();
-    model.value = available.value[0] ?? "";
+    model.value = available.value[0] ?? props.service.models[0] ?? "";
     optionsLoaded = false;
     group.value = "";
-    if (team.value || !available.value.length) await loadOptions();
+    if (team.value || available.value.length < props.service.models.length)
+      await loadOptions();
   });
 }
 onMounted(refresh);
-function open(target: "self" | "create" | "extend" | "grant", id?: string) {
-  const mine = target === "self";
+function open(action: "self" | "create" | "extend" | "grant", id?: string) {
+  const mine = action === "self";
   journey.openGroups?.({
-    service: props.service,
+    service: mine ? selfScope.value : props.service,
+    goal: mine && target.value ? intent() : undefined,
     group: id,
     user: mine ? llmIdentity.requireCurrent().userId : undefined,
     returnKey: mine,
     create: !id,
-    extend: target === "extend"
+    extend: action === "extend"
   });
   emit("close");
 }
@@ -118,69 +141,88 @@ function open(target: "self" | "create" | "extend" | "grant", id?: string) {
         </button>
       </div>
     </template>
-    <template v-else-if="available.length">
-      <label
-        >已授权模型
-        <select v-model="model">
-          <option v-for="id in available" :key="id" :value="id">
-            {{ directory.actualModels[id]?.displayName || id }}
+    <template v-else>
+      <label v-if="journey.openGroups || available.length">
+        使用型号
+        <select v-model="model" @change="group = ''">
+          <option
+            v-for="id in journey.openGroups ? service.models : available"
+            :key="id"
+            :value="id"
+          >
+            {{ directory.actualModels[id]?.displayName || id
+            }}{{ available.includes(id) ? "" : " · 待授权" }}
           </option>
         </select>
       </label>
-      <div v-for="k in matches" :key="k.keyId" class="detail-actions">
-        <b>{{ k.name }}</b>
-        <button
-          v-if="
-            directory.actualModels[model]?.kind !== 'video' &&
-            supports(choices[service.channel], model)
-          "
-          class="solid-action"
-          @click="journey.play({ model, keyId: k.keyId, channel: service.channel })"
-        >
-          开始对话
+      <template v-if="available.includes(model)">
+        <div v-for="k in matches" :key="k.keyId" class="detail-actions">
+          <b>{{ k.name }}</b>
+          <button
+            v-if="
+              directory.actualModels[model]?.kind !== 'video' &&
+              supports(choices[service.channel], model)
+            "
+            class="solid-action"
+            @click="journey.play({ model, keyId: k.keyId, channel: service.channel })"
+          >
+            开始对话
+          </button>
+          <router-link
+            v-if="supports(choices[service.channel], model, 'openai_responses')"
+            :to="{
+              path: '/llm/guide',
+              query: {
+                client: 'codex',
+                model,
+                keyId: k.keyId,
+                channel: service.channel
+              }
+            }"
+            >配置 Codex</router-link
+          >
+          <router-link
+            v-if="
+              supports(choices[service.channel], model) ||
+              directory.actualModels[model]?.kind === 'video'
+            "
+            :to="{
+              path: '/llm/guide',
+              query: { model, keyId: k.keyId, channel: service.channel }
+            }"
+          >
+            接入应用
+          </router-link>
+        </div>
+        <button :class="matches.length ? 'llm-text' : 'solid-action'" @click="issue">
+          {{
+            !matches.length && mayExpand
+              ? "扩展已有 Key 或新建"
+              : "为此服务创建个人 API Key"
+          }}
         </button>
-        <router-link
-          v-if="supports(choices[service.channel], model, 'openai_responses')"
-          :to="{ path: '/llm/', query: { model, keyId: k.keyId } }"
-          >OpenAI Responses</router-link
-        >
-        <router-link
-          v-else
-          :to="{
-            path: '/llm/guide',
-            query: { model, keyId: k.keyId }
-          }"
-        >
-          接入应用
-        </router-link>
-      </div>
-      <button
-        :class="matches.length ? 'llm-text' : 'solid-action'"
-        @click="emit('issue', { channel: service.channel, models: [model] })"
-      >
-        为此服务创建个人 API Key
-      </button>
-      <small v-if="available.length < service.models.length"
-        >仅列出当前分组在本渠道开放的型号。</small
-      >
+      </template>
+      <template v-else-if="journey.openGroups">
+        <p>
+          你还没有此服务的使用权限。加入新分组会替换原分组，保存前可核对已有 Key
+          的变化。
+        </p>
+        <label v-if="suitable.length"
+          >使用已有授权
+          <select v-model="group">
+            <option value="">选择已有分组</option>
+            <option v-for="g in suitable" :key="g.id" :value="g.id">
+              {{ g.name }}
+            </option>
+          </select>
+        </label>
+        <button class="solid-action" @click="open('self', covered ? group : undefined)">
+          {{ covered ? "核对本人入组" : "创建自用分组" }}
+        </button>
+        <small>自用分组初始不含其他成员。本人入组和个人 Key 签发分别确认。</small>
+      </template>
+      <p v-else>请联系管理员开通模型使用权限。</p>
     </template>
-    <template v-else-if="journey.openGroups">
-      <p>
-        你还没有此服务的使用权限。加入新分组会替换原分组，保存前可核对已有 Key 的变化。
-      </p>
-      <label v-if="suitable.length"
-        >使用已有授权
-        <select v-model="group">
-          <option value="">选择已有分组</option>
-          <option v-for="g in suitable" :key="g.id" :value="g.id">{{ g.name }}</option>
-        </select>
-      </label>
-      <button class="solid-action" @click="open('self', covered ? group : undefined)">
-        {{ covered ? "核对本人入组" : "创建自用分组" }}
-      </button>
-      <small>自用分组初始不含其他成员。本人入组和个人 Key 签发分别确认。</small>
-    </template>
-    <p v-else>请联系管理员开通模型使用权限。</p>
   </section>
 </template>
 <style scoped>

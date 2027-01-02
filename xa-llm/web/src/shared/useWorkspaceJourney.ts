@@ -3,7 +3,7 @@ import { useRouter } from "vue-router";
 import type { createChatSession, Destination } from "../chat/session";
 import type { ConnectionIntent } from "../consumption/access";
 import type { GroupStart } from "../consumption/groups";
-import type { KeySeed, provideKeys } from "../consumption/keys";
+import type { provideKeys } from "../consumption/keys";
 import { pagePaths, resourceLink, type Tab } from "../pages";
 import { journeyKey, listState, type TraceFilter } from "./journey";
 
@@ -25,7 +25,6 @@ export function useWorkspaceJourney(options: {
   const intent = shallowRef<ConnectionIntent>();
   const guideSelection = shallowRef<string[]>();
   const pending = shallowRef<Destination>();
-  const seed = shallowRef<KeySeed>();
   const groupStart = shallowRef<GroupStart>();
   const resumeIssue = ref(false);
   const enrollmentGroup = ref<string>();
@@ -78,13 +77,11 @@ export function useWorkspaceJourney(options: {
     )
       return;
     intent.value = start.goal;
-    seed.value = start.service;
     resumeIssue.value = true;
     const failure = await router.push(pagePaths.keys);
     if (failure) {
       resumeIssue.value = false;
       intent.value = undefined;
-      seed.value = undefined;
     }
   }
 
@@ -114,15 +111,7 @@ export function useWorkspaceJourney(options: {
     if (view.value !== "chat") void router.push(pagePaths.chat);
   }
 
-  function issue(value: KeySeed) {
-    seed.value = value;
-    void router.push("/llm/keys").then((failure) => {
-      if (failure) seed.value = undefined;
-    });
-  }
-
-  function consumeKeySeed() {
-    seed.value = undefined;
+  function consumeIssue() {
     resumeIssue.value = false;
   }
 
@@ -173,7 +162,6 @@ export function useWorkspaceJourney(options: {
           ? intent.value.selectedModels
           : undefined;
       intent.value = undefined;
-      seed.value = undefined;
     }
   });
 
@@ -182,7 +170,6 @@ export function useWorkspaceJourney(options: {
     intent,
     guideSelection,
     pending,
-    seed,
     groupStart,
     enrollmentGroup,
     resumeIssue,
@@ -190,7 +177,6 @@ export function useWorkspaceJourney(options: {
     groupsSaved,
     play,
     chooseDraft,
-    issue,
-    consumeKeySeed
+    consumeIssue
   };
 }

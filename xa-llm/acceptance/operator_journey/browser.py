@@ -5,7 +5,7 @@ import hashlib
 import json
 import re
 import subprocess
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -206,7 +206,7 @@ class Workspace:
         click(p, "我已保存，关闭")
         click(p, "切换应用")
         p.get_by_role("menuitem", name="XA LLM").click()
-        self.create_group(p, "Subscription")
+        personal = self.self_service(p)
         sponsor = create_agent(p, "agentx")
         row = p.locator(".agency tbody tr").filter(has_text="agentx")
         click(row, "可发放方案")
@@ -215,7 +215,60 @@ class Workspace:
         p.get_by_text("已更新", exact=False).first.wait_for()
         alice = self.activate(sponsor, "alice", "Alice", "Developer")
         user, token = self.issue(alice, FLASH)
-        return user, manager, alice, token, sponsor
+        return user, manager, alice, token, sponsor, personal
+
+    def self_service(self, p):
+        p.get_by_role("link", name="个人 API Key", exact=True).click()
+        click(p, "创建新的用户组")
+        p.get_by_placeholder("例如 开发团队").fill("Developer")
+        p.get_by_role("checkbox", name=re.compile("Subscription")).check()
+        click(p, "核对变更")
+        click(p, "保存并核对本人授权")
+        expect(p.get_by_label("Developer", exact=True)).to_be_checked()
+        click(p, "核对变更")
+        dialog = p.get_by_role("dialog", name="确认本人授权")
+        expect(dialog).to_contain_text("未分配")
+        expect(dialog).to_contain_text("Developer")
+        click(dialog, "取消")
+        p.get_by_role("link", name="个人 API Key", exact=True).click()
+        expect(p.locator(".enroll")).to_contain_text("尚未加入用户组")
+        click(p, "选择分组并继续创建 Key")
+        p.get_by_label("Developer", exact=True).check()
+        click(p, "核对变更")
+        expect(dialog).to_contain_text("未分配")
+        click(dialog, "确认授权并继续")
+        expect(p.get_by_placeholder("例如 My Coding Key")).to_have_value("个人开发")
+        click(p, "签发并显示一次")
+        click(p, "显示")
+        token = p.locator(".one-time code").inner_text()
+        click(p, "我已保存")
+        return token
+
+    def extend(self, p, model, key):
+        self.page = p
+        p.get_by_role("link", name="模型广场", exact=True).click()
+        click(p.locator(".model-card").filter(has_text=model), "开始对话")
+        expect(p.get_by_label("复用或新建个人 Key")).to_have_value(key)
+        expect(p.locator("#key-assignment")).to_contain_text("Subscription")
+        click(p, "确认扩展并继续")
+        expect(p.get_by_label("使用个人 Key")).to_have_value(key)
+        expect(p.locator(".one-time")).to_have_count(0)
+
+    def check_delivery(self, p, model, channel, key, mid):
+        self.page = p
+        p.get_by_role("link", name="模型广场", exact=True).click()
+        p.locator(".model-card").filter(has_text=model).get_by_role("link", name="配置客户端").click()
+        with p.expect_response(lambda r: urlsplit(r.url).path.endswith("/usage/history")) as response:
+            click(p, "核对最近调用")
+        r = response.value
+        filters = parse_qs(urlsplit(r.url).query)
+        require(all(filters.get(k) == [v] for k, v in dict(scope="me", model=model, entrypoint="native",
+                key=key, requestedChannel=channel, period="15m").items()), "Unexpected delivery filters")
+        row, = r.json()["rows"]
+        require(row["call"]["messageId"] == mid, "Guide selected a different call")
+        delivery = p.get_by_role("region", name="核对平台交付")
+        expect(delivery).to_contain_text("已确认平台交付")
+        expect(delivery.locator("article a")).to_have_attribute("href", re.compile("callId=" + re.escape(row["callId"])))
 
     def activate(self, agent, uid, name, group):
         member = self.browser.new_context(viewport={"width": 1280, "height": 900}, locale="zh-CN").new_page()

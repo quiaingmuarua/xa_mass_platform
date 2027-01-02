@@ -562,6 +562,10 @@ The independent [Nightly](../../.github/workflows/xa-llm-operator-nightly.yml)
 tests one checkout and one [continuous installation](../../xa-llm/acceptance/README.md#operator-journey).
 Real Chromium must register the first models and channel from service setup
 and provision the first account and agent through the packaged UI.
+Cancel self-enrollment after creating the group. Resume from the existing
+group, confirm membership, issue a Key and match its first SDK receipt in
+the guide. Extend that Key to a second maker and verify both calls with
+the original secret, unchanged limits and the original Usage record.
 A manager grants an offer. A separate customer browser requests access,
 the agent approves the short code and only the applicant activates.
 The member starts on a model card. Issuance returns to Playground with
@@ -718,7 +722,8 @@ The remote Hosts adopt only the text portion of a three-protocol template.
 Each Host has one X Worker that handles both text protocols and one Messages-only
 Y Worker. Three can be Ready while Y is held. X retains the same Key and
 Worker IDs for Codex. A Responses request on Y must fail before submission.
-The pinned CLI must reject a truncated patch, read a separate checkout,
+Run the pinned CLI with the [workbench provider configuration](../../xa-llm/web/src/resources/integration.ts).
+The CLI must reject a truncated patch, read a separate checkout,
 borrow another Host to apply the patch, compress its history locally, run
 tests, answer a follow-up in a resumed process and return to its preferred
 Provider. Match the seven Responses requests

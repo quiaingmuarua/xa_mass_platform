@@ -19,7 +19,7 @@ import { chatSessionKey, INPUT_LIMIT, turnStatusText } from "./session";
 import { utf8Bytes } from "./source";
 
 import { useJourney } from "../shared/journey";
-import { decide, explanation } from "../consumption/access";
+import { decide, explanation, canExtend, supports } from "../consumption/access";
 import { useKeys, playgroundChannel } from "../consumption/keys";
 import PriceTable from "../shared/PriceTable.vue";
 import { multiplierLabel, priceSummary, trim } from "../shared/pricing";
@@ -143,11 +143,19 @@ const channelChanged = computed(
 );
 const canCreate = computed(
   () =>
-    options.value.includes(current.value.model) &&
-    Object.values(choices.value).some((c) =>
-      Object.hasOwn(c.models, current.value.model)
-    )
+    catalog.value?.playgroundModels.includes(current.value.model) &&
+    Object.values(choices.value).some((c) => supports(c, current.value.model))
 );
+const keyAction = computed(() => {
+  const { model, keyId } = current.value;
+  const maker = catalog.value?.modelProviders?.[model];
+  return maker &&
+    keys.value.some(
+      (k) => (!keyId || k.keyId === keyId) && canExtend(k, maker, choices.value)
+    )
+    ? "扩展已有 Key 或新建"
+    : "为 " + model + " 创建 Key";
+});
 function target(model: string, keyId?: string) {
   if (!catalog.value) return { model };
   if (keyId) {
@@ -190,6 +198,11 @@ function changeModel(model: string) {
   if (model !== current.value.model) journey.play(target(model, current.value.keyId));
 }
 const textarea = ref<HTMLTextAreaElement>();
+function restorePrompt(prompt: string) {
+  if (current.value.draft || busy.value) return;
+  current.value.draft = prompt;
+  textarea.value?.focus();
+}
 const transcript = ref<HTMLElement>();
 const latest = computed(() => current.value.turns.at(-1));
 const busy = computed(() => latest.value?.status === "streaming");
@@ -381,7 +394,7 @@ const selectionLabels: Record<string, string> = {
             })
           "
         >
-          为 {{ current.model }} 创建 Key
+          {{ keyAction }}
         </button>
         <button
           v-if="requiresKey && groupGap && ready && journey.joinFor"
@@ -412,7 +425,7 @@ const selectionLabels: Record<string, string> = {
           <template v-if="trim(choices[routed].multiplier) !== '0'">
             · {{ multiplierLabel(choices[routed].multiplier) }}
           </template>
-          · 按请求准入时定价
+          · 按请求准入时定价，实际扣款见使用情况
         </summary>
         <PriceTable
           :rates="prices[current.model]?.rates"
@@ -486,7 +499,7 @@ const selectionLabels: Record<string, string> = {
                 })
               "
             >
-              为 {{ current.model }} 创建 Key
+              {{ keyAction }}
             </button>
             <details v-if="otherKeys.length && ready">
               <summary>其他 Key 暂不可用 · {{ otherKeys.length }}</summary>
@@ -547,12 +560,12 @@ const selectionLabels: Record<string, string> = {
               </span>
             </div>
             <div class="chat-meta">
+              <span v-if="turn.trace.firstDataMs !== undefined" class="chat-execution"
+                >首段 {{ turn.trace.firstDataMs }} ms</span
+              >
               <details>
                 <summary>执行详情</summary>
                 <div class="chat-execution diagnostics">
-                  <span v-if="turn.trace.firstDataMs !== undefined"
-                    >首段 {{ turn.trace.firstDataMs }} ms</span
-                  >
                   <span v-if="turn.trace.responseModel"
                     >响应模型 {{ turn.trace.responseModel }}</span
                   >
@@ -607,6 +620,20 @@ const selectionLabels: Record<string, string> = {
                 ? "上游调用未完成，请核对本次调用记录后再试。"
                 : turn.reason
             }}</code>
+            <div
+              v-if="turn.status === 'incomplete' || turn.status === 'stopped'"
+              class="chat-execution"
+            >
+              <button
+                type="button"
+                class="llm-text"
+                :disabled="busy || !!current.draft"
+                @click="restorePrompt(turn.prompt)"
+              >
+                放回输入框
+              </button>
+              <small v-if="current.draft">请先处理已有草稿</small>
+            </div>
           </div>
         </article>
       </div>

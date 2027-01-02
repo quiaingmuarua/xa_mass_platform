@@ -11,6 +11,13 @@
 - **架构护栏**：[architecture.test.ts](tests/architecture.test.ts) 强制校验领域依赖方向、无环、类型化 `InjectionKey`、`preview/` 隔离与主控台 `@/` 白名单；[openapi-contract.test.ts](tests/openapi-contract.test.ts) 校验路径、Zod Schema 与 [preview/transport.ts](src/preview/transport.ts) 对齐。
 - **平台观测边界**：`scheduling/` 与 `shared/observations.ts` 消费 XA Mass 平台观测接口（`@/runtime-viewer/*`）；消费/管理类页面（`consumption/`、`supply/`、`members/`、`usage/`、`chat/`、`resources/`）通过统一传输读取 `/api/v1/llm/*`。申请、开户可用状态和确认共用平台 `/api/v1/projects/chat/enrollments/*`。演示环境使用同一组权限和接口，保留已撤权的成员关系供管理员移除。
 
+### 从选模型到核对交付
+
+- [接入资格](src/consumption/access.ts)按用户组、实际型号、厂商、目标协议和指定渠道核对本人 Key 的有效分配。只有一个匹配项时预选，多把可用时由用户选择。显式指定的 Key 不可用时保留目标，等待用户重新选择。供给库存不决定消费授权。
+- 从具体型号发起时，[Key 编辑器](src/consumption/KeyPanel.vue)只预选目标厂商。快捷扩展限于尚未分配该厂商且原有分配完整的有效 Key。保存前重读授权和修订，提交原分配和新增项，保存后核对有效分配。撤权、冲突或回执丢失时停止并提示核对，禁止重放。更换已有渠道须单独编辑。自用分组的创建和本人加入分别确认，取消入组会保留已创建的分组。
+- [指南](src/resources/Guide.vue)对双协议型号默认展示 Claude Code，只有 Responses 时默认展示 Codex。配置只引用环境变量。接入目标和未提交的确认限于本次登录。用户主动[核对最近调用](src/resources/DeliveryCheck.vue)时查询本人近 15 分钟的 Key、型号、请求渠道及入口。实际渠道一致、协议结束、回执通过、终态成功写出且无写失败才确认交付。同一 Key 可能被多个客户端共用，任务结果需在客户端确认。
+- Playground 中断后可把原问题放回空输入框。保留已收到的文字，未完成的问答不进入后续上下文。Mock 新调用保留发起时的分组、倍率和参考价，按已有单价组件模拟估值。旧样本保留原状态，模拟记录无真实扣款。
+
 ### 消费报价和历史
 
 在模型页未选 Key 时，可按授权渠道比较价格。选定 Key 后，模型页、Key 编辑器和 Playground 使用本人 `GET /consumption` 的报价。官方原价保留币种，适用价格以积分 / 1M Tokens 展示。管理员在用户组中设置倍率，预览使用同一份官方参考字典。页面加载或主动刷新时读取报价，最终以请求准入时的快照为准。

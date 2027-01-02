@@ -6,6 +6,7 @@ import { llmIdentity } from "../identity";
 import { useJourney } from "../shared/journey";
 import {
   makerRoutes,
+  targetRoutes,
   grants,
   type GroupDraft,
   type GroupStart,
@@ -100,7 +101,8 @@ function open(
   seed?: GroupStart
 ) {
   staleGroup.value = false;
-  const service = seed?.service;
+  const targets = targetRoutes(directory.value, seed?.goal);
+  const service = seed?.service ?? (targets.length === 1 ? targets[0] : undefined);
   const grants = { ...g?.channels };
   if (service) {
     const prior = grants[service.channel];
@@ -296,8 +298,13 @@ onMounted(() => {
       v-if="draft"
       :initial="draft"
       :self="
-        !!(draft.revision === 0 && start?.user && start?.returnKey && start?.service)
+        !!(
+          draft.revision === 0 &&
+          start?.returnKey &&
+          start.user === llmIdentity.current.value?.userId
+        )
       "
+      :goal="start?.returnKey ? start.goal : undefined"
       :live="live"
       :confirm-only="confirmOnly"
       :removing="removing"

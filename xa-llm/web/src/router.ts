@@ -8,7 +8,7 @@ import {
   type Page
 } from "./pages";
 import { llmIdentity } from "./identity";
-import { usageSelection } from "./usage/selection";
+import { keyId, usageSelection } from "./usage/selection";
 import { canUseConsole } from "@/access-policy";
 import type { LocationQuery } from "vue-router";
 const Login = () => import("./login/Login.vue");
@@ -18,7 +18,8 @@ function fields(page: Page, query: LocationQuery) {
   const values: Record<string, string> = {};
   function take(key: string, rule: RegExp) {
     const value = query[key];
-    if (typeof value === "string" && rule.test(value)) values[key] = value;
+    if (typeof value === "string" && !/^(?:xak|xllm)_/.test(value) && rule.test(value))
+      values[key] = value;
   }
   if (page === "customers" || page === "members") {
     take("agentId", /^[1-9a-z][a-z0-9]{3,8}$/);
@@ -55,9 +56,11 @@ function fields(page: Page, query: LocationQuery) {
     take("native", /^1$/);
     // An explicit empty maker widens a focused model link to all makers.
     take("maker", /^[a-zA-Z0-9_-]{0,64}$/);
-    take("client", /^(claude|desktop|sdk|http|pi)$/);
-    take("keyId", /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    take("client", /^(claude|codex|desktop|sdk|http|pi)$/);
+    if (values.client === "http") take("protocol", /^(responses|messages)$/);
+    take("channel", /^[a-zA-Z0-9_-]{1,64}$/);
   }
+  if (page === "guide" || page === "models") take("keyId", keyId);
   if (page === "usage") {
     Object.assign(values, usageSelection(query));
     take("kind", /^video$/);

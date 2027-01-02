@@ -176,7 +176,6 @@ const {
   intent,
   guideSelection,
   pending,
-  seed,
   groupStart,
   enrollmentGroup,
   resumeIssue,
@@ -184,8 +183,7 @@ const {
   groupsSaved,
   play,
   chooseDraft,
-  issue,
-  consumeKeySeed
+  consumeIssue
 } = useWorkspaceJourney({
   userId: identity.userId,
   session,
@@ -473,11 +471,10 @@ if (!agent) void session.load();
         </section>
         <KeyPanel
           v-else-if="view === 'keys'"
-          :seed="seed"
           :intent="intent"
           :base="base"
           :resume-issue="resumeIssue"
-          @consumed="consumeKeySeed"
+          @consumed="consumeIssue"
         />
         <template v-else-if="view === 'providers' && activeTab === 'model-groups'">
           <GroupManagement
@@ -489,7 +486,6 @@ if (!agent) void session.load();
             :start="groupStart"
             @consumed="groupStart = undefined"
             @saved="groupsSaved"
-            @issue="issue"
           />
           <p v-else class="llm-panel llm-empty">当前账号未开放分组管理。</p>
         </template>
@@ -647,7 +643,6 @@ if (!agent) void session.load();
             :manager="manager"
             :base="base"
             @pane="providerPane = $event"
-            @issue="issue"
             @refresh="observe"
             @expand-sample="inspection?.refresh('providers', canConfigure, 1000)"
             @changed="session.load(true, true)"

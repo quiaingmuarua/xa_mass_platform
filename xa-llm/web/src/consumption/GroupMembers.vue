@@ -2,9 +2,13 @@
 import { multiplierLabel } from "../shared/pricing";
 import { computed, inject, onMounted, ref, shallowRef } from "vue";
 import { ElDialog } from "element-plus";
-import { coversService, type GroupStart, type ModelGroup } from "../consumption/groups";
-import type { KeySeed } from "../consumption/keys";
-import { routeChanges, grants, groupModels } from "./groups";
+import {
+  serviceGoal,
+  coversService,
+  type GroupStart,
+  type ModelGroup
+} from "../consumption/groups";
+import { routeChanges, grants, groupModels, targetRoutes } from "./groups";
 import { policyError, type LivePolicy } from "./policy";
 import { journeyKey } from "../shared/journey";
 import type { ChatCatalog } from "../chat/source";
@@ -45,10 +49,20 @@ const reviewed = shallowRef<Awaited<ReturnType<LivePolicy["inspect"]>>>();
 const emit = defineEmits<{
   saved: [id: string, usable?: boolean];
   consumed: [];
-  issue: [seed: KeySeed];
 }>();
 const start = props.start,
   service = start?.service;
+const forMe = !!start?.returnKey;
+const targets = service ? [service] : targetRoutes(directory.value, start?.goal);
+function suitable(g: ModelGroup) {
+  if (!g.enabled) return false;
+  if (service || start?.goal?.model)
+    return targets.some((t) => coversService(g, t, directory.value));
+  return groupModels(g, directory.value).length > 0;
+}
+const availableGroups = computed(() =>
+  forMe ? keyGroups.value.filter(suitable) : keyGroups.value
+);
 const user = ref(
   groupUsers.value.find((u) => u.id === start?.user) ??
     groupUsers.value.find((u) => u.id === llmIdentity.current.value?.userId) ??
@@ -76,7 +90,7 @@ const search = ref(""),
   message = ref("");
 const self = computed(() => user.value.id === llmIdentity.current.value?.userId);
 const selectedChannels = computed(() =>
-  grants(selected.value, directory.value).filter((r) => !r.stopped)
+  grants(selected.value, directory.value).filter((r) => r.active.length)
 );
 const effective = computed(() => new Set(groupModels(selected.value, directory.value)));
 const dirty = computed(() => draft.value !== (original.value?.id ?? ""));
@@ -85,7 +99,7 @@ function restore(suggest = false) {
   const target = start?.group ?? (!original.value ? recommended.value : undefined);
   draft.value =
     (suggest && user.value.eligibility === "eligible"
-      ? keyGroups.value.find((g) => g.enabled && g.id === target)?.id
+      ? availableGroups.value.find((g) => g.enabled && g.id === target)?.id
       : undefined) ??
     original.value?.id ??
     "";
@@ -111,7 +125,7 @@ const channel = (id?: string) =>
   id ? directory.value.apiProviders[id]?.displayName || id : "未开放";
 const title = (id: string) => directory.value.actualModels[id]?.displayName || id;
 const groups = computed(() =>
-  keyGroups.value
+  availableGroups.value
     .map((g) => ({
       ...g,
       suggested:
@@ -147,7 +161,12 @@ const canIssue = computed(
     coversService(selected.value, service, directory.value)
 );
 async function check() {
-  if (busy.value) return;
+  if (
+    busy.value ||
+    !dirty.value ||
+    (forMe && (!self.value || !selected.value || !suitable(selected.value)))
+  )
+    return;
   busy.value = true;
   const userId = user.value.id,
     groupId = draft.value;
@@ -177,10 +196,16 @@ async function save() {
 <template>
   <section class="grants">
     <header>
-      <h2>成员分组</h2>
+      <h2>{{ forMe ? "核对本人授权" : "成员分组" }}</h2>
+      <p v-if="forMe">
+        当前账号 · {{ user.name }} · {{ user.id
+        }}<template v-if="start?.goal?.model">
+          · 目标型号 {{ start.goal.model }}</template
+        >
+      </p>
       <p>每位成员只属于一个用户组。个人 Key 可在组内选择渠道。</p>
     </header>
-    <label v-if="agentIds.length" class="ownership"
+    <label v-if="!forMe && agentIds.length" class="ownership"
       >客户归属
       <select
         v-model="ownership"
@@ -197,7 +222,7 @@ async function save() {
       </select>
       <small v-if="!filteredMembers.length">没有匹配的成员</small>
     </label>
-    <div class="people" role="group" aria-label="选择成员">
+    <div v-if="!forMe" class="people" role="group" aria-label="选择成员">
       <button
         v-for="p in filteredMembers"
         :key="p.id"
@@ -226,10 +251,13 @@ async function save() {
           <h3>
             {{ user.eligibility === "eligible" ? "选择一个分组" : eligibility(user) }}
           </h3>
-          <small>当前 · {{ original?.name ?? "未分配" }}</small>
+          <small
+            >当前 · {{ original?.name ?? "未分配"
+            }}{{ original && !original.enabled ? "（已停用）" : "" }}</small
+          >
         </header>
         <input
-          v-if="keyGroups.length > 6"
+          v-if="availableGroups.length > 6"
           v-model="search"
           type="search"
           class="search"
@@ -237,7 +265,7 @@ async function save() {
           aria-label="查找分组"
         />
         <button
-          v-if="self && journey?.openGroups"
+          v-if="self && journey?.openGroups && user.eligibility === 'eligible'"
           type="button"
           class="llm-text"
           @click="
@@ -249,9 +277,12 @@ async function save() {
             })
           "
         >
-          ＋ 创建新的用户组
+          {{ forMe ? "＋ 创建自用分组" : "＋ 创建新的用户组" }}
         </button>
-        <p v-if="!groups.length">没有匹配的分组</p>
+        <p v-if="forMe && !availableGroups.length">
+          暂无符合目标的可用分组。创建后需单独确认本人授权。
+        </p>
+        <p v-else-if="!groups.length">没有匹配的分组</p>
         <label v-for="g in groups" :key="g.id" :class="{ selected: draft === g.id }">
           <input
             v-model="draft"
@@ -267,14 +298,14 @@ async function save() {
             {{ g.suggested ? " · 目标分组" : g.id === recommended ? " · 推荐" : "" }}
             <small>{{
               grants(g, directory)
-                .filter((r) => !r.stopped)
+                .filter((r) => r.active.length)
                 .map((r) => channel(r.channel))
                 .join(" · ")
             }}</small></span
           >
           <small>{{ g.enabled ? g.models.length + " 个模型" : "已停用" }}</small>
         </label>
-        <label :class="{ selected: !draft }"
+        <label v-if="!forMe" :class="{ selected: !draft }"
           ><input
             v-model="draft"
             type="radio"
@@ -299,7 +330,7 @@ async function save() {
             <span class="arrow">{{ r.scope === "all" ? "整个渠道" : "限定型号" }}</span>
           </summary>
           <div class="evidence">
-            <span v-for="id in r.models" :key="id">{{ title(id) }}</span>
+            <span v-for="id in r.active" :key="id">{{ title(id) }}</span>
           </div>
         </details>
         <p v-if="dirty">
@@ -317,9 +348,9 @@ async function save() {
             : "仅在当前预览中生效")
       }}</span>
       <button
-        v-if="canIssue && service"
+        v-if="!forMe && canIssue && service"
         class="solid-action"
-        @click="emit('issue', service)"
+        @click="journey?.createFor(serviceGoal(directory, service))"
       >
         创建个人 Key
       </button>
@@ -330,14 +361,14 @@ async function save() {
     </footer>
     <ElDialog
       v-model="review"
-      title="确认成员分组"
+      :title="forMe ? '确认本人授权' : '确认成员分组'"
       width="min(540px,94vw)"
       :close-on-click-modal="false"
       destroy-on-close
     >
       <div v-if="review" class="review">
         <strong
-          >{{ user.name }} · {{ original?.name ?? "未分配" }} →
+          >{{ user.name }} · {{ user.id }} · {{ original?.name ?? "未分配" }} →
           {{ selected?.name ?? "未分配" }}</strong
         >
         <p>
@@ -362,7 +393,10 @@ async function save() {
           <small v-else-if="!after.limit">保存后的新调用不再从该组扣款。</small>
           <small v-else>同一成员的所有个人 Key 共享并发上限。</small>
         </div>
-        <p v-if="reviewed">当前有效模型 {{ reviewed.available }} 个</p>
+        <p v-if="reviewed">
+          目标分组可用 {{ reviewed.available }} 个模型 · 需重选渠道
+          {{ reviewed.reconfigureKeys }} 把 Key
+        </p>
         <div v-if="reviewed?.multipliers.length" class="changes">
           <strong>消费价格变化 · 影响 {{ reviewed.priceKeys }} 把 Key</strong>
           <p v-for="item in reviewed.multipliers" :key="item.channel">
@@ -393,7 +427,7 @@ async function save() {
             </p>
           </details>
           <small v-if="start?.returnKey && self && reviewed?.available"
-            >确认后返回个人 Key，签发需要另行提交。</small
+            >确认后核对已有 Key，扩展或签发需要另行提交。</small
           >
         </div>
         <p v-if="changes.some((c) => c.from && c.to)">
@@ -403,7 +437,9 @@ async function save() {
       <template #footer>
         <div class="review-actions">
           <button class="llm-button" @click="review = false">取消</button
-          ><button class="solid-action" :disabled="busy" @click="save">确认保存</button>
+          ><button class="solid-action" :disabled="busy" @click="save">
+            {{ forMe ? "确认授权并继续" : "确认保存" }}
+          </button>
         </div></template
       >
     </ElDialog>

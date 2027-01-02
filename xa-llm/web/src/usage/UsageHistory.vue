@@ -402,6 +402,9 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="usage ledger" :aria-busy="busy">
+    <p v-if="preview" class="llm-muted">
+      模拟记录 · 新调用按发起时的价格和倍率估算，仅供体验，不会扣款。
+    </p>
     <header class="llm-heading">
       <div v-if="admin" class="switch">
         <button :aria-pressed="!global" @click="scope(false)">

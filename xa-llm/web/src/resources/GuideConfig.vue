@@ -1,11 +1,19 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { Link, VideoPlay } from "@element-plus/icons-vue";
 import type { Client, GuideModel } from "../consumption/access";
 import CopyValue from "../shared/CopyValue.vue";
-import { claudeConfig, discovery, messagesExample, piConfig } from "./integration";
+import {
+  claudeConfig,
+  codexConfig,
+  responsesExample,
+  discovery,
+  messagesExample,
+  piConfig
+} from "./integration";
 const props = defineProps<{
   base: string;
+  responses: boolean;
   env: string;
   client: Client;
   models: GuideModel[];
@@ -15,6 +23,7 @@ const props = defineProps<{
   preview: boolean;
 }>();
 defineEmits<{ play: [id: string] }>();
+const codex = computed(() => props.client === "codex");
 const pi = computed(() => props.client === "pi");
 const desktop = computed(() => props.client === "desktop");
 const code = computed(() => props.client === "claude");
@@ -22,20 +31,12 @@ const sdk = computed(() => props.client === "sdk");
 const fragment = ref(false);
 const stream = ref(false);
 const session = ref(false);
-const pick = ref("");
+const pick = defineModel<string>("pick", { required: true });
 const model = computed(() => props.models.find((m) => m.id === pick.value));
-watch(
-  () => [props.models, props.target] as const,
-  ([models, focus], prior) => {
-    if (prior?.[1] === focus && models.some((m) => m.id === pick.value)) return;
-    pick.value =
-      models.find((m) => m.id === focus)?.id ??
-      (models.length === 1 ? models[0].id : "");
-  },
-  { immediate: true }
-);
 const targeted = computed(() => !desktop.value && !pi.value && !!model.value);
 const title = computed(() => {
+  if (codex.value) return "Codex CLI · config.toml";
+  if (props.responses) return "cURL · Responses 流式调用";
   if (pi.value) return fragment.value ? "providers 对象片段" : "models.json";
   if (code.value)
     return targeted.value
@@ -48,6 +49,12 @@ const title = computed(() => {
 });
 const setup = computed(() => {
   const { base, env, models } = props;
+  if (props.responses)
+    return model.value
+      ? codex.value
+        ? codexConfig(base, model.value.id)
+        : responsesExample(base, model.value.id)
+      : "";
   if (pi.value) return piConfig(base, env, models, fragment.value);
   if (code.value) return claudeConfig(base, env, model.value?.id);
   if (model.value)
@@ -136,13 +143,15 @@ const personal = computed(() => props.env === "XA_LLM_API_KEY");
         <label v-if="!target">
           {{ code ? "启动模型" : "调用模型" }}
           <select v-model="pick" aria-label="接入模型">
-            <option value="">{{ code ? "自动发现" : "只查询模型列表" }}</option>
+            <option value="" :disabled="responses">
+              {{ responses ? "请选择实际模型" : code ? "自动发现" : "只查询模型列表" }}
+            </option>
             <option v-for="m in models" :key="m.id" :value="m.id">
               {{ m.name }} · {{ m.id }}
             </option>
           </select>
         </label>
-        <div v-if="targeted && !code" class="choices">
+        <div v-if="targeted && !code && !responses" class="choices">
           <button :aria-pressed="!stream" @click="stream = false">JSON</button>
           <button :aria-pressed="stream" @click="stream = true">Streaming</button>
           <label><input v-model="session" type="checkbox" />使用 Session</label>
@@ -150,7 +159,28 @@ const personal = computed(() => props.env === "XA_LLM_API_KEY");
         <p v-if="targeted && session && !code">
           先设置稳定的 <code>XA_SESSION_ID</code>，普通调用无需 Session。
         </p>
-        <p v-if="code && !targeted">
+        <template v-if="responses">
+          <p v-if="!model">
+            选择实际模型后生成配置。Responses 不使用 Messages 的模型发现。
+          </p>
+          <template v-else-if="codex">
+            <details>
+              <summary>1 · 在终端设置个人 Key</summary>
+              <p>macOS / Linux，使用 Bash 或 zsh，粘贴时不回显</p>
+              <pre><code>read -rs XA_LLM_API_KEY &amp;&amp; export XA_LLM_API_KEY</code></pre>
+              <p>PowerShell 7</p>
+              <pre><code>$env:XA_LLM_API_KEY = Read-Host -MaskInput</code></pre>
+            </details>
+            <strong>2 · 合并到用户配置</strong>
+            <p>
+              编辑 <code>~/.codex/config.toml</code> 或独立
+              <code>CODEX_HOME</code>
+              中的配置。将顶部字段放在首个表之前，保留其他服务，合并已有同名段及排除列表。不要在项目内写入密钥。
+            </p>
+          </template>
+          <p v-else>仅支持原生流式请求。客户端自行保存上下文。</p>
+        </template>
+        <p v-else-if="code && !targeted">
           启动后输入
           <code>/model</code>
           查看当前 Key 可用的模型。
@@ -160,13 +190,15 @@ const personal = computed(() => props.env === "XA_LLM_API_KEY");
           >在本机执行可能产生费用，包括客户端辅助请求。工作台不会自动执行命令。</small
         >
       </template>
-      <div class="snippet">
+      <div v-if="setup" class="snippet">
         <header>
           {{ title
           }}<CopyValue
             :key="setup"
             :value="setup"
-            :label="code ? '启动命令' : targeted ? '调用示例' : '配置'"
+            :label="
+              codex ? 'Codex 配置' : code ? '启动命令' : targeted ? '调用示例' : '配置'
+            "
             caption
           />
         </header>
@@ -180,7 +212,27 @@ const personal = computed(() => props.env === "XA_LLM_API_KEY");
           >Pi 配置说明 ↗</a
         >
       </p>
-      <details class="base">
+      <template v-if="codex && model">
+        <strong>3 · 发起首次请求</strong>
+        <p>
+          在同一终端中运行 <code>codex</code>，新开会话并提问。示例按 CLI 0.180.0
+          验证。请保留首次运行所需的权限确认。
+        </p>
+        <details>
+          <summary>自定义型号提示缺少元数据？</summary>
+          <p>
+            可在配置顶部用 <code>model_catalog_json</code> 指向本地模型目录。将目录的
+            <code>slug</code> 设为 <code>{{ model.id }}</code
+            >，按上游能力核对上下文长度和工具格式。<a
+              href="https://developers.openai.com/codex/config-reference/"
+              target="_blank"
+              rel="noreferrer"
+              >Codex 配置参考 ↗</a
+            >
+          </p>
+        </details>
+      </template>
+      <details v-if="!responses" class="base">
         <summary>网关地址{{ targeted ? "与模型发现" : "" }}</summary>
         <div>
           <code>{{ base }}</code
@@ -200,14 +252,14 @@ const personal = computed(() => props.env === "XA_LLM_API_KEY");
       >
     </div>
     <button
-      v-if="model"
+      v-if="model && !responses"
       class="llm-button"
       :disabled="busy"
       @click="$emit('play', model.id)"
     >
       <VideoPlay />进入 Playground
     </button>
-    <div class="footer">
+    <div v-if="!model || !personal" class="footer">
       <router-link :to="{ path: '/llm/usage', query: { model: model?.id } }"
         >查看使用情况 →</router-link
       >

@@ -113,6 +113,7 @@ describe("Seedance consumer and operator surfaces", () => {
     const base = "/api/v1/llm";
     const issue = (await request(base, signal, "/keys", {
       name: "Video",
+      authorization: demo.authorization("1000"),
       assignments: { ByteDance: "video" }
     })) as { key: { keyId: string } };
     const policy = await loadPolicy(base, signal, request);

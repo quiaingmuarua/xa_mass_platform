@@ -1,5 +1,48 @@
 import type { GuideModel } from "../consumption/access";
 
+// The CLI acceptance runs the same provider configuration shown in the workbench.
+export function codexConfig(base: string, model: string) {
+  if (!model) throw new Error("请选择实际模型");
+  return [
+    "model = " + JSON.stringify(model),
+    'model_provider = "xa-llm"',
+    'web_search = "disabled"',
+    "",
+    "[shell_environment_policy]",
+    'exclude = ["XA_LLM_API_KEY"]',
+    "",
+    "[model_providers.xa-llm]",
+    'name = "XA LLM"',
+    "base_url = " + JSON.stringify(base + "/v1"),
+    'env_key = "XA_LLM_API_KEY"',
+    'wire_api = "responses"',
+    "supports_websockets = false",
+    "request_max_retries = 0",
+    "stream_max_retries = 0",
+    "",
+    "[model_providers.xa-llm.capabilities]",
+    'remote_compaction = "unsupported"'
+  ].join("\n");
+}
+
+export function responsesExample(base: string, id: string) {
+  const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
+  const body = {
+    model: id,
+    input: "你好",
+    stream: true,
+    store: false,
+    max_output_tokens: 128
+  };
+  return [
+    "curl -sS -N " + quote(base + "/v1/responses"),
+    '-H "Authorization: Bearer $XA_LLM_API_KEY"',
+    '-H "Content-Type: application/json"',
+    '-H "Accept: text/event-stream"',
+    "-d " + quote(JSON.stringify(body))
+  ].join(" \\\n  ");
+}
+
 export function piConfig(
   base: string,
   env: string,

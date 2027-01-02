@@ -4,7 +4,6 @@ import { computed, defineAsyncComponent, inject, ref, shallowRef, watch } from "
 import { useRoute, useRouter } from "vue-router";
 import { Connection, Plus } from "@element-plus/icons-vue";
 import ServiceAccess from "../consumption/ServiceAccess.vue";
-import type { KeySeed } from "../consumption/keys";
 import { executionSection, isDefinitionTab, resourceLink, resourceTab } from "../pages";
 import type { Edit } from "../preview/edit";
 import { qualifiedChannelsKey } from "../shared/context";
@@ -45,7 +44,6 @@ const emit = defineEmits<{
   refresh: [];
   expandSample: [];
   changed: [];
-  issue: [KeySeed];
   pane: ["hosts" | "instances"];
 }>();
 
@@ -358,10 +356,6 @@ watch(
         :directory="directory"
         :service="service"
         @close="finish"
-        @issue="
-          emit('changed');
-          emit('issue', $event);
-        "
       />
     </template>
   </ConnectProvider>
@@ -510,12 +504,7 @@ watch(
           @manage="manage = $event"
         >
           <template v-if="personal" #access="{ service }">
-            <ServiceAccess
-              :base="base"
-              :directory="directory"
-              :service="service"
-              @issue="emit('issue', $event)"
-            />
+            <ServiceAccess :base="base" :directory="directory" :service="service" />
           </template>
         </ChannelInventory>
         <p
