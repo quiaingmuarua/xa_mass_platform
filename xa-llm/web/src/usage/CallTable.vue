@@ -3,7 +3,8 @@ import { siteTime } from "@/report-calendar";
 import type { Line } from "./history";
 import { points, debitLabels, consumptionLabels, pricingLabels } from "./history";
 import { number, duration, stamp, deliveredChannel, results, percent } from "./usage";
-import { outputSpeed, speedLabel, cacheInput } from "./metrics";
+import { outputSpeed, speedLabel } from "./metrics";
+import { cacheInput } from "../shared/tokens";
 defineProps<{
   calendar?: { zone: string; fixedSeconds?: number | null };
   rows: Line[];

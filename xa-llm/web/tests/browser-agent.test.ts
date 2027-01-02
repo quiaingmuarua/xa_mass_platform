@@ -9,6 +9,7 @@ import { execute } from "@/llm/chat/gateway";
 import { reply } from "@/llm/chat/mock";
 import type { TaskOptions, Diagnostics } from "@/llm/chat/source";
 import { createChatSession } from "@/llm/chat/session";
+import { diagnostics } from "@/llm/chat/report";
 import { playgroundStorage, setSessionAccessKey } from "@/access-session";
 
 afterEach(() => {
@@ -24,6 +25,54 @@ function events(parts: string[], step = 1) {
 }
 const messages = [{ role: "user" as const, content: "check rows" }];
 const secret = "xllm_" + "P".repeat(43);
+
+it("reports client failure independently from verified delivery without copying private fields", () => {
+  const id = crypto.randomUUID();
+  const step: Diagnostics = {
+    messageId: id,
+    verified: true,
+    status: 200,
+    failure: "protocol_decode",
+    omittedArguments: true,
+    settlement: secret,
+    responseModel: "private"
+  };
+  const result = diagnostics(
+    {
+      id: 1,
+      model: "flash",
+      protocol: "openai_responses",
+      channel: "ark",
+      sessionId: "private",
+      keyId: "private",
+      draft: "private",
+      turns: [],
+      data: [{ user: "private" }]
+    },
+    {
+      id: "local",
+      agent: true,
+      model: "flash",
+      trace: step,
+      steps: [step],
+      status: "incomplete",
+      reason: secret,
+      prompt: "private",
+      reply: "private",
+      tools: [{ id: "private", name: "private", input: secret, output: "private" }]
+    }
+  );
+  expect(result).not.toMatch(/private|xllm_/);
+  expect(JSON.parse(result)).toMatchObject({
+    failureStage: "protocol_decode",
+    clientResult: "incomplete",
+    toolExecutions: 0,
+    modelCalls: 1,
+    steps: [
+      { messageId: id, platformDelivery: "confirmed", omittedInitialArguments: true }
+    ]
+  });
+});
 
 it.each(["anthropic_messages", "openai_responses"] as const)(
   "runs native parallel calls in the browser on %s",
@@ -68,7 +117,13 @@ it.each(["anthropic_messages", "openai_responses"] as const)(
         expect(data).toMatchObject({ store: false, stream: true });
       bodies.push(data);
       return events(
-        reply(data, protocol, bodies.length).map((e) => e.slice(e.indexOf("data:"))),
+        reply(data, protocol, bodies.length).map((e) => {
+          const wire = e.slice(e.indexOf("data:"));
+          return bodies.length === 1 &&
+            e.startsWith("event: response.output_item.added")
+            ? wire.replace('"arguments":"",', "")
+            : wire;
+        }),
         bodies.length
       );
     });
@@ -88,6 +143,9 @@ it.each(["anthropic_messages", "openai_responses"] as const)(
     );
     expect(send).toHaveBeenCalledTimes(3);
     expect(steps.map((s) => s.messageId)).toEqual(["m1", "m2", "m3"]);
+    expect(steps.filter((s) => s.omittedArguments)).toHaveLength(
+      protocol === "openai_responses" ? 1 : 0
+    );
     expect(task.tools.map((c) => c.name)).toEqual([
       "describe_data",
       "aggregate_rows",
@@ -208,50 +266,80 @@ it("restores display history only and invalidates old tabs on logout", async () 
   expect(source.stream).not.toHaveBeenCalled();
 });
 
-it.each(["eof", "incomplete", "failed", "error", "duplicate", "stop", "corrupt"])(
-  "does not run a Responses tool on %s after output_item.done",
-  async (failure) => {
-    const a = new AbortController();
-    const execute = vi.fn(async () => "private");
-    const fetcher = vi.fn(async () => {
-      const parts = reply({ model: "demo", tools: [{}] }, "openai_responses", 1);
-      const end = parts.pop()!;
-      if (failure === "incomplete" || failure === "failed")
-        parts.push(
-          end
-            .replaceAll("response.completed", "response." + failure)
-            .replace('"status":"completed"', '"status":"' + failure + '"')
-        );
-      if (failure === "error")
-        parts.push(
-          'data: {"type":"error","code":"receipt_mismatch","message":"private"}\n\n'
-        );
-      if (failure === "duplicate") parts.push(end, end);
-      if (failure === "corrupt") parts.push("data: {broken\n\n", end);
-      if (failure === "stop") {
-        a.abort();
-        parts.push(end);
-      }
-      return events(parts);
-    });
-    const model = createOpenAI({
-      apiKey: "demo",
-      baseURL: location.origin + "/test",
-      fetch: fetcher
-    }).responses("demo");
-    await expect(
-      runAgent({
-        model,
-        messages,
-        tools: { describe_data: tool({ inputSchema: z.strictObject({}), execute }) },
-        signal: a.signal,
-        emit: () => {}
-      })
-    ).rejects.toThrow();
-    expect(execute).not.toHaveBeenCalled();
-    expect(fetcher).toHaveBeenCalledTimes(1);
-  }
-);
+it.each([
+  "eof",
+  "incomplete",
+  "failed",
+  "error",
+  "duplicate",
+  "stop",
+  "corrupt",
+  "missing-final",
+  "invalid-start",
+  "wrong-id"
+])("blocks tool execution on Responses failure %s", async (failure) => {
+  const a = new AbortController();
+  const execute = vi.fn(async () => "private");
+  const fetcher = vi.fn(async () => {
+    const parts = reply({ model: "demo", tools: [{}] }, "openai_responses", 1);
+    const end = parts.pop()!;
+    const start = parts.findIndex((s) =>
+      s.startsWith("event: response.output_item.added")
+    );
+    parts[start] = parts[start].replace(
+      '"arguments":"",',
+      failure === "invalid-start" ? '"arguments":null,' : ""
+    );
+    if (
+      failure === "missing-final" ||
+      failure === "wrong-id" ||
+      failure === "invalid-start"
+    ) {
+      const i = parts.findIndex((s) =>
+        s.startsWith("event: response.output_item.done")
+      );
+      if (failure === "missing-final")
+        parts[i] = parts[i].replace('"arguments":"{}",', "");
+      if (failure === "wrong-id")
+        parts[i] = parts[i].replace('"call_id":"', '"call_id":"wrong');
+      parts.push(end);
+    }
+    if (failure === "incomplete" || failure === "failed")
+      parts.push(
+        end
+          .replaceAll("response.completed", "response." + failure)
+          .replace('"status":"completed"', '"status":"' + failure + '"')
+      );
+    if (failure === "error")
+      parts.push(
+        'data: {"type":"error","code":"receipt_mismatch","message":"private"}\n\n'
+      );
+    if (failure === "duplicate") parts.push(end, end);
+    if (failure === "corrupt") parts.push("data: {broken\n\n", end);
+    if (failure === "stop") {
+      a.abort();
+      parts.push(end);
+    }
+    return events(parts);
+  });
+  const model = createOpenAI({
+    apiKey: "demo",
+    baseURL: location.origin + "/test",
+    fetch: fetcher
+  }).responses("demo");
+  const run = runAgent({
+    model,
+    messages,
+    tools: { describe_data: tool({ inputSchema: z.strictObject({}), execute }) },
+    signal: a.signal,
+    emit: () => {}
+  });
+  if (["invalid-start", "missing-final", "wrong-id"].includes(failure))
+    await expect(run).rejects.toMatchObject({ stage: "protocol_decode" });
+  else await expect(run).rejects.toThrow();
+  expect(execute).not.toHaveBeenCalled();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
 
 it.each([401, 403, 429, 503])(
   "does not retry HTTP %i or expose its body",

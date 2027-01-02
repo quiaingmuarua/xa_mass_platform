@@ -1911,6 +1911,7 @@ describe("from model to first delivery", () => {
             actualApiProvider: "direct",
             entrypoint: "responses",
             gatewayStatus: 200,
+            tokens: { input: 282, output: 30, cacheRead: 640, cacheCreation: 0 },
             outcome: "completed",
             receiptVerified: true,
             nativeStop: true,
@@ -1974,6 +1975,9 @@ describe("from model to first delivery", () => {
       scope: "me"
     });
     expect(host.querySelectorAll(".recent article")).toHaveLength(5);
+    expect(el(".recent article")?.textContent).toMatch(
+      /总输入 922.*普通输入 282.*缓存读取 640/
+    );
     expect(el(".recent")?.textContent).toMatch(
       /实际渠道未核对.*未完整交付.*中断.*已确认平台交付/s
     );
@@ -1996,6 +2000,51 @@ describe("from model to first delivery", () => {
         .filter(([, path, body]) => body && path.startsWith("/keys"))
         .map(([, p]) => p)
     ).toEqual(["/keys"]);
+    expect(stream).not.toHaveBeenCalled();
+  });
+  it("returns to the exact Agent target and asks for a model on independent multi-model entry", async () => {
+    const demo = createDemo({ strict: true });
+    const id = existing(demo, { Qwen: "local-qwen", DeepSeek: "direct" });
+    const { session, stream, router, press, el } = await open(demo, "/keys");
+    await press("选择模型进入 Playground");
+    await vi.waitFor(() => expect(router.currentRoute.value.query.keyId).toBe(id));
+    expect(router.currentRoute.value.path).toBe("/llm/");
+    await router.push("/llm/guide?client=codex&model=" + flash + "&keyId=" + id);
+    await press("在 Playground 验证 Responses");
+    await press("Agent 体验");
+    const c = session.current.value;
+    expect(c).toMatchObject({
+      model: flash,
+      protocol: "openai_responses",
+      keyId: id,
+      channel: "direct",
+      agent: true,
+      draft: ""
+    });
+    el('.chat-workspace a[href$="/llm/keys"]')!.click();
+    await press("返回 Playground");
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.path).toBe("/llm/playground")
+    );
+    expect(session.current.value).toBe(c);
+    expect(c).toMatchObject({
+      model: flash,
+      protocol: "openai_responses",
+      keyId: id,
+      channel: "direct",
+      agent: true
+    });
+    el('.chat-workspace a[href$="/llm/keys"]')!.click();
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe("/llm/keys"));
+    demo.groups.assign("first", "coding", demo.groups.version, demo.data.value);
+    await press("返回 Playground");
+    await vi.waitFor(() => {
+      const protocol = el('select[aria-label="调用协议"]') as HTMLSelectElement;
+      expect(protocol?.value).toBe("openai_responses");
+      expect(protocol?.selectedOptions[0]?.disabled).toBe(true);
+      expect(el(".hint")?.textContent).not.toContain("正在核对");
+    });
+    expect(session.current.value).toBe(c);
     expect(stream).not.toHaveBeenCalled();
   });
   it("keeps Responses from the guide across explicit Key changes, never submits an implicit fallback", async () => {

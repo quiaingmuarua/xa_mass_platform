@@ -38,7 +38,10 @@ def events(responses, calls, answer, index):
     for i, (cid, name, args) in enumerate(calls or [(None, None, None)]):
         item = dict(id="item_" + str(i) + rid, type="function_call" if cid else "message")
         if cid:
-            item.update(call_id=cid, name=name, arguments="")
+            item.update(call_id=cid, name=name)
+            # The two parallel calls deliberately exercise both start shapes.
+            if i == 0:
+                item["arguments"] = ""
         else:
             item.update(role="assistant", content=[])
         yield dict(type="response.output_item.added", output_index=i, item=dict(item, status="in_progress"))
@@ -181,11 +184,14 @@ def exercise(lab, page):
                     expect(page.get_by_test_id("chat-assistant-message").last).not_to_be_empty(timeout=15000)
                     expect(page.get_by_test_id("chat-turn-status").last).to_have_text("生成中")
                     oracle.release.set()
-                expect(page.get_by_test_id("chat-turn-status").nth(step)).to_have_text("已完成",timeout=25000)
+                expect(page.get_by_test_id("chat-turn-status").nth(step)).to_have_text(
+                    "已回答，本次未执行工具" if step else "已完成", timeout=25000)
                 require(oracle.steps == len(mids) == 4+step, "Missing or duplicated model step")
                 expect(page.get_by_test_id("chat-assistant-message").last).to_have_text(("OK " if step else "")+oracle.answer)
             require(page.locator(".tool").count()==4 and all(mids) and len(set(mids))==len(attempts)==5,
                     "Wrong tool count, replay or repeated Message ID")
+            if entry == "responses":
+                expect(page.locator(".receipt").first).to_contain_text("工具开始事件省略")
             if entry == "native":
                 # Reuse this exact session to prove clear-data is not a switch
                 # to an empty history. The other protocol still tests reload.

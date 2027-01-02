@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  cacheInput,
-  outputSpeed,
-  readRecent,
-  recentMetrics
-} from "@/llm/usage/metrics";
+import { cacheInput } from "@/llm/shared/tokens";
+import { outputSpeed, readRecent, recentMetrics } from "@/llm/usage/metrics";
 import { previewUsage, sampleCalls } from "@/llm/usage/preview";
 import type { Call } from "@/llm/usage/usage";
 

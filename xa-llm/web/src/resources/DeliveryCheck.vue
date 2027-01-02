@@ -12,6 +12,7 @@ import {
   type Line
 } from "../usage/history";
 import { results, entryNames } from "../usage/usage";
+import { cacheInput } from "../shared/tokens";
 const fixed = inject(consumptionGroupsKey, false);
 const props = defineProps<{
   base: string;
@@ -121,18 +122,20 @@ async function check(simulate = false) {
           >{{ new Date(line.call.finishedAt).toLocaleString() }} ↗</router-link
         >
         <small
-          >输入 {{ line.call.tokens.input ?? "—" }} · 输出
-          {{ line.call.tokens.output ?? "—" }} Token
-          <template v-if="line.call.tokens.cacheRead">
-            · 缓存读取 {{ line.call.tokens.cacheRead }}</template
-          >
+          >总输入 {{ cacheInput(line.call)?.total ?? "—" }} · 输出
+          {{ line.call.tokens.output ?? "—" }} Token<br />
+          普通输入 {{ line.call.tokens.input ?? "—" }} · 缓存读取
+          {{ line.call.tokens.cacheRead ?? "—" }} · 缓存写入
+          {{ line.call.tokens.cacheCreation ?? "—" }}
           · {{ consumptionLabels[line.consumptionPricing] }}
           {{ points(line.consumptionPoints, true) }}
         </small>
         <small v-if="line.debitStatus && line.debitStatus !== 'free'">
           {{ debitLabels[line.debitStatus] }}
           {{
-            line.debitedPoints != null ? points(line.debitedPoints, true) : ""
+            line.debitStatus === "charged" && line.debitedPoints != null
+              ? points(line.debitedPoints, true)
+              : ""
           }}</small
         >
       </article>

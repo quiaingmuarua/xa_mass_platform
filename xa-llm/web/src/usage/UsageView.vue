@@ -16,13 +16,8 @@ import { accessReasons, useWorkspaceApi } from "../shared/api";
 import { previewModeKey } from "../shared/context";
 import TraceSummary from "./TraceSummary.vue";
 import CallDetail from "./CallDetail.vue";
-import {
-  cacheInput,
-  outputSpeed,
-  speedLabel,
-  recentMetrics,
-  readRecent
-} from "./metrics";
+import { cacheInput } from "../shared/tokens";
+import { outputSpeed, speedLabel, recentMetrics, readRecent } from "./metrics";
 import {
   type Call,
   type UsageResult,

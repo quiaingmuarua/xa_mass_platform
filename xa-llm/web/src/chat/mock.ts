@@ -198,6 +198,7 @@ export function mockResponse(
   const mid = (trace.messageId = crypto.randomUUID());
   if (scenario === "upstream") {
     trace.status = 503;
+    trace.failure = "upstream";
     finish?.(false);
     return new Response(null, { status: 503, headers: { "x-xa-message-id": mid } });
   }

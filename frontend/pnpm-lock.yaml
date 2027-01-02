@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@ai-sdk/openai@4.0.145': a0756776b0c3812af52bd3653557fd56157bca6942640759b5811934590b8a70
+
 importers:
 
   .:
@@ -13,7 +16,7 @@ importers:
         version: 4.0.129(zod@4.4.3)
       '@ai-sdk/openai':
         specifier: 4.0.145
-        version: 4.0.145(zod@4.4.3)
+        version: 4.0.145(patch_hash=a0756776b0c3812af52bd3653557fd56157bca6942640759b5811934590b8a70)(zod@4.4.3)
       '@element-plus/icons-vue':
         specifier: 2.3.2
         version: 2.3.2(vue@3.5.40(typescript@5.9.3))
@@ -3538,7 +3541,7 @@ snapshots:
       '@vercel/oidc': 6.0.4
       zod: 4.4.3
 
-  '@ai-sdk/openai@4.0.145(zod@4.4.3)':
+  '@ai-sdk/openai@4.0.145(patch_hash=a0756776b0c3812af52bd3653557fd56157bca6942640759b5811934590b8a70)(zod@4.4.3)':
     dependencies:
       '@ai-sdk/provider': 4.0.43
       '@ai-sdk/provider-utils': 5.0.99(zod@4.4.3)

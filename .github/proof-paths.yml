@@ -391,6 +391,7 @@ runtime_distribution:
   - 'frontend/package.json'
   - 'frontend/pnpm-lock.yaml'
   - 'frontend/pnpm-workspace.yaml'
+  - 'frontend/patches/**'
   - 'frontend/eslint.config.js'
   - 'frontend/tsconfig.json'
   - 'frontend/vite.config.ts'

@@ -920,6 +920,14 @@
       "reason": "Frontend UI source changes are fully verified by typecheck, lint, unit tests and production Vite build in the Frontend lane without re-running backend distribution or scenario proofs."
     },
     {
+      "path": "frontend/patches/openai-responses-start.patch",
+      "lanes": [
+        "frontend",
+        "runtime_distribution"
+      ],
+      "reason": "The browser Agent consumes the patched SDK in both the frontend tests and the installed Runtime bundle."
+    },
+    {
       "path": "frontend/vite.config.ts",
       "lanes": [
         "frontend",

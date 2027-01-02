@@ -115,7 +115,8 @@ tasks.register('installFrontend', Exec) {
     inputs.files(
             rootProject.file('frontend/package.json'),
             rootProject.file('frontend/pnpm-lock.yaml'),
-            rootProject.file('frontend/pnpm-workspace.yaml')
+            rootProject.file('frontend/pnpm-workspace.yaml'),
+            fileTree(frontendDirectory) { include 'patches/**' }
     )
     outputs.file(rootProject.file('frontend/node_modules/.xa-mass-runtime-install.marker'))
     doFirst {
@@ -133,7 +134,7 @@ tasks.register('buildFrontend', Exec) {
     dependsOn tasks.named('installFrontend')
     workingDir frontendDirectory
     inputs.files(fileTree(frontendDirectory) {
-        include 'src/**', 'public/**', 'docs/**', 'index.html', '*.json', '*.ts', '*.js'
+        include 'src/**', 'public/**', 'docs/**', 'patches/**', 'pnpm-lock.yaml', 'index.html', '*.json', '*.ts', '*.js'
         exclude 'node_modules/**', 'dist/**', 'coverage/**'
     })
     inputs.files(rootProject.fileTree('xa-llm/web/src'))
