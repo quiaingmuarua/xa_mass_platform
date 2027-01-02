@@ -190,6 +190,7 @@ class ProofSelectionContractTest(unittest.TestCase):
             ("xa-llm/acceptance/test_capacity.py", {"llm_capacity_checks"}, set()),
             ("xa-llm/acceptance/java/src/performanceTest/java/com/xa/mass/llm/perf/WorkloadTest.java",
              {"llm_capacity_checks"}, set()),
+            ("xa-llm/web/src/resources/integration.ts", {"frontend", "chat_provider"}, {"candidate_distributions"}),
             ("xa-llm/web/src/LlmWorkspace.vue", {"frontend"}, set()),
             ("xa-llm/web/src/reference/model-library.schema.json", {"frontend", "jvm_contracts"}, set()),
             ("xa-llm/web/src/chat/ChatPage.vue", {"frontend"}, set()),

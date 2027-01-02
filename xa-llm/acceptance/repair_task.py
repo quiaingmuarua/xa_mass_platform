@@ -4,6 +4,7 @@ from contextlib import ExitStack
 import json
 from pathlib import Path
 import secrets
+import subprocess
 import sys
 import tempfile
 import traceback
@@ -19,6 +20,17 @@ from standard_runtime import create_user, standard_runtime
 MODEL = "pagination-model"
 API = "/api/v1/llm"
 SEATS = {tag: {"p1": "x", "p2": "y"} for tag in ("a", "b")}
+
+
+def codex_config(origin):
+    # Exercise the workbench's dependency-free generator. No token enters argv or the TOML.
+    source = Path(__file__).resolve().parents[1] / "web/src/resources/integration.ts"
+    return subprocess.run([
+        "node", "--experimental-strip-types", "--input-type=module", "-e",
+        "const {codexConfig}=await import(process.argv[1]);"
+        "process.stdout.write(codexConfig(process.argv[2], process.argv[3]))",
+        source.as_uri(), origin + API, MODEL,
+    ], check=True, text=True, capture_output=True, timeout=15).stdout
 
 
 def provision(api, run, witness):
@@ -107,7 +119,7 @@ def run_repair(args, work, result, runtime):
         client = hosts.enter_context(codex_session(args.codex_cli, work, gate))
         endpoint, execute = checks.enter_context(native_origin(
             args, work, gate, "repair", markers["input"], markers["a1"], result, model=MODEL,
-            **client, admin=api.key, login=login, consumer=keys["x"], alternate=keys["y"], markers=markers,
+            codexConfig=codex_config(gate.admin_url), **client, admin=api.key, login=login, consumer=keys["x"], alternate=keys["y"], markers=markers,
             python=sys.executable, judge=str(Path(__file__).with_name("coding_project.py").resolve())))
         workers = {}
         for tag, seats in SEATS.items():

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { chatSessionKey } from "../chat/session";
 import { assigned, supports } from "./access";
 import {
   computed,
@@ -96,16 +97,6 @@ export function initialChoices(choices: Choices, defaults: Record<string, string
 }
 export type PersonalKey = z.infer<typeof personal>;
 export type KeySeed = { channel: string; models: string[] };
-export function requestedAssignments(seed: KeySeed, choices: Choices) {
-  const offered = Object.hasOwn(choices, seed.channel)
-    ? choices[seed.channel].models
-    : {};
-  return Object.fromEntries(
-    seed.models
-      .filter((model) => Object.hasOwn(offered, model))
-      .map((model) => [offered[model], seed.channel])
-  );
-}
 export type Choices = z.infer<typeof channels>;
 export function eligible(key: PersonalKey, choices: Choices, model: string) {
   return Object.entries(assigned(key)).find(
@@ -200,8 +191,29 @@ export function useKeys(base: string) {
     abort.signal.throwIfAborted();
     return result;
   }
-  function load() {
-    return data.load((path) => api.request(base, abort.signal, path), abort.signal);
+  const session = inject(chatSessionKey, null);
+  async function load() {
+    const { signal } = abort;
+    await data.load((path) => api.request(base, signal, path), signal);
+    signal.throwIfAborted();
+    // A grant can change in another tab. Refresh the login's catalog once if
+    // this response includes a new model or new Playground eligibility.
+    const catalog = session?.catalog.value;
+    if (!session || !catalog?.consumptionEnabled) return;
+    const models = new Set(catalog.models),
+      playground = new Set(catalog.playgroundModels);
+    if (
+      Object.values(choices.value).some((c) =>
+        Object.keys(c.models).some(
+          (m) =>
+            (!models.has(m) && (!supports(c, m, "seedance") || catalog.videoEnabled)) ||
+            (supports(c, m) && !playground.has(m))
+        )
+      )
+    ) {
+      await session.load(true, true);
+      signal.throwIfAborted();
+    }
   }
   async function run(fn: () => Promise<void>) {
     if (busy.value) return;

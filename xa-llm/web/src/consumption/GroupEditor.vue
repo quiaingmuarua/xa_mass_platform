@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ConnectionIntent } from "./access";
 import { modelIds, nativeName } from "../shared/protocols";
 import { computed, ref, shallowRef } from "vue";
 import { ElDialog } from "element-plus";
@@ -14,6 +15,7 @@ import { suggestions, suggested } from "../reference/pricing";
 import PriceTable from "../shared/PriceTable.vue";
 import {
   groupProblem,
+  targetRoutes,
   optionsFor,
   type GroupDraft,
   type MakerRoutes,
@@ -27,8 +29,8 @@ const props = defineProps<{
   confirmOnly: boolean;
   removing?: boolean;
   self?: boolean;
+  goal?: ConnectionIntent;
 }>();
-const joinSelf = ref(!!props.self);
 const emit = defineEmits<{
   saved: [group: ModelGroup, joinSelf: boolean];
   removed: [];
@@ -39,6 +41,7 @@ const groups = props.live.groups;
 const recommended = props.live.recommended;
 const prior = groups.find((g) => g.id === draft.value.id);
 const directory = props.live.directory;
+const targets = targetRoutes(directory, props.goal);
 const { snapshot, failed } = useReference();
 const examples = ref<Record<string, string>>({});
 const isVideo = (id: string) => directory.actualModels[id]?.kind === "video";
@@ -133,10 +136,11 @@ function setDefault(maker: string, id: string) {
   else delete draft.value.defaults[maker];
 }
 function choose(id: string, enabled: boolean) {
+  const target = targets.find((t) => t.channel === id);
   if (enabled)
     draft.value.channels[id] = {
-      scope: "all",
-      models: [],
+      scope: target ? "selected" : "all",
+      models: target ? [...target.models] : [],
       multiplier: standardMultiplier
     };
   else delete draft.value.channels[id];
@@ -160,7 +164,9 @@ const title = computed(() =>
         : "停用分组"
       : prior
         ? "编辑分组"
-        : "创建分组"
+        : props.self
+          ? "创建自用分组"
+          : "创建分组"
 );
 const dirty = computed(
   () => JSON.stringify(draft.value) !== JSON.stringify(props.initial)
@@ -196,13 +202,13 @@ async function check() {
     busy.value = false;
   }
 }
-async function commit() {
+async function commit(joinSelf = false) {
   if (!review.value || busy.value) return;
   busy.value = true;
   try {
     await review.value.commit();
     if (props.removing) emit("removed");
-    else emit("saved", draft.value, joinSelf.value);
+    else emit("saved", draft.value, joinSelf);
   } catch (e) {
     review.value = undefined;
     error.value = policyError(e);
@@ -551,10 +557,9 @@ if (props.confirmOnly) check();
             </div>
           </template>
         </div>
-        <label v-if="!prior && draft.enabled" class="default"
-          ><input v-model="joinSelf" type="checkbox" />保存后继续将本人加入该分组</label
+        <small v-if="self && draft.enabled"
+          >保存分组后需单独确认本人加入，确认前保留原权限。</small
         >
-        <small v-if="joinSelf">下一步单独确认成员分组，确认前保留原权限。</small>
         <label v-if="draft.enabled" class="default"
           ><input v-model="draft.recommended" type="checkbox" />设为默认推荐分组</label
         >
@@ -590,7 +595,13 @@ if (props.confirmOnly) check();
           返回修改
         </button>
         <button v-else type="button" class="llm-button" @click="close">取消</button>
-        <button v-if="review" type="button" class="solid-action" @click="commit">
+        <template v-if="review && self && draft.enabled">
+          <button type="button" class="llm-button" @click="commit()">仅保存分组</button>
+          <button type="button" class="solid-action" @click="commit(true)">
+            保存并核对本人授权
+          </button>
+        </template>
+        <button v-else-if="review" type="button" class="solid-action" @click="commit()">
           确认{{ title }}
         </button>
         <button

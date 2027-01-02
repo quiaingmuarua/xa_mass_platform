@@ -121,7 +121,11 @@ describe("Project enrollment using the shared demo directory", () => {
     const { key, token } = issued.parse(
       await send(
         "/keys",
-        { name: "CLI", assignments: { DeepSeek: "direct" } },
+        {
+          name: "CLI",
+          authorization: demo.authorization(customer.userId),
+          assignments: { DeepSeek: "direct" }
+        },
         customer
       )
     );

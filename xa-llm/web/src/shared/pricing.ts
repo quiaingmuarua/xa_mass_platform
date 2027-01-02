@@ -56,6 +56,12 @@ export function componentAmount(rate: string | undefined, count?: number | null)
   if (count === 0) return "0";
   if (rate != null) return decimal(units(rate, 10) * BigInt(count), 16);
 }
+export function sumPoints(amounts: string[]) {
+  return decimal(
+    amounts.reduce((total, value) => total + units(value, 16), 0n),
+    16
+  );
+}
 export function points(value?: string | null, full = false) {
   if (value == null) return "—";
   if (full) return value + " 积分";

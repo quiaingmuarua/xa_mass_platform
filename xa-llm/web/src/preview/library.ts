@@ -10,6 +10,21 @@ import {
 import { directorySchema, type Directory } from "../supply/definitions";
 import type { Declarations } from "./data";
 import fixture from "./models.json";
+import { suggested, suggestions } from "../reference/pricing";
+import type { Price } from "../shared/pricing";
+
+export function previewPrice(
+  reference: Reference,
+  maker: string,
+  model: string
+): Price {
+  const rates = suggested(suggestions(reference, maker, model));
+  return {
+    currency: "USD",
+    revision: rates ? Number(reference.date.replaceAll("-", "")) : 0,
+    rates
+  };
+}
 
 let reference: Reference | undefined;
 export async function previewReference() {

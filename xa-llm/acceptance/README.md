@@ -255,6 +255,12 @@ serving a locally rebuilt `frontend/dist` without restarting Runtime), see
 - The browser switches applications and uses separate admin, delegated issuer,
   agent and applicant contexts. Browser-only onboarding starts at **模型服务**.
   The channel form registers both models. Verify the disabled account explicitly.
+  The administrator creates the group, cancels joining, then returns to grant
+  access to their own account. The guide must find their first SDK delivery
+  in personal history by Key, model, requested channel and native entry.
+  After the group gains another maker, extend this Key once in Chromium.
+  Prove the original SDK credential still works for both makers, the original
+  receipt remains available and the Key's limits and secret revision agree.
   The member selects a model before issuing the personal Key. Keep that choice
   through the first turn without reselecting it. A fresh login after restart
   selects the existing Key explicitly. Chromium
@@ -1284,6 +1290,12 @@ scheduling status before stopping the Hosts. These later observations
 cannot establish the exact state at claim time. Report only fixture labels,
 phases, placement, counts and status codes. The controlled model tests delivery and client-visible side effects.
 It cannot measure a model's independent problem-solving ability.
+
+Node 22.19.0 runs the [workbench generator](../web/src/resources/integration.ts)
+with the portal URL and actual model. The Java fixture adds its isolated
+catalog, tool and compaction settings. Keep the provider section entirely in
+the generator so a broken workbench endpoint or authentication setting fails
+the coding task. No frontend build is required for this step.
 
 The [official Codex CLI](codex/package-lock.json) uses version 0.180.0,
 a private home, the test CA, the [local model profile](codex/models.json)

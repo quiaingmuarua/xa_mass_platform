@@ -24,11 +24,11 @@ import {
   sameMapping
 } from "../supply/definitions";
 import { shallowRef } from "vue";
-import { previewReference, seedProfiles } from "./library";
+import { previewPrice, previewReference, seedProfiles } from "./library";
 import { mergeFacts } from "../reference/profile";
 import { referenceModel } from "../reference/pricing";
 import type { Reference } from "../reference/catalog";
-import type { Call } from "../usage/usage";
+import type { PreviewCall } from "./usageHistory";
 import { createChatMock } from "../chat/mock";
 import type { ChatSource } from "../chat/source";
 import { sampleCalls } from "../usage/preview";
@@ -591,7 +591,7 @@ export function createDemo({ prepared = true, official = false, strict = false }
   const retired = new Set<string>();
   let sequence = 6000;
   let epoch = 0;
-  const records = shallowRef<Call[]>(history(data.value));
+  const records = shallowRef<PreviewCall[]>(history(data.value));
   function reset(empty: boolean | "fleet" = false) {
     epoch++;
     version++;
@@ -640,6 +640,10 @@ export function createDemo({ prepared = true, official = false, strict = false }
   }
   const groups = createGroupAccess(data, personal);
   const { groupUsers, choicesFor } = groups;
+  function authorization(user: string) {
+    const group = groups.groupFor(user);
+    return `preview:${group?.groupIdentity}:${group?.revision}:${data.value.directory.revision}`;
+  }
   let approvals: Record<string, unknown>[] = [];
   function resetGuide() {
     personal.set(
@@ -817,10 +821,6 @@ export function createDemo({ prepared = true, official = false, strict = false }
         if (
           keyId &&
           (!required ||
-            (!granted[required]?.modelsByProtocol?.anthropic_messages?.includes(
-              model
-            ) &&
-              !!granted[required]?.modelsByProtocol) ||
             !maker ||
             !supports(granted[required], model) ||
             granted[required]?.models[model] !== maker)
@@ -836,6 +836,16 @@ export function createDemo({ prepared = true, official = false, strict = false }
             throw new Error("这把 Key 的并发已满");
         }
         const actual = binding(data.value, model, 0, required);
+        const group = groups.groupFor(userId);
+        const quote =
+          required && group && maker
+            ? {
+                groupId: group.id,
+                groupName: group.name,
+                groupIdentity: group.groupIdentity,
+                multiplier: granted[required].multiplier
+              }
+            : undefined;
         const scenario = chat.controls.scenario;
         let completed = false;
         if (key) {
@@ -852,13 +862,17 @@ export function createDemo({ prepared = true, official = false, strict = false }
           await chat.source.stream(model, messages, signal, trace, text);
           completed = true;
         } finally {
+          const finishedAt = Date.now();
+          const price =
+            quote && maker
+              ? previewPrice(await previewReference(), maker, model)
+              : undefined;
           if (run === epoch) {
             if (key) {
               const left = (calls.get(key.keyId) ?? 1) - 1;
               if (left) calls.set(key.keyId, left);
               else calls.delete(key.keyId);
             }
-            const finishedAt = Date.now();
             const outcome = completed
               ? "completed"
               : signal.aborted
@@ -873,7 +887,9 @@ export function createDemo({ prepared = true, official = false, strict = false }
             trace.selection = actual ? "independent" : undefined;
             if (actual && scenario !== "upstream")
               trace.responseModel = actual.upstreamModel;
-            const row: Call = {
+            const row: PreviewCall = {
+              quote: quote && price ? { ...quote, price } : undefined,
+              nativeStop: completed,
               ...actual,
               ...(key
                 ? {
@@ -1647,6 +1663,7 @@ export function createDemo({ prepared = true, official = false, strict = false }
     get keyGroups() {
       return groups.directory.value;
     },
+    authorization,
     groupUsers,
     choicesFor,
     desktop,

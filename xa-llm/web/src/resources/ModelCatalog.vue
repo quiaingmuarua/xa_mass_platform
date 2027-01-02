@@ -108,10 +108,9 @@ function startChat(model: string) {
 const route = useRoute();
 const router = useRouter();
 watch(
-  [() => route.query.keyId, keys],
-  ([id, rows]) => {
-    if (typeof id === "string" && rows.some((k) => k.keyId === id))
-      selection.value = id;
+  () => route.query.keyId,
+  (id) => {
+    selection.value = typeof id === "string" ? id : "";
   },
   { immediate: true }
 );
@@ -121,7 +120,10 @@ function inspect(event: MouseEvent, id: string) {
     window.getSelection()?.toString()
   )
     return;
-  void router.push({ path: "/llm/", query: { model: id } });
+  void router.push({
+    path: "/llm/",
+    query: { model: id, keyId: selection.value || undefined }
+  });
 }
 const models = computed(() => {
   const grants = props.catalog.consumptionEnabled
@@ -231,11 +233,12 @@ const quotes = computed(() => {
       (!key.value || model.channel === id) && Object.hasOwn(c.models, model.id)
   );
 });
-function guide(model: (typeof models.value)[number]) {
+function guide(model: (typeof models.value)[number], client?: "codex" | "claude") {
   return {
     path: "/llm/guide",
     query: {
       model: model.id,
+      client: client ?? (model.responses ? "codex" : undefined),
       keyId: key.value?.keyId
     }
   };
@@ -339,7 +342,7 @@ function guide(model: (typeof models.value)[number]) {
           :maker-name="m.makerName"
           :preferred="m.id === catalog.defaultModel"
           :compact="list"
-          :to="{ path: '/llm/', query: { model: m.id } }"
+          :to="{ path: '/llm/', query: { model: m.id, keyId: selection || undefined } }"
         />
         <div class="summary">
           <ModelTags :tags="m.profile.tags" brief />
@@ -355,7 +358,7 @@ function guide(model: (typeof models.value)[number]) {
           v-if="m.channel && !m.video && choices[m.channel]"
           class="model-price"
           :aria-label="'查看 ' + m.id + ' 的渠道价格'"
-          :to="{ path: '/llm/', query: { model: m.id } }"
+          :to="{ path: '/llm/', query: { model: m.id, keyId: selection || undefined } }"
         >
           当前 Key ·
           {{ priceSummary(prices[m.id]?.rates, choices[m.channel].multiplier) }}
@@ -374,13 +377,9 @@ function guide(model: (typeof models.value)[number]) {
             >查看模型供给</router-link
           >
           <template v-else-if="m.allowed">
-            <router-link
-              v-if="m.responses"
-              :to="{ path: '/llm/', query: { model: m.id } }"
-              >OpenAI Responses<TopRight
-            /></router-link>
-            <router-link v-else :to="guide(m)"
-              >{{ m.video ? "视频接入指南" : "接入应用" }}<TopRight
+            <router-link :to="guide(m)"
+              >{{ m.video ? "视频接入指南" : m.responses ? "配置 Codex" : "配置客户端"
+              }}<TopRight
             /></router-link>
             <button
               v-if="m.video && catalog.videoEnabled && !m.channel"
@@ -440,6 +439,9 @@ function guide(model: (typeof models.value)[number]) {
       >
         <router-link :to="resourceLink('services')">查看模型服务</router-link>
         <button class="llm-text" @click="journey.joinFor()">选择本人分组</button>
+        <button class="llm-text" @click="journey.joinFor(undefined, true)">
+          创建自用分组
+        </button>
       </div>
     </div>
     <p v-if="!busy && !detail && route.query.model" class="llm-muted">
@@ -452,7 +454,9 @@ function guide(model: (typeof models.value)[number]) {
     class="xa-detail"
     title="模型详情"
     size="min(540px,100%)"
-    @close="$router.replace('/llm/')"
+    @close="
+      $router.replace({ path: '/llm/', query: { keyId: selection || undefined } })
+    "
   >
     <div class="llm">
       <ModelFacts
@@ -476,9 +480,20 @@ function guide(model: (typeof models.value)[number]) {
           >
             开始对话
           </button>
-          <span v-if="detail.hasResponses">OpenAI Responses · Codex</span>
-          <router-link v-if="!detail.responses" :to="guide(detail)"
-            >{{ detail.video ? "视频接入指南" : "接入指南" }} ↗</router-link
+          <router-link
+            v-if="detail.hasResponses"
+            class="llm-button"
+            :to="guide(detail, 'codex')"
+            >配置 Codex</router-link
+          >
+          <router-link
+            v-if="!detail.responses && !detail.video"
+            class="llm-button"
+            :to="guide(detail, 'claude')"
+            >配置 Claude Code</router-link
+          >
+          <router-link :to="guide(detail)"
+            >{{ detail.video ? "视频接入指南" : "更多接入方式" }} ↗</router-link
           >
         </div>
       </ModelFacts>

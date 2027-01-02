@@ -790,10 +790,14 @@ qualified delivery. Administrators assign groups under **用户与授权** and a
 bindings under **高级管理 → API 渠道**. Try `/llm/keys?preview=admin` in the local preview. Synthetic
 accounts begin with demo channels so existing unscoped simulations remain available.
 
-At `/llm/keys?preview=consumer`, choose **创建 Key**. In both the preview and live workspace, issuance
-requires only a name. **模型及渠道** opens with the current group's destinations,
-eligible model names and an option to show exact IDs. Each key keeps its own
-identity for Usage and revocation. All keys inherit the member's current group.
+In the local development workspace, open `/llm/?preview=consumer`. Select
+DeepSeek Flash and **配置 Codex**. Issue a Key for the suggested destination,
+save the secret and return to the guide. Switch to Claude Code to reuse that Key.
+Choose Local Qwen in the catalog to add a maker or issue an independent Key.
+Confirm the full authorized model set before saving. The shortcut preserves
+all previous assignments, limits and the secret. A different channel for a
+maker already present requires a separate Key or an explicit edit.
+All keys inherit the member's current group.
 On a channel change Playground opens a fresh conversation. It sends the expected
 destination together with the key ID so a concurrent change cannot redirect
 a draft. The destination header never grants access.
@@ -820,18 +824,19 @@ exit. Resetting a consumer preserves membership. Reloading the page or
 resetting the administrator fixture restores the initial groups and members.
 These actions never submit live management requests.
 
-Try `/llm/guide?client=pi&preview=guide` or **多渠道接入** at login.
-The two demo keys share the same effective model scope. Compare a multi-maker
-Pi configuration with a single-maker filter. **新消费者** starts without keys.
+For the multi-key development fixture, open `/llm/guide?client=pi&preview=guide`.
+Compare the generated Pi configuration for one maker with the full selection.
+A custom Pi selection stays in document memory. An empty selection suppresses export.
 
-Open **接入指南** from a model or key. In personal mode `/llm/guide` accepts
-an owned `keyId`, a visible `model`, an optional `maker` and `client=desktop`,
-`claude`, `sdk`, `pi` or `http`. A key starts with its eligible makers. A model
-starts with its maker and retains the original target through issuance and the
-first copyable command. A Key ID only identifies the record. Keep the one-time
-secret separately and use it for client authentication. A
-custom Pi selection stays in document memory. An empty selection suppresses
-export. Examples read `XA_LLM_API_KEY` from the client environment.
+In personal mode `/llm/guide` accepts an owned `keyId`, a visible `model`, an
+optional `maker` and `channel`, and a client from `claude`, `codex`, `desktop`,
+`sdk`, `pi` or `http`. For HTTP, `protocol=responses` selects the streaming
+Responses example. The default is Messages. The guide preserves explicit
+targets through authorization and Key issuance. Examples read
+`XA_LLM_API_KEY` from the client environment. A Key ID only selects a record.
+Follow the [workspace contract](../xa-llm/web/README.md#从选模型到核对交付)
+for manual receipt checks and the two confirmations for administrator self-service.
+
 The catalog exposes enabled Desktop names by authorized model via
 `desktopAliases`. Under **高级管理 → API 渠道** create or edit one channel.
 Select a registered model or enter a new ID. To use a new ID on the

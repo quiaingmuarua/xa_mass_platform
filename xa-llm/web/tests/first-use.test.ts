@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { decide, coversRequest, requestedModels } from "@/llm/consumption/access";
+import {
+  canExtend,
+  decide,
+  coversRequest,
+  requestedModels
+} from "@/llm/consumption/access";
 import { forKey, guideModels, type GuideIntent } from "@/llm/consumption/access";
 import {
+  codexConfig,
+  responsesExample,
   claudeConfig,
   discovery,
   messagesExample,
@@ -37,6 +44,42 @@ const key = (id: string, channel = "direct") => ({
   assignments: { maker: channel }
 });
 describe("targeted access", () => {
+  it("only adds unassigned makers to live Keys with all original choices intact", () => {
+    const existing = key("first");
+    expect(canExtend(existing, "Qwen", choices)).toBe(true);
+    expect(canExtend(existing, "maker", choices)).toBe(false);
+    for (const changed of [
+      { enabled: false },
+      { expired: true },
+      { unavailable: ["lost"] },
+      { effectiveAssignments: {} },
+      { assignments: { maker: "gone" } }
+    ])
+      expect(canExtend({ ...existing, ...changed }, "Qwen", choices)).toBe(false);
+  });
+  it("builds a native Responses config and only keeps validated link fields", () => {
+    const base = "https://gateway.example/api/v1/llm";
+    const config = codexConfig(base, "vendor/flash");
+    expect(config).toContain('base_url = "' + base + '/v1"');
+    expect(config).toContain('model = "vendor/flash"');
+    expect(config).toContain('exclude = ["XA_LLM_API_KEY"]');
+    expect(config).not.toMatch(/xllm_|xak_|api_key =/);
+    expect(() => codexConfig(base, "")).toThrow();
+    const http = responsesExample(base, "vendor/flash");
+    expect(http).toContain(base + "/v1/responses");
+    expect(http).toContain('"stream":true,"store":false');
+    expect(
+      destination(
+        "/llm/guide?client=http&model=vendor/flash&channel=xllm_secret&protocol=responses&token=wrong"
+      )
+    ).toEqual({
+      path: "/llm/guide",
+      query: { model: "vendor/flash", client: "http", protocol: "responses" }
+    });
+    expect(
+      destination("/llm/guide?client=codex&protocol=messages&channel=direct")
+    ).toEqual({ path: "/llm/guide", query: { client: "codex", channel: "direct" } });
+  });
   it("keeps the actual model across a missing, ambiguous or invalid key", () => {
     const pro = (keys: ReturnType<typeof key>[], id?: string) =>
       decide(catalog, "pro", keys, choices, id);

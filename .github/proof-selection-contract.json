@@ -132,6 +132,11 @@
       "reason": "Exercise the direct HTTP browser journey using the selected Preview archive."
     },
     {
+      "path": "xa-llm/web/src/resources/integration.ts",
+      "lanes": ["frontend", "chat_provider"],
+      "reason": "Run the official Codex client with the workbench's generated provider configuration."
+    },
+    {
       "path": "xa-llm/web/src/shared/api.ts",
       "lanes": ["frontend", "product_coexistence"],
       "reason": "Check entry errors in the shared client and a real workspace against the packaged Server."

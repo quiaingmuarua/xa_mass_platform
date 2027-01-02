@@ -94,28 +94,15 @@ final class CodexTask {
         require(version.waitFor(10, SECONDS) && version.exitValue() == 0 &&
                 ("codex-cli " + CLI_VERSION).equals(version.inputReader().readLine()), "codex_version");
         String config = """
-                model = "%s"
-                model_provider = "xa-llm"
                 model_catalog_json = "%s"
                 check_for_update_on_startup = false
                 model_context_window = 65536
                 model_auto_compact_token_limit = 30000
                 compact_prompt = "Summarize the edit and the next test. %s"
+                %s
                 [agents]
                 enabled = false
-                [shell_environment_policy]
-                exclude = ["XA_LLM_API_KEY"]
-                [model_providers.xa-llm]
-                name = "XA LLM"
-                base_url = "%s/api/v1/llm/v1"
-                env_key = "XA_LLM_API_KEY"
-                wire_api = "responses"
-                supports_websockets = false
-                request_max_retries = 0
-                stream_max_retries = 0
-                [model_providers.xa-llm.capabilities]
-                remote_compaction = "unsupported"
-                """.formatted(value("model"), container ? "/models.json" : work.resolve("models.json"), marker("session"), value("url"));
+                """.formatted(container ? "/models.json" : work.resolve("models.json"), marker("session"), value("codexConfig"));
         env.put("XA_LLM_API_KEY", value("consumer"));
         var command = new ArrayList<String>();
         if (container) {
@@ -129,7 +116,7 @@ final class CodexTask {
             command.add(value("codex"));
         }
         command.addAll(List.of("exec", "--skip-git-repo-check",
-                "--sandbox", container ? "danger-full-access" : "workspace-write", "--web-search", "disabled", "--json"));
+                "--sandbox", container ? "danger-full-access" : "workspace-write", "--json"));
         if (!fix) command.add("--ephemeral");
         command.add((fix ? "Fix pagination.py " : "Draft edit ") + value("input"));
         invoke(cli, command, container ? config : null, fix ? marker("answer") : null);

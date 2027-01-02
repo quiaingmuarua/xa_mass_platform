@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { matchingChannels } from "@/llm/consumption/access";
 import { createDemo } from "@/llm/preview/data";
 import { asManager } from "./preview-manager";
 import { presets } from "@/llm/supply/references";
@@ -8,13 +9,7 @@ import {
   definitionWriter,
   modelLibrary
 } from "@/llm/supply/definitions";
-import {
-  requestedAssignments,
-  eligible,
-  issued,
-  type Choices,
-  type KeySeed
-} from "@/llm/consumption/keys";
+import { eligible, issued, type Choices, type KeySeed } from "@/llm/consumption/keys";
 const catalog = [
   {
     modelId: "coding",
@@ -178,7 +173,15 @@ describe("Provider onboarding", () => {
       expect(demo.data.value.directory.revision).toBe(before + 1);
       const seed: KeySeed = { channel: "new-route", models: ["deepseek-pro"] };
       const choices = () => demo.consumer("first", "/consumption") as Choices;
-      expect(requestedAssignments(seed, choices())).toEqual({});
+      const targets = () =>
+        matchingChannels(
+          choices(),
+          seed.models[0],
+          "DeepSeek",
+          "anthropic_messages",
+          seed.channel
+        );
+      expect(targets()).toEqual([]);
       expect(() =>
         demo.consumer("first", "/keys", {
           name: "no",
@@ -198,8 +201,8 @@ describe("Provider onboarding", () => {
       change().commit();
       expect(() => stale.commit()).toThrow();
       expect(demo.consumer("other", "/consumption")).not.toHaveProperty("new-route");
-      const assignments = requestedAssignments(seed, choices());
-      expect(assignments).toEqual({ DeepSeek: "new-route" });
+      expect(targets()).toEqual(["new-route"]);
+      const assignments = { DeepSeek: targets()[0] };
       const key = issued.parse(
         demo.consumer("first", "/keys", { name: "test", assignments })
       ).key;

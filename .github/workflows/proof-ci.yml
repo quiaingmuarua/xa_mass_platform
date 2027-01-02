@@ -1116,6 +1116,9 @@ jobs:
           cli=xa-llm/acceptance/java/build/distributions/xa-llm-check.zip
           echo "sha256=$(sha256sum "$cli" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           unzip -q "$cli" -d "$RUNNER_TEMP"
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 22.19.0
       - name: Install the pinned official Codex CLI for the isolated repair
         if: needs.changes.outputs.provider_delivery == 'true'
         run: |

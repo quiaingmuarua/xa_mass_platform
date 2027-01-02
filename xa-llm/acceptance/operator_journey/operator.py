@@ -135,7 +135,12 @@ class Journey:
         )
 
     def authorize(self):
-        self.buyer, manager, alice, token, sponsor = self.ui.authorize(self.page)
+        self.buyer, manager, alice, token, sponsor, personal = self.ui.authorize(self.page)
+        self.witness.add_credentials({"adminPersonal": personal})
+        (key,) = self.admin.request(BASE + "/keys")
+        require(key["assignments"] == {"fiction": self.subscription}, "Unexpected administrator grants")
+        self.self_key = key
+        self.me = Consumer(self, self.admin.request("/api/v1/me")["userId"], self.admin, personal, key["keyId"])
         self.sponsor = self.as_user("agentx", sponsor)
         self.manager = self.as_user("manager", manager)
         self.alice_key = alice
@@ -200,6 +205,11 @@ class Journey:
                 mask=[user.locator(".usage-detail .identifier dd").first],
                 mask_color="#dce1ec",
             )
+
+            with self.me.stream(FLASH, self.subscription, self.primary) as first:
+                self.self_message = first
+            self.ui.check_delivery(self.page, FLASH, self.subscription, self.me.key, first)
+            self.operations["selfServiceDelivery"] = True
 
     def change(self, **values):
         draft, impact = self.changes.review(**values)
@@ -406,6 +416,23 @@ class Journey:
         self.group(
             self.developer, "Developer", dict(fiction=sub, reason=dict(channel="wallet", models=[REASON]))
         )
+        start = len(self.ui.writes)
+        self.ui.extend(self.page, REASON, self.me.key)
+        (extended,) = self.admin.request(BASE + "/keys")
+        require([p for p in self.ui.writes[start:] if p.startswith(BASE + "/keys")] ==
+                [BASE + "/keys/" + self.me.key + "/configure"], "Reissued or repeated a personal key write")
+        require(all(extended.get(k) == self.self_key.get(k) for k in (
+            "keyId", "createdAt", "name", "secretRevision", "secretResetAt", "expiresAt",
+            "dailyLimitPoints", "totalLimitPoints", "maxConcurrency"))
+            and extended["revision"] == self.self_key["revision"] + 1
+            and extended["assignments"] == {"fiction": self.subscription, "reason": "wallet"},
+            "Unexpected change to existing key or terms")
+        # Keep using the SDK built with the original secret on both routes.
+        self.me.models(FLASH, PRO, REASON)
+        self.me.send(FLASH, self.subscription, self.primary)
+        self.me.send(REASON, "wallet", {"balance": "balance"})
+        require(len(self.admin.usage(self.self_message)) == 1, "First order disappeared")
+        self.operations["extendedOriginalKey"] = True
         self.assign("bob1", "basic")
         require(len(self.admin.request(GROUPS)["groups"]) == 3, "Missing groups")
         self.bob = self.issue("bob1", self.bob_login, "Bob")

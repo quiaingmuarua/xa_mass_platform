@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, onBeforeUnmount, onMounted } from "vue";
 import type { ChatCatalog } from "../chat/source";
-import type { KeySeed } from "./keys";
 import { makerRoutes, type GroupStart } from "./groups";
 import { resourceLink } from "../pages";
 import { useWorkspaceApi } from "../shared/api";
@@ -17,7 +16,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   saved: [member?: string, start?: GroupStart];
   consumed: [];
-  issue: [seed: KeySeed];
 }>();
 const { transport } = useWorkspaceApi();
 const membershipStart = shallowRef(props.start);
@@ -88,15 +86,26 @@ onBeforeUnmount(() => abort.abort());
     >
   </section>
   <template v-else-if="!busy && live">
+    <p
+      v-if="
+        members &&
+        membershipStart?.returnKey &&
+        !live.members.some((u) => u.id === membershipStart?.user)
+      "
+      role="alert"
+      class="llm-warning"
+    >
+      本人没有加入分组的资格，请核对消费权限及 Project 范围。
+    </p>
     <GroupMembers
-      v-if="members"
+      v-else-if="members && live.members.length"
       :live="live"
       :start="membershipStart"
       :catalog="catalog"
       @consumed="consume"
       @saved="saved"
-      @issue="emit('issue', $event)"
     />
+    <p v-else-if="members">暂无符合条件的成员。</p>
     <GroupPanel
       v-else
       :live="live"

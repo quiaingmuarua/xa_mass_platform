@@ -1831,6 +1831,326 @@ describe("personal Key model groups in preview", () => {
   });
 });
 
+describe("from model to first delivery", () => {
+  const flash = "deepseek-flash";
+  const qwen = "qwen3-1.7b";
+  async function open(
+    demo: Demo,
+    path: string,
+    wrap?: (transport: WorkspaceTransport) => WorkspaceTransport
+  ) {
+    const viewer = demo.source("first", false, false);
+    const catalog = await viewer.catalog(new AbortController().signal);
+    const stream = vi.fn<ChatSource["stream"]>();
+    const ui = await mount(
+      path,
+      false,
+      source(),
+      stream,
+      catalog,
+      "member",
+      demo,
+      wrap
+    );
+    const el = (selector: string) => ui.host.querySelector<HTMLElement>(selector);
+    const press = async (name: string) => {
+      const button = () =>
+        [...ui.host.querySelectorAll("button")].find(
+          (b) => b.textContent?.trim() === name && !b.disabled
+        );
+      await vi.waitFor(() => expect(button(), name).toBeDefined());
+      if (button()!.getAttribute("form") === "key-assignment")
+        el("#key-assignment")!.dispatchEvent(new Event("submit", { cancelable: true }));
+      else button()!.click();
+      await nextTick();
+    };
+    return { ...ui, stream, press, el };
+  }
+  function existing(
+    demo: Demo,
+    assignments: Record<string, string>,
+    name = "个人开发"
+  ) {
+    return (
+      demo.consumer("first", "/keys", {
+        name,
+        assignments,
+        dailyLimitPoints: "12",
+        maxConcurrency: 2
+      }) as { key: { keyId: string } }
+    ).key.keyId;
+  }
+  it("creates from the model drawer, uses one key in Codex and Claude, and checks receipts only on request", async () => {
+    const demo = createDemo({ strict: true });
+    const calls = vi.spyOn(demo, "consumer");
+    const history = vi.fn();
+    const { router, host, press, stream, el } = await open(
+      demo,
+      "/?model=" + flash,
+      (next) =>
+        async (...args) => {
+          if (!args[2].startsWith("/usage/history?")) return next(...args);
+          history(args[2]);
+          const call = {
+            ...sampleCalls([flash])[0],
+            userId: "first",
+            model: flash,
+            consumptionKeyId: router.currentRoute.value.query.keyId,
+            requestedApiProvider: "direct",
+            actualApiProvider: "direct",
+            entrypoint: "responses",
+            gatewayStatus: 200,
+            outcome: "completed",
+            receiptVerified: true,
+            nativeStop: true,
+            terminalWritten: true,
+            writeFailed: false
+          };
+          return {
+            snapshot: "snap",
+            gap: false,
+            rows: [
+              { actualApiProvider: "other" },
+              { receiptVerified: false },
+              { terminalWritten: false, writeFailed: true },
+              { consumptionKeyId: "other" },
+              { entrypoint: "native" },
+              { model: "wrong" },
+              { outcome: "interrupted" },
+              {}
+            ].map((m, i) => ({
+              callId: "event-" + i,
+              price: { revision: 1 },
+              consumptionPricing: "free",
+              pricing: "unpriced",
+              debitStatus: "free",
+              call: { ...call, ...m }
+            }))
+          };
+        }
+    );
+    await vi.waitFor(() => expect(el('a[href*="client=codex"]')).not.toBeNull());
+    el('a[href*="client=codex"]')!.click();
+    await press("为 " + flash + " 创建 Key");
+    await press("签发并显示一次");
+    await press("我已保存，继续配置客户端");
+    await vi.waitFor(() =>
+      expect(el(".snippet pre")?.textContent).toContain('wire_api = "responses"')
+    );
+    const keyId = router.currentRoute.value.query.keyId;
+    expect(keyId).toBeTruthy();
+    expect(router.currentRoute.value.query).toMatchObject({
+      client: "codex",
+      model: flash
+    });
+    expect(demo.consumer("first", "/keys")).toMatchObject([
+      { keyId, name: "个人开发", assignments: { DeepSeek: "direct" } }
+    ]);
+    expect(history).not.toHaveBeenCalled();
+    await press("核对最近调用");
+    await vi.waitFor(() =>
+      expect(el(".recent")?.textContent).toContain("已确认平台交付")
+    );
+    const filters = Object.fromEntries(
+      new URL(history.mock.calls[0][0], "https://test.invalid").searchParams
+    );
+    expect(filters).toMatchObject({
+      entrypoint: "responses",
+      period: "15m",
+      model: flash,
+      requestedChannel: "direct",
+      key: keyId,
+      scope: "me"
+    });
+    expect(host.querySelectorAll(".recent article")).toHaveLength(5);
+    expect(el(".recent")?.textContent).toMatch(
+      /实际渠道未核对.*未完整交付.*中断.*已确认平台交付/s
+    );
+    expect(el(".recent")?.textContent?.match(/已确认平台交付/g)).toHaveLength(1);
+    await press("HTTP");
+    await vi.waitFor(() =>
+      expect(el(".snippet pre")?.textContent).toContain("/v1/responses")
+    );
+    expect(el(".recent article")).toBeNull();
+    await press("Claude Code");
+    await vi.waitFor(() =>
+      expect(el(".snippet pre")?.textContent).toContain("ANTHROPIC_MODEL")
+    );
+    expect(router.currentRoute.value.query.keyId).toBe(keyId);
+    expect(router.currentRoute.value.fullPath + host.textContent).not.toContain(
+      "xllm_preview"
+    );
+    expect(
+      calls.mock.calls
+        .filter(([, path, body]) => body && path.startsWith("/keys"))
+        .map(([, p]) => p)
+    ).toEqual(["/keys"]);
+    expect(stream).not.toHaveBeenCalled();
+  });
+  it("prefers Codex on a Responses-only grant without waiting for an online instance", async () => {
+    const demo = createDemo({ strict: true });
+    demo.groups.assign("first", "coding", demo.groups.version, demo.data.value);
+    const id = existing(demo, { DeepSeek: "deepseek-responses" });
+    const { el, host, router, stream } = await open(demo, "/?model=" + flash);
+    await vi.waitFor(() => expect(el('a[href*="client=codex"]')).not.toBeNull());
+    const card = [...host.querySelectorAll(".model-card")].find((c) =>
+      c.textContent?.includes(flash)
+    )!;
+    expect(card.textContent).not.toContain("开始对话");
+    await router.push("/llm/guide?model=" + flash + "&keyId=" + id);
+    await vi.waitFor(() =>
+      expect(el(".snippet pre")?.textContent).toContain('wire_api = "responses"')
+    );
+    await router.push("/llm/guide?model=" + flash + "&client=claude&keyId=" + id);
+    await vi.waitFor(() => expect(host.textContent).toContain("没有支持 Messages"));
+    expect(el(".snippet")).toBeNull();
+    expect(stream).not.toHaveBeenCalled();
+  });
+  it("keeps a conflicting assignment intact and offers an independent Key for the requested channel", async () => {
+    const demo = createDemo({ strict: true });
+    const group = demo.groups.groupFor("first")!;
+    demo.groups
+      .reviewGroup({
+        ...group,
+        recommended: true,
+        channels: {
+          ...group.channels,
+          aggregator: { scope: "selected", models: [flash], multiplier: "1.0000" }
+        }
+      })
+      .commit();
+    const id = existing(demo, { DeepSeek: "aggregator" });
+    const { host, el, press } = await open(
+      demo,
+      "/guide?client=codex&model=" + flash + "&channel=direct&keyId=" + id
+    );
+    await vi.waitFor(() => expect(host.textContent).toContain("其他渠道"));
+    expect(el(".snippet")).toBeNull();
+    await press("为 " + flash + " 创建 Key");
+    await vi.waitFor(() => expect(el("#key-assignment")).not.toBeNull());
+    expect(el("select[aria-label='复用或新建个人 Key']")).toBeNull();
+    await press("签发并显示一次");
+    await vi.waitFor(() => expect(el(".one-time")).not.toBeNull());
+    expect(demo.consumer("first", "/keys")).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          keyId: id,
+          revision: 1,
+          assignments: { DeepSeek: "aggregator" }
+        }),
+        expect.objectContaining({
+          name: "个人开发 2",
+          assignments: { DeepSeek: "direct" }
+        })
+      ])
+    );
+  });
+  it("retains a partial answer and restores only the prompt into an empty composer", async () => {
+    const demo = createDemo({ strict: true });
+    const id = existing(demo, { DeepSeek: "direct" });
+    const { host, press, stream, session } = await open(demo, "/playground");
+    session.switchTo({ model: flash, keyId: id, channel: "direct" });
+    stream.mockImplementationOnce(async (_model, _messages, _signal, _trace, text) => {
+      text("partial");
+      throw new Error("api_error");
+    });
+    const c = session.current.value;
+    c.draft = "my first prompt";
+    await session.send();
+    expect(host.textContent).toContain("partial");
+    c.draft = "unsent draft";
+    await nextTick();
+    const restore = [...host.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "放回输入框"
+    )!;
+    expect(restore.disabled).toBe(true);
+    restore.click();
+    expect(c.draft).toBe("unsent draft");
+    c.draft = "";
+    await press("放回输入框");
+    expect(c.draft).toBe("my first prompt");
+    expect(stream).toHaveBeenCalledTimes(1);
+  });
+  it.each(["success", "revision", "authorization", "lost"])(
+    "keeps the full assignment list and never rotates on extension (%s)",
+    async (fault) => {
+      const demo = createDemo({ strict: true });
+      const id = existing(demo, { DeepSeek: "direct" });
+      for (let i = 1; i < 32; i++) existing(demo, { DeepSeek: "direct" }, String(i));
+      const writes: unknown[] = [];
+      let revoked = false;
+      const { host, press, router, stream, el } = await open(
+        demo,
+        "/guide?model=" + qwen + "&client=claude&keyId=" + id,
+        (next) =>
+          async (...args) => {
+            const [, , path, body] = args;
+            if (body) writes.push([path, body]);
+            const result = await next(...args);
+            if (revoked && path === "/consumption")
+              return { ...(result as object), authorization: "changed" };
+            if (fault === "lost" && path.endsWith("/configure"))
+              throw new TypeError("connection lost");
+            return result;
+          }
+      );
+      await press("为已有 Key 补选厂商");
+      await vi.waitFor(() => expect(el("#key-assignment")).not.toBeNull());
+      expect(el("#key-assignment")?.textContent).toContain("所有使用这把 Key");
+      expect(el(".protection")).toBeNull();
+      if (fault === "revision")
+        demo.consumer("first", "/keys/" + id + "/configure", {
+          revision: 1,
+          name: "changed"
+        });
+      revoked = fault === "authorization";
+      await press("确认扩展并继续");
+      if (fault !== "success")
+        await vi.waitFor(() =>
+          expect(
+            host.querySelector<HTMLButtonElement>('[form="key-assignment"]')?.disabled
+          ).toBe(true)
+        );
+      const get = () =>
+        (demo.consumer("first", "/keys") as { keyId: string }[]).find(
+          (k) => k.keyId === id
+        );
+      if (fault === "revision" || fault === "authorization") {
+        await vi.waitFor(() => expect(host.textContent).toContain("已变化"));
+        expect(writes).toHaveLength(0);
+        expect(get()).toMatchObject({ assignments: { DeepSeek: "direct" } });
+      } else {
+        if (fault === "lost")
+          await vi.waitFor(() => expect(host.textContent).toContain("保存结果未确认"));
+        else
+          await vi.waitFor(() =>
+            expect(router.currentRoute.value.query).toMatchObject({
+              keyId: id,
+              model: qwen,
+              client: "claude"
+            })
+          );
+        const assignments = { DeepSeek: "direct", Qwen: "local-qwen" };
+        expect(writes).toEqual([
+          [
+            "/keys/" + id + "/configure",
+            { revision: 1, authorization: demo.authorization("first"), assignments }
+          ]
+        ]);
+        expect(get()).toMatchObject({
+          assignments,
+          name: "个人开发",
+          secretRevision: 1,
+          dailyLimitPoints: "12",
+          maxConcurrency: 2
+        });
+        expect(el(".one-time")).toBeNull();
+      }
+      expect(stream).not.toHaveBeenCalled();
+    }
+  );
+});
+
 it.each(["playground", "desktop"])(
   "inherits the group and resumes the original model for %s without sending",
   async (destination) => {
@@ -2119,7 +2439,6 @@ it("keeps copy, alias filtering and model-aware integration samples independent 
     await vi.waitFor(() => expect(router.currentRoute.value.query.model).toBe("small"));
     const clients = () =>
       Array.from(host.querySelectorAll<HTMLButtonElement>(".gateway-tabs button"));
-    expect(clients()).toHaveLength(5);
     clients()
       .find((c) => c.textContent === "Claude Desktop")!
       .click();
@@ -2141,6 +2460,7 @@ it("keeps copy, alias filtering and model-aware integration samples independent 
     await nextTick();
     expect(clients().map((c) => c.textContent)).toEqual([
       "Claude Code",
+      "Codex",
       "Claude Desktop",
       "Pi",
       "Anthropic SDK",
@@ -5518,9 +5838,9 @@ it("takes an unassigned administrator back to the first Key without provisioning
   );
   checkField(host, 'input[value="default"]');
   await press("核对变更");
-  await vi.waitFor(() => expect(host.textContent).toContain("当前有效模型 1 个"));
+  await vi.waitFor(() => expect(host.textContent).toContain("目标分组可用 1 个模型"));
   expect(writes).toEqual(["review"]);
-  await press("确认保存");
+  await press("确认授权并继续");
   await vi.waitFor(() => expect(host.querySelector("#key-assignment")).not.toBeNull());
   expect(writes).toEqual(["review", "groups"]);
 });

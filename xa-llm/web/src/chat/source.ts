@@ -107,7 +107,9 @@ export async function readReply(
         ? " · " + accessReasons[reason]
         : response.status === 404
           ? " · 未找到请求的资源。请核对调用记录中的渠道和上游请求名，再联系管理员检查地址与型号。"
-          : "";
+          : response.status === 503
+            ? " · 暂时无法提供服务，请先核对本次调用记录。"
+            : "";
     const seconds = Number(response.headers.get("X-XA-Metering-Retry-After"));
     const wait =
       reason === "metering_unavailable" &&

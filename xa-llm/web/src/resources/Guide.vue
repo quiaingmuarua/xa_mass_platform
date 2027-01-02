@@ -11,6 +11,8 @@ import {
   forKey,
   channelFor,
   supports,
+  protocolFor,
+  canExtend,
   type Client,
   type GuideModel,
   type GuideIntent
@@ -20,6 +22,7 @@ import { useJourney } from "../shared/journey";
 import { previewModeKey } from "../shared/context";
 import CopyValue from "../shared/CopyValue.vue";
 import GuideConfig from "./GuideConfig.vue";
+import DeliveryCheck from "./DeliveryCheck.vue";
 
 const props = defineProps<{
   base: string;
@@ -49,11 +52,34 @@ const targetMaker = computed(() => props.catalog.modelProviders?.[target.value] 
 const missing = computed(
   () => !!target.value && !props.catalog.models.includes(target.value)
 );
-const client = computed<Client>(() =>
-  typeof route.query.client === "string" && Object.hasOwn(clients, route.query.client)
-    ? (route.query.client as Client)
-    : "claude"
+const pinned = computed(() => String(route.query.keyId ?? ""));
+const expected = computed(() => String(route.query.channel ?? "") || undefined);
+const client = computed<Client>(() => {
+  const value = route.query.client;
+  if (typeof value === "string" && Object.hasOwn(clients, value))
+    return value as Client;
+  const key = keys.value.find((k) => k.keyId === pinned.value);
+  const channel = expected.value || (key && assigned(key)[targetMaker.value]);
+  const scope = channel ? [choices.value[channel]] : Object.values(choices.value);
+  const available = (p: "openai_responses" | "anthropic_messages") =>
+    scope.some((c) => supports(c, target.value, p));
+  return target.value &&
+    available("openai_responses") &&
+    !available("anthropic_messages")
+    ? "codex"
+    : "claude";
+});
+const httpMode = computed(() =>
+  client.value === "http"
+    ? route.query.protocol === "responses"
+      ? "responses"
+      : "messages"
+    : undefined
 );
+const protocol = computed(() =>
+  protocolFor({ destination: "guide", client: client.value, protocol: httpMode.value })
+);
+const responses = computed(() => protocol.value === "openai_responses");
 const desktop = computed(() => client.value === "desktop");
 const focused = computed(
   () => !!target.value && !desktop.value && client.value !== "pi"
@@ -61,7 +87,6 @@ const focused = computed(
 const mapped = computed(
   () => desktop.value && personal.value && route.query.native !== "1"
 );
-const pinned = computed(() => String(route.query.keyId ?? ""));
 const scope = computed(() => String(route.query.maker ?? targetMaker.value));
 const makerName = (id: string) =>
   props.catalog.providerDisplayNames?.[id] || id || "厂商未登记";
@@ -74,12 +99,14 @@ const suitable = (m: GuideModel) =>
   (!target.value || m.id === target.value);
 const grants = computed(() => {
   const result = new Map<string, Set<string>>();
-  for (const c of Object.values(choices.value))
+  for (const [channel, c] of Object.entries(choices.value)) {
+    if (expected.value && expected.value !== channel) continue;
     for (const [id, maker] of Object.entries(c.models)) {
-      if (!supports(c, id)) continue;
+      if (!supports(c, id, protocol.value)) continue;
       if (!result.has(maker)) result.set(maker, new Set());
       result.get(maker)!.add(id);
     }
+  }
   return result;
 });
 const authorized = computed(() =>
@@ -89,7 +116,13 @@ const authorized = computed(() =>
 );
 const options = computed(() =>
   keys.value.map((key) => {
-    const models = forKey(candidates.value, choices.value, key);
+    const models = forKey(
+      candidates.value,
+      choices.value,
+      key,
+      protocol.value,
+      expected.value
+    );
     return {
       key,
       models,
@@ -136,6 +169,16 @@ const full = computed(() => {
   return visible.value.filter((m) => !maker.value || m.maker === maker.value);
 });
 const included = computed(() => full.value.filter(forClient));
+const canExpand = computed(
+  () =>
+    !!targetMaker.value &&
+    !available.value.length &&
+    keys.value.some(
+      (k) =>
+        (!pinned.value || k.keyId === pinned.value) &&
+        canExtend(k, targetMaker.value, choices.value)
+    )
+);
 const problem = computed(() => {
   if (personal.value) {
     if (error.value) return "读取个人 Key 或分组失败，请刷新后核对。";
@@ -153,7 +196,24 @@ const problem = computed(() => {
     if (mapped.value && !authorized.value.some(suitable))
       return "当前范围没有可用的兼容名称。请核对映射和授权，或改用原生 API。";
     if (!authorized.value.some(suitable))
-      return "没有覆盖当前范围的已授权渠道，请联系管理员核对厂商、模型和渠道授权。";
+      return (
+        "当前范围没有支持 " +
+        (responses.value ? "Responses" : "Messages") +
+        " 的授权渠道，请核对型号、渠道和分组。"
+      );
+    if (key.value?.enabled === false || key.value?.expired)
+      return key.value.enabled === false
+        ? "所选 Key 已暂停，请管理或重新选择。"
+        : "所选 Key 已过期，请管理或重新选择。";
+    if (canExpand.value)
+      return "已有个人 Key 可以补选该厂商。确认之前，原 Key 的权限不变。";
+    if (
+      key.value &&
+      !selected.value?.valid &&
+      targetMaker.value &&
+      key.value.assignments[targetMaker.value]
+    )
+      return "原 Key 已选择该厂商的其他渠道。可创建独立 Key，或在管理 Key 中核对切换对其他客户端的影响。";
     if (key.value && !selected.value?.valid)
       return "所选 Key 无法用于当前范围，请核对分配和渠道覆盖。";
     if (!key.value)
@@ -210,6 +270,38 @@ const output = computed(() => {
   const ids = new Set(subset.value);
   return included.value.filter((m) => ids.has(m.id));
 });
+const configModels = computed(() =>
+  focused.value ? output.value.filter(suitable) : output.value
+);
+const pick = ref("");
+watch(
+  [configModels, target],
+  ([models, focus], prior) => {
+    if (prior?.[1] === focus && models.some((m) => m.id === pick.value)) return;
+    pick.value =
+      models.find((m) => m.id === focus)?.id ??
+      (models.length === 1 ? models[0].id : "");
+  },
+  { immediate: true }
+);
+const entry = computed(() =>
+  responses.value ? "responses" : mapped.value ? "desktop" : "native"
+);
+const channel = computed(() => {
+  const m = configModels.value.find((item) => item.id === pick.value);
+  return (
+    key.value &&
+    m &&
+    channelFor(
+      assigned(key.value),
+      choices.value,
+      m.id,
+      m.maker,
+      protocol.value,
+      expected.value
+    )
+  );
+});
 const removed = computed(() =>
   mapped.value ? full.value.filter((m) => !m.desktop.length) : []
 );
@@ -232,7 +324,7 @@ watch(
   },
   { immediate: true }
 );
-watch([client, scope, target, pinned], () => {
+watch([client, httpMode, scope, target, pinned], () => {
   search.value = "";
   folded.value.clear();
 });
@@ -264,6 +356,8 @@ function navigate(change: Record<string, string | undefined>) {
     keyId: pinned.value || undefined,
     native: route.query.native === "1" ? "1" : undefined,
     client: client.value,
+    protocol: httpMode.value,
+    channel: expected.value,
     ...change
   };
   if (
@@ -274,13 +368,18 @@ function navigate(change: Record<string, string | undefined>) {
   )
     delete q.model;
   if (change.client && change.client !== "desktop") delete q.native;
+  if (change.client && change.client !== "http") delete q.protocol;
+  if (change.client === "http") q.protocol = responses.value ? "responses" : "messages";
+  if (!q.model) delete q.channel;
   void router.push({ path: "/llm/guide", query: q });
 }
 function createKey(join = false) {
   const goal: GuideIntent = {
     destination: "guide",
     client: client.value,
-    keyId: key.value?.keyId ?? (pinned.value || undefined),
+    protocol: httpMode.value,
+    channel: expected.value,
+    keyId: pinned.value || undefined,
     maker: maker.value || (target.value ? "" : undefined),
     model: target.value || undefined,
     selectedModels: pi.value ? subset.value?.slice() : undefined,
@@ -301,7 +400,7 @@ function tryModel(id: string) {
 <template>
   <section class="guide">
     <router-link
-      v-if="catalog.videoModels?.length"
+      v-if="!target && catalog.videoModels?.length"
       class="llm-text"
       :to="{ path: '/llm/guide', query: { model: catalog.videoModels[0] } }"
       >Seedance 视频 API →</router-link
@@ -343,6 +442,19 @@ function tryModel(id: string) {
           >{{ id === "sdk" ? "SDK" : title }}
         </button></template
       >
+    </div>
+    <div
+      v-if="client === 'http'"
+      class="gateway-tabs"
+      role="group"
+      aria-label="HTTP 协议"
+    >
+      <button :aria-pressed="!responses" @click="navigate({ protocol: 'messages' })">
+        Messages
+      </button>
+      <button :aria-pressed="responses" @click="navigate({ protocol: 'responses' })">
+        Responses · SSE
+      </button>
     </div>
     <div class="layout">
       <div class="llm-panel scope">
@@ -431,14 +543,22 @@ function tryModel(id: string) {
         <p v-if="focused && !problem" class="ready">
           <Check />已获授权
           <span v-if="key && targetMaker">
-            · {{ channelName(assigned(key)[targetMaker]) }}</span
+            · {{ channelName(assigned(key)[targetMaker]) }} ·
+            {{ responses ? "Responses" : "Messages" }}</span
           >
         </p>
         <p v-if="problem" role="status" class="notice">
           {{ problem }} <router-link v-if="missing" to="/llm/">返回模型页</router-link>
         </p>
         <button
-          v-if="personal && loaded && !busy && !error && groupGap && journey.joinFor"
+          v-if="
+            personal &&
+            loaded &&
+            !busy &&
+            !error &&
+            journey.joinFor &&
+            (groupGap || missing || !authorized.some(suitable))
+          "
           class="solid-action"
           @click="createKey(true)"
         >
@@ -447,19 +567,32 @@ function tryModel(id: string) {
         <button
           v-if="canCreate"
           :class="problem && !available.length ? 'solid-action' : 'llm-text new-key'"
-          :disabled="busy || keys.length >= 32"
+          :disabled="busy || (keys.length >= 32 && !canExpand)"
           @click="createKey()"
         >
           <Plus />{{
-            keys.length >= 32
-              ? "已达到 Key 数量上限"
-              : target
-                ? "为 " + target + " 创建 Key"
-                : maker
-                  ? "为 " + makerName(maker) + " 创建 Key"
-                  : "创建个人 API Key"
+            canExpand
+              ? "为已有 Key 补选厂商"
+              : keys.length >= 32
+                ? "已达到 Key 数量上限"
+                : available.length
+                  ? "创建独立 Key"
+                  : target
+                    ? "为 " + target + " 创建 Key"
+                    : maker
+                      ? "为 " + makerName(maker) + " 创建 Key"
+                      : "创建个人 API Key"
           }}
         </button>
+        <DeliveryCheck
+          v-if="key && pick && channel"
+          :key="[key.keyId, entry, pick, channel, client].join('/')"
+          :base="base"
+          :key-id="key.keyId"
+          :model="pick"
+          :entry="entry"
+          :channel="channel"
+        />
         <template v-if="!problem && !focused">
           <div class="range">
             <div class="section-heading">
@@ -574,9 +707,11 @@ function tryModel(id: string) {
         </div>
         <GuideConfig
           v-else
-          :key="client"
+          :key="[client, protocol, key?.keyId, expected].join(':')"
+          v-model:pick="pick"
           :client="client"
-          :models="output"
+          :responses="responses"
+          :models="configModels"
           :env="personal ? 'XA_LLM_API_KEY' : 'XA_MASS_API_KEY'"
           :base="mapped ? base + '/desktop/' + maker : base"
           :mapped="mapped"
@@ -855,6 +990,10 @@ input[type="checkbox"] {
     gap: 2px;
     width: 100%;
     justify-content: space-between;
+  }
+  .gateway-tabs[aria-label="接入客户端"] {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .gateway-tabs button {
     font-size: 12px;

@@ -12,12 +12,18 @@ export function supports(
     ? !!choice.modelsByProtocol[protocol]?.includes(model)
     : (choice.protocol ?? "anthropic_messages") === protocol;
 }
-export function protocolLabel(choice: Choices[string] | undefined, model?: string) {
+export function protocolLabel(
+  choice: Choices[string] | undefined,
+  model?: string,
+  maker?: string
+) {
   if (!choice) return "";
   const has = (name: NativeProtocol) =>
     model
       ? supports(choice, model, name)
-      : Object.keys(choice.models).some((id) => supports(choice, id, name));
+      : Object.keys(choice.models).some(
+          (id) => (!maker || choice.models[id] === maker) && supports(choice, id, name)
+        );
   return [
     has("anthropic_messages") && "Messages",
     has("openai_responses") && "Responses",
@@ -29,6 +35,7 @@ export function protocolLabel(choice: Choices[string] | undefined, model?: strin
 
 export const clients = {
   claude: "Claude Code",
+  codex: "Codex",
   desktop: "Claude Desktop",
   pi: "Pi",
   sdk: "Anthropic SDK",
@@ -43,10 +50,54 @@ export type GuideIntent = {
   native?: boolean;
   keyId?: string;
   selectedModels?: string[];
+  protocol?: "responses" | "messages";
+  channel?: string;
 };
 export type ConnectionIntent =
   | GuideIntent
-  | { destination: "playground"; model: string; keyId?: string };
+  | { destination: "playground"; model: string; keyId?: string; channel?: string };
+
+export function protocolFor(goal?: ConnectionIntent, video = false): NativeProtocol {
+  if (video) return "seedance";
+  return goal?.destination === "guide" &&
+    (goal.client === "codex" ||
+      (goal.client === "http" && goal.protocol === "responses"))
+    ? "openai_responses"
+    : "anthropic_messages";
+}
+
+export function matchingChannels(
+  choices: Choices,
+  model: string,
+  maker: string,
+  protocol: NativeProtocol,
+  channel?: string
+) {
+  return Object.keys(choices).filter(
+    (id) =>
+      (!channel || id === channel) &&
+      supports(choices[id], model, protocol) &&
+      choices[id].models[model] === maker
+  );
+}
+
+// An extension must be strictly additive, including unavailable or suspended destinations.
+export function canExtend(key: PersonalKey, maker: string, choices: Choices) {
+  return (
+    !!maker &&
+    key.enabled !== false &&
+    !key.expired &&
+    !key.unavailable?.length &&
+    !Object.hasOwn(key.assignments, maker) &&
+    Object.keys(key.assignments).length < 100 &&
+    Object.entries(key.assignments).every(
+      ([m, id]) =>
+        assigned(key)[m] === id &&
+        choices[id] &&
+        Object.values(choices[id].models).includes(m)
+    )
+  );
+}
 
 export type GuideModel = {
   id: string;
@@ -77,12 +128,15 @@ export function channelFor(
   assignments: Record<string, string>,
   choices: Choices,
   id: string,
-  maker: string
+  maker: string,
+  protocol: NativeProtocol = "anthropic_messages",
+  expected?: string
 ) {
   const channel = Object.hasOwn(assignments, maker) ? assignments[maker] : undefined;
   return maker &&
     channel &&
-    supports(choices[channel], id) &&
+    (!expected || expected === channel) &&
+    supports(choices[channel], id, protocol) &&
     choices[channel]?.models?.[id] === maker
     ? channel
     : undefined;
@@ -91,8 +145,17 @@ export function assigned(key: PersonalKey) {
   if (key.enabled === false || key.expired) return {};
   return key.effectiveAssignments ?? key.assignments;
 }
-export function forKey(models: GuideModel[], choices: Choices, key: PersonalKey) {
-  return models.filter((m) => channelFor(assigned(key), choices, m.id, m.maker));
+export function forKey(
+  models: GuideModel[],
+  choices: Choices,
+  key: PersonalKey,
+  protocol: NativeProtocol = "anthropic_messages",
+  expected?: string
+) {
+  const routes = assigned(key);
+  return models.filter((m) =>
+    channelFor(routes, choices, m.id, m.maker, protocol, expected)
+  );
 }
 
 // For an issuance with no individual target the chosen channel must cover at
@@ -126,9 +189,13 @@ export function requestedModels(catalog: ChatCatalog, goal: ConnectionIntent) {
 export function coversRequest(
   models: GuideModel[],
   choices: Choices,
-  assignments: Record<string, string>
+  assignments: Record<string, string>,
+  protocol: NativeProtocol = "anthropic_messages",
+  expected?: string
 ) {
-  return models.some((m) => !!channelFor(assignments, choices, m.id, m.maker));
+  return models.some(
+    (m) => !!channelFor(assignments, choices, m.id, m.maker, protocol, expected)
+  );
 }
 export type AccessDecision =
   | { state: "ready"; keyId?: string; channel?: string }
@@ -173,9 +240,7 @@ export function decide(
           : "当前渠道授权不可用，请核对授权。"
     );
   }
-  const channels = Object.keys(choices).filter(
-    (id) => supports(choices[id], model) && choices[id].models[model] === maker
-  );
+  const channels = matchingChannels(choices, model, maker, "anthropic_messages");
   if (!channels.length)
     return unavailable("没有获准且支持此模型的渠道，请联系管理员核对渠道授权。");
   const matches = keys.filter((key) =>
@@ -199,6 +264,10 @@ export function explanation(result: AccessDecision) {
     case "choose-key":
       return "有 " + result.keyIds.length + " 把可用 Key，请选择本次输入去向。";
     case "create-key":
-      return "有 " + result.channels.length + " 个渠道支持此模型，请先创建个人 Key。";
+      return (
+        "有 " +
+        result.channels.length +
+        " 个渠道支持此模型，请选择个人 Key 或创建新 Key。"
+      );
   }
 }
