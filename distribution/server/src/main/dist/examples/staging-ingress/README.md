@@ -35,7 +35,8 @@ The management origin admits only GET for `/api/v1/llm/usage` and its exact
 `history`, `statistics`, `reconciliation` and `storage` routes. The Runtime checks
 chat management on every business report and every drill-down.
 Only the management origin admits the exact XA LLM supply and definition
-reads, definition edits, channel creation, reference, link and adopt operations,
+reads, definition edits, model library export and schema GETs, review and
+apply POSTs, channel creation, reference, link and adopt operations,
 instance creation, configure, enable, disable and verify POST paths,
 and POST `/api/v1/llm/supply/magpie/discover` for one directory preview.
 The Runtime independently checks [definition and managed supply](../xa-llm/README.md#configure-supply)

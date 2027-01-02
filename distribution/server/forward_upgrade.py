@@ -521,10 +521,13 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         assert set(http("me", original_keys["issuer"])["role"]["permissions"]) == {"chat.use", "chat.members.create"}
         definitions = http("llm/supply/definitions")
         if source:
-            # Pre-V16 has Messages supply only. Require the upgraded API to return its explicit
-            # kind/protocol and preserve every original field; do not normalize the target.
+            # Map only source fields with an explicit migration. Never normalize the target.
             for model in definitions["actualModels"].values():
                 model.setdefault("kind", "chat")
+                if previous_contract < 16:
+                    # V23 retired this flag. The fixture must already grant ordinary access.
+                    was_restricted = model.pop("codingOnly", False)
+                    assert was_restricted is False
             for channel in definitions["apiProviders"].values():
                 channel.setdefault("protocol", "anthropic_messages")
         approvals = http("llm/supply/approvals")["approvals"]
