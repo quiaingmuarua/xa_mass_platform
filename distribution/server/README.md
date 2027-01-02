@@ -465,7 +465,7 @@ Check approval and management separately.
 A Host name alone grants no authority.
 
 For automatic verification follow the bundled [Agent handoff](src/main/dist/DEPLOY.md#agent-handoff).
-A root-only input authorizes one exact Native and one streaming Playground call.
+A root-only input authorizes one public Messages JSON call and one Messages SSE call.
 The target identifies old and new releases, checks standing fleet coverage and
 compares database binding and applied migration history with the recovery point.
 The application checks an existing accepted call when available. Batch Checks
@@ -494,13 +494,13 @@ NO_CHANGE reads login and storage health without touching admission, accounts,
 model requests or recovery points.
 
 For manual verification use an explicitly authorized ordinary member. Issue a temporary personal key,
-check its Native discovery against the group's grants, then complete one Native
-call and one streaming Playground call. Rerun deploy while both live receipts
+check its Native discovery against the group's grants, then complete one public
+Messages JSON call and one Messages SSE call. Rerun deploy while both live receipts
 remain available. Verify looks for one pair in the latest 100 completed calls
 in the default seven-day window and checks delivery, channel grants and committed
 history. Review the returned models, times and Message ID digests. Confirm with
 `--accept-calls CODE`, bound to the operation, activation and both persisted call IDs.
-For an ambiguous or older pair select `--accept-calls NATIVE_ID PLAYGROUND_ID`
+For an ambiguous or older pair select `--accept-calls JSON_ID SSE_ID`
 explicitly. A matching operation's private calls.json still counts as explicit
 input. No discovery result can open ingress without confirmation.
 Use the optional restart check from DEPLOY.md for the first PG cutover.
@@ -651,7 +651,7 @@ Add `--from-tag v5.5.0` to `.github/scripts/forward_inputs.py` for that baseline
 Keep the networked acquisition step separate. Run
 [forward_upgrade.py](forward_upgrade.py) under `sudo unshare -n` with the
 downloaded source manifest, both ZIPs and hashes, old Host JAR, target commit,
-producer attempt and output path as shown in the job. Use `--cut-after-native`
+producer attempt and output path as shown in the job. Use `--cut-after-json`
 to interrupt the owned test deployer between initial delivery and local confirmation.
 The optional `--handoff DIR` expects an absent path on the isolated proof host.
 It creates target.json for an independent operator and waits up to 30 minutes

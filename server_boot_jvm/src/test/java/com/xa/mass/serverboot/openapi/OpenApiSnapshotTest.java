@@ -97,17 +97,18 @@ class OpenApiSnapshotTest {
         assertThat(reference.at("/components/schemas/KeySpendView/properties").propertyNames())
                 .containsExactlyInAnyOrder("trackingSince","reportingDay","reportingZone","dailyPoints",
                         "totalPoints","reservedPoints","activeCalls","lastUsedAt","available");
-        for (var endpoint : List.of("v1/messages","desktop/{modelProvider}/v1/messages","playground/messages"))
+        for (var endpoint : List.of("v1/messages","desktop/{modelProvider}/v1/messages","v1/responses"))
             assertThat(paths.path("/api/v1/llm/" + endpoint).at("/post/responses").propertyNames())
                     .contains("402", "403", "429", "503");
-        assertThat(paths.path("/api/v1/llm/playground/messages").path("post").at("/parameters/0/name").asText())
-                .isEqualTo("X-XA-Consumption-Key-Id");
+        assertThat(paths.has("/api/v1/llm/playground/messages")).isFalse();
+        for (var endpoint : List.of("messages","responses"))
+            assertThat(paths.path("/api/v1/llm/v1/"+endpoint).path("post").path("parameters"))
+                    .extracting(node -> node.path("name").asString())
+                    .contains("X-XA-Expected-Key-Id","X-XA-Expected-Channel","X-XA-Expected-Authorization");
         assertThat(reference.at("/components/schemas/PersonalKey/properties").propertyNames())
                 .contains("keyId", "revision", "assignments", "unavailable").doesNotContain("hash", "token", "endpoint");
         assertThat(paths.path("/api/v1/llm/members/groups").has("get")).isTrue();
         assertThat(paths.path("/api/v1/llm/supply/definitions/channels/review").has("post")).isTrue();
-        assertThat(paths.path("/api/v1/llm/playground/messages").path("post").at("/parameters/1/name").asText())
-                .isEqualTo("X-XA-Expected-Channel");
         assertThat(paths.path("/api/v1/llm/desktop/{modelProvider}/v1/models").has("get")).isTrue();
         assertThat(paths.path("/api/v1/llm/desktop/{modelProvider}/v1/messages").path("post")
                 .at("/responses/200/content/text~1event-stream/schema/type").asText()).isEqualTo("string");

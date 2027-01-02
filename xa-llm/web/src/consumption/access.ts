@@ -58,6 +58,7 @@ export type ConnectionIntent =
   | GuideIntent
   | {
       destination: "playground";
+      protocol?: "messages" | "responses";
       model: string;
       keyId?: string;
       channel?: string;
@@ -66,6 +67,8 @@ export type ConnectionIntent =
 
 export function protocolFor(goal?: ConnectionIntent, video = false): NativeProtocol {
   if (video) return "seedance";
+  if (goal?.destination === "playground" && goal.protocol === "responses")
+    return "openai_responses";
   return goal?.destination === "guide" &&
     (goal.client === "codex" ||
       (goal.client === "http" && goal.protocol === "responses"))
@@ -174,11 +177,7 @@ export function forKey(
 // For an issuance with no individual target the chosen channel must cover at
 // least one model the requested client can use. Extra makers remain optional.
 export function requestedModels(catalog: ChatCatalog, goal: ConnectionIntent) {
-  if (
-    goal.destination === "guide" &&
-    goal.model &&
-    catalog.videoModels?.includes(goal.model)
-  ) {
+  if (goal.model && catalog.videoModels?.includes(goal.model)) {
     const id = goal.model;
     return [
       {
@@ -220,7 +219,8 @@ export function decide(
   model: string,
   keys: PersonalKey[],
   choices: Choices,
-  selected?: string
+  selected?: string,
+  protocol?: NativeProtocol
 ): AccessDecision {
   const unavailable = (reason: string): AccessDecision => ({
     state: "unavailable",
@@ -233,6 +233,13 @@ export function decide(
   if (!catalog.consumptionEnabled) return { state: "ready" };
   const maker = catalog.modelProviders?.[model];
   if (!maker) return unavailable("模型缺少厂商归属，请联系管理员。");
+  const protocols: NativeProtocol[] = protocol
+    ? [protocol]
+    : ["anthropic_messages", "openai_responses"];
+  const route = (key: PersonalKey) =>
+    protocols
+      .map((p) => channelFor(assigned(key), choices, model, maker, p))
+      .find(Boolean);
   if (selected) {
     const key = keys.find((k) => k.keyId === selected);
     if (!key) return unavailable("原 Key 已失效或撤销，请重新选择。");
@@ -242,7 +249,7 @@ export function decide(
           ? "个人 Key 已暂停，请恢复或重新选择。"
           : "个人 Key 已过期，请延长有效期或重新选择。"
       );
-    const channel = channelFor(assigned(key), choices, model, maker);
+    const channel = route(key);
     if (channel) return { state: "ready", keyId: selected, channel };
     const preferred = assigned(key)[maker];
     return unavailable(
@@ -253,12 +260,12 @@ export function decide(
           : "当前渠道授权不可用，请核对授权。"
     );
   }
-  const channels = matchingChannels(choices, model, maker, "anthropic_messages");
+  const channels = [
+    ...new Set(protocols.flatMap((p) => matchingChannels(choices, model, maker, p)))
+  ];
   if (!channels.length)
     return unavailable("没有获准且支持此模型的渠道，请联系管理员核对渠道授权。");
-  const matches = keys.filter((key) =>
-    channelFor(assigned(key), choices, model, maker)
-  );
+  const matches = keys.filter(route);
   if (!matches.length) return { state: "create-key", channels };
   if (matches.length > 1)
     return { state: "choose-key", keyIds: matches.map((k) => k.keyId) };

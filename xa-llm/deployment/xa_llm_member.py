@@ -17,7 +17,7 @@ from xa_llm_probe import history
 GROUPS = "llm/consumption/groups"
 FAILED_CALL = (
     "Reconcile the original failure first. Never replay. After cleanup and separate approval, "
-    "use --accept-calls NATIVE_ID PLAYGROUND_ID for two already committed calls. See DEPLOY.md Recover."
+    "use --accept-calls JSON_ID SSE_ID for two already committed calls. See DEPLOY.md Recover."
 )
 
 
@@ -129,7 +129,7 @@ def verify_row(line, request, selection, state, activated_at, *, mid=None):
         )
         verify_execution(
             row,
-            entry=request["entrypoint"],
+            streaming=request["format"] == "sse",
             maker=state["makers"][model],
             channel=selection["channel"],
             upstream=state["upstream"][model],
@@ -139,7 +139,6 @@ def verify_row(line, request, selection, state, activated_at, *, mid=None):
         raise Problem("CALL_MISMATCH", "Reconcile the original execution receipt. Never resend.") from error
     need(
         row["appliedDefinitionRevision"] == state["definitionRevision"]
-        and row["streaming"] is (request["entrypoint"] == "playground")
         and line["debitStatus"] == "observation_only"
         and Decimal(line.get("debitedPoints") or "0") == 0,
         "CALL_MISMATCH",
@@ -148,15 +147,15 @@ def verify_row(line, request, selection, state, activated_at, *, mid=None):
     return str(uuid.UUID(line["callId"]))
 
 
-def call(svc, selection, state, request, activated_at, save, login, personal, *, received=None):
-    entry = request["entrypoint"]
+def call(svc, selection, state, request, activated_at, save, authorization, personal, *, received=None):
+    entry = request["format"]
     calls = state["calls"]
     delivered = False
     if entry not in calls:
         # Durable intent is a one-way boundary, including a crash before reading headers.
         calls[entry] = dict(status="sent_or_unknown")
         save()
-        native = entry == "native"
+        streaming = entry == "sse"
         response = {}
 
         def read(path, body, *, key, stream, extra=None):
@@ -171,20 +170,19 @@ def call(svc, selection, state, request, activated_at, save, login, personal, *,
         try:
             code, body = send(
                 read,
-                entry,
                 request["model"],
                 channel=selection["channel"],
-                login=login,
+                authorization=authorization,
                 personal=personal,
                 key_id=state["keyId"],
-                stream=not native,
+                stream=streaming,
                 max_tokens=32,
                 prompt="Reply OK.",
             )
             if response.get("message") and re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", response["message"]):
                 calls[entry]["messageId"] = response["message"]
                 save()
-            if code != 200 or not (json.loads(body).get("content") if native else "message_stop" in body):
+            if code != 200 or not ("message_stop" in body if streaming else json.loads(body).get("content")):
                 calls[entry].update(status="failed", httpStatus=code)
                 save()
                 raise Problem(
@@ -194,7 +192,7 @@ def call(svc, selection, state, request, activated_at, save, login, personal, *,
                         if 400 <= code < 600
                         else "Check the original response and Usage. Never resend."
                     ),
-                    actual={"entrypoint": entry, "httpStatus": code},
+                    actual={"format": entry, "httpStatus": code},
                 )
             delivered = bool(calls[entry].get("messageId"))
         except (OSError, ValueError, http.client.HTTPException):
@@ -213,7 +211,8 @@ def call(svc, selection, state, request, activated_at, save, login, personal, *,
 
     def read():
         result = api(svc, "llm/usage/history?scope=global&limit=10&" + selector)
-        matches = [line for line in result["rows"] if line["call"]["entrypoint"] == entry]
+        matches = [line for line in result["rows"] if line["call"]["entrypoint"] == "native"
+                   and line["call"].get("streaming") is (entry == "sse")]
         need(
             not result.get("nextCursor") and len(matches) <= 1,
             "CALL_AMBIGUOUS",
@@ -230,7 +229,7 @@ def call(svc, selection, state, request, activated_at, save, login, personal, *,
     if not wait_for(committed, 8):
         pending(
             "No unique committed receipt for " + entry + ". Reconcile the original call, do not resend.",
-            actual={"keyId": state["keyId"], "entrypoint": entry},
+            actual={"keyId": state["keyId"], "format": entry},
         )
     line = matches[0]
     message = line["call"]["messageId"]
@@ -402,7 +401,7 @@ class MemberJourney:
             "MODEL_DISCOVERY",
             "Verify discovery using the dedicated key.",
         )
-        return login, personal
+        return access["authorization"], personal
 
     def cleanup(self):
         s, uid, svc = self.state, self.uid, self.svc
@@ -537,7 +536,7 @@ class MemberJourney:
             credentials = None
             for r in self.selection["requests"]:
                 # Resolve existing intents first, even when /run was lost in a reboot.
-                if r["entrypoint"] not in s["calls"] and credentials is None:
+                if r["format"] not in s["calls"] and credentials is None:
                     credentials = self.prepare()
                 ids.append(
                     call(

@@ -17,7 +17,7 @@ successful coding task require different evidence.
 | Does Desktop accept the route? | [Native Desktop](#desktop-gateway) for discovery, picker labels, credentials, direct TLS and application behavior. SDK and CLI success cannot establish these. |
 | Did the deployment work? | [Dated records](#public-deployment-evidence) for the exact Runtime, Hosts and tested scope. Use [Hourly](#quality-and-cost) for scheduled task outcomes and usage. |
 
-[Member calls](member_calls.py) provides the Native and Playground requests used
+[Member calls](member_calls.py) provides the public Messages JSON and SSE requests used
 by the [installed HTTPS proof](deployment_calls.py) and the target Runtime ZIP.
 [Operator Journey](operator_journey/evidence.py) shares the caller, channel
 and completion verdict. The CI fixture additionally checks the controlled
@@ -177,8 +177,8 @@ The browser journey remains a release check. The separate
 [upgrade proof](../../distribution/server/README.md#forward-upgrade-proof)
 uses the previous Runtime and Host ZIPs with the real TLS entry. It seeds a
 charged personal Key, a revoked one and a customer relationship. After upgrade
-the launcher uses an observation-only member and checks committed Native and
-Playground receipts. The harness independently counts upstream deliveries.
+the launcher uses an observation-only member and checks committed public Messages
+JSON and SSE receipts. The harness independently counts upstream deliveries.
 A public Hourly or browser run is unnecessary for target-side acceptance.
 
 Chromium adds a second subscription to the same installed reference while
@@ -267,6 +267,15 @@ serving a locally rebuilt `frontend/dist` without restarting Runtime), see
   passively observes the Playground response to associate its native
   message ID with the Runtime ID. The first upstream verification is
   charged separately from consumer traffic.
+- The [browser Agent task](operator_journey/agent_task.py) adds a controlled
+  origin to the existing gateway. The same personal Bearer must work for
+  Messages and Responses on one channel. Chromium receives a random table,
+  runs a schema lookup, two parallel sums and a dependent query. Only the
+  requested results go to the origin. It checks the call IDs, sums, maximum
+  row and follow-up context. Compare five distinct public deliveries per
+  protocol against Worker identity, member history and Token counts.
+  These requests have their own `operator.browserAgent` evidence. Keep them
+  separate from the primary simulator's execution and charge counts.
 - The internal [management client](operator_journey/client.py) uses explicit
   identities for later API work. Two channels offer Flash. Only the current
   group may select its channel. Verify personal-key isolation, rotation,
@@ -939,7 +948,7 @@ consumer starts remain in the job log.
 
 For deployment acceptance use the [external Host handoff](../../distribution/server/README.md#external-host-handoff).
 Release proof covers its isolated consumer. The deployed workspace requires
-an ordinary member's Native and Playground receipts from that activation.
+an ordinary member's public Messages JSON and SSE receipts from that activation.
 
 ## Browser checks
 
@@ -949,13 +958,15 @@ the browser origin, account and Key isolation, a verified Playground call and
 the persisted Usage row after restart. [Operator Journey](#operator-journey)
 owns the HTTPS deployment lifecycle.
 
-For the [workspace](../README.md#console-workspace) on main, check all three preview identities
-in the local preview first. Verify catalog search, alias disclosure, client
+For the [workspace](../README.md#console-workspace) on main, check each granted
+identity in the local preview first. Verify catalog search, alias disclosure, client
 examples and read-only Provider dialogs. Consumers must never fetch management
 data. An observer's Models page must not sample Workers. During a stream,
 switch pages within the site, then cancel a switch to Console. The draft and
-turn must remain. Confirm departure and verify that the conversation is
-cleared. Check `/chat`, old deep links and restricted links. In a disposable
+turn must remain. Confirm departure and return to the same tab.
+Verify that the visible prefix and drafts survive, the task is no longer
+running and a new request needs the secret again. Logout clears these records.
+Check `/chat`, old deep links and restricted links. In a disposable
 writable Runtime create a member, use Playground and compare the member's
 Usage row with the actual response IDs. Check login reads and logout isolation.
 
@@ -967,8 +978,8 @@ candidate stock before and after a turn, and read-only bindings separately.
    displayed Worker ID with the Preview's `run.json`.
 2. Pause that Worker through the existing scheduling controls, send a follow-up in the same
    conversation, and compare the answer and second receipt with the first turn. Restore the paused Worker.
-3. Select Qwen3 1.7B in the same conversation and send the next turn. Check that its displayed
-   model and Worker match the 1.7B execution and that the conversation history is still present.
+3. Switch to Qwen3 1.7B. Verify an empty context on the new target, send a turn and
+   match the model and Worker. Open the original conversation to check the saved answer.
 4. While a turn is generating, select **停止接收**. Observe the visible prefix, the Provider
    becoming idle at `/metrics`, and the next turn. Record any deadline with its observed outcome.
 
@@ -1814,7 +1825,7 @@ normal JSON and another channel. Inspect the project administrator's metering
 diagnostics and filtered trace. The deterministic clock in MeteringTest covers
 expiry without making the packaged journey wait for a minute.
 
-Two suppliers and two members exercise Native, Desktop and Playground on the
+Two suppliers and two members exercise Native, Desktop and preconditioned Messages on the
 packaged workspace. Compare nine successful Token vectors with the simulator.
 The registered `flash` ID resolves through the unique official request name
 for `general/flash-1214`. Check the library filter and canonical price source.
@@ -1942,7 +1953,7 @@ customers, 20 agencies, one large roster and both uniform and skewed days.
 The first application run uses the baseline JAR. Stop the owned process,
 run the candidate migration, then use the new JAR on the same database.
 
-Compare three rounds of 240 alternating Native and Playground calls per
+Compare three rounds of 240 alternating plain and preconditioned Messages calls per
 case. The sequential client targets five starts per second and records
 achieved throughput. A uses the previous binary, B adds the projection,
 C adds concurrent member, customer, agent and platform reports, D adds

@@ -497,6 +497,42 @@ class ChatTurnContractTest {
                 new com.xa.mass.server.user.UserDirectory.Role("member", "Operator", permissions, "own", "assigned", "/chat"));
     }
 
+    @Test void reviewedBearerCannotSelectAnotherKeyOrSubmitAgainstChangedAccess() throws Exception {
+        var resources = ChatResources.declare("actual", List.of(new ChatResources.Declaration("actual", null)),
+                32, 64, 1024, 2048, 60000, ChatResources.DEFAULT_CHANNEL, false);
+        access = new com.xa.mass.worker.javase.PersonalTestAccess(auth, resources, "1001", "actual");
+        var c = access.consumption;
+        var caller = caller("1001", List.of("chat.use"), List.of("chat"));
+        var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false, c);
+        var executions = org.mockito.Mockito.mock(TaskRpcStreamService.class);
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        var gateway = new InferenceGateway(channel, executions, mapper, CallObserver.NOOP);
+        var key = c.keyAccess("1001").getFirst().key().keyId();
+        var authorization = c.access("1001").authorization();
+        for (String reason : List.of("key_mismatch", "duplicate", "partial", "authorization_changed", "channel_changed")) {
+            var request = new org.springframework.mock.web.MockHttpServletRequest();
+            access.authenticate(request);
+            request.addHeader("X-XA-Expected-Key-Id", reason.equals("key_mismatch") ? "another" : key);
+            request.addHeader("X-XA-Expected-Channel", reason.equals("channel_changed") ? "other" : "fixture");
+            if (!reason.equals("partial"))
+                request.addHeader("X-XA-Expected-Authorization", reason.equals("authorization_changed") ? "stale" : authorization);
+            if (reason.equals("duplicate")) request.addHeader("X-XA-Expected-Key-Id", key);
+            request.setContent(mapper.writeValueAsBytes(Map.of("model","actual","messages",List.of(),"max_tokens",4)));
+            var response = new org.springframework.mock.web.MockHttpServletResponse();
+            new MessagesController(gateway).messages(caller,request,response);
+            assertThat(response.getStatus()).isEqualTo(403);
+            assertThat(response.getHeader("X-XA-Access-Reason")).isEqualTo(
+                    reason.equals("partial") || reason.equals("duplicate") ? "invalid_expectation" : reason);
+            if (reason.equals("key_mismatch")) {
+                var other = new org.springframework.mock.web.MockHttpServletResponse();
+                new ResponsesController(gateway).responses(caller,request,other);
+                assertThat(other.getHeader("X-XA-Access-Reason")).isEqualTo("key_mismatch");
+            }
+        }
+        org.mockito.Mockito.verifyNoInteractions(executions);
+        assertThat(c.keyAccess("1001").getFirst().spend().activeCalls()).isZero();
+    }
+
     @Test void disabledUsageRefusesChargingBeforeExecutionAndKeepsInternalCausesPrivate() throws Exception {
         var resources = ChatResources.declare("actual",List.of(new ChatResources.Declaration("actual",null)),
                 32,64,1024,2048,60000,ChatResources.DEFAULT_CHANNEL,false);

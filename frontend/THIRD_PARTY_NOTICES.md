@@ -19,6 +19,10 @@ XA LLM uses selected SVG brand marks from [Lobe Icons](https://github.com/lobehu
 `@lobehub/icons-static-svg` 1.107.0 (copyright 2023 LobeHub), distributed under
 the [MIT License](../xa-llm/web/src/reference/marks/LICENSE.lobehub).
 
+The Playground uses [Vercel AI SDK](https://github.com/vercel/ai) Core,
+Anthropic and OpenAI providers (copyright 2023 Vercel, Inc.), distributed
+under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+
 The documentation site uses [VitePress](https://github.com/vuejs/vitepress)
 `1.6.4` (copyright 2019-present, Yuxi (Evan) You) and
 [Mermaid](https://github.com/mermaid-js/mermaid) `12.2.0`

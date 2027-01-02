@@ -377,6 +377,10 @@ def exercise(archive, *, repeats=10, host=None, scale=False, forward=None):
                 )
                 reply = conn.getresponse()
                 assert reply.status == expected, (path, reply.status)
+                if path == "llm/v1/messages" and data is not None and expected == 200:
+                    payload=reply.read()
+                    assert b"message_stop" in payload if stream else json.loads(payload)["content"]
+                    return reply.getheader("x-xa-message-id")
                 if stream:
                     assert b"message_stop" in reply.read()
                     return reply.getheader("x-xa-message-id")
@@ -602,7 +606,7 @@ def exercise(archive, *, repeats=10, host=None, scale=False, forward=None):
             http("me", issued, source="127.0.0.2")
             assert cli()[0]["code"] == "NO_CHANGE" and pid() != previous
             assert pg.sql("select count(*) from llm.usage_calls").strip() == str(1000002 if scale else 2)
-            print("PASS Native and Playground acceptance, traffic reopened and no duplicate inference")
+            print("PASS Messages JSON and SSE acceptance, traffic reopened and no duplicate inference")
 
 
 if __name__ == "__main__":

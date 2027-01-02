@@ -139,9 +139,11 @@ It creates a distinct random bearer key for each Java Chat Worker (alpha and
 beta) and passes the fixed endpoint, model and key through private per-run
 Host configuration. The fake model checks the actual key on each request and
 streams a deterministic reply using only that turn's messages. For example,
-ask it to remember a color and then ask which color you named. The browser
-keeps the conversation in tab memory. The [Chat Scenario](../../xa-llm/README.md)
-owns the message, stream and cancellation contract.
+ask it to remember a color and then ask which color you named. This text fixture
+accepts strings and native text blocks. For tool use select a channel with a
+tool-capable upstream. [Playground](../../xa-llm/README.md#browser-playground)
+calls the public API with an explicitly supplied personal Key. The tab restores
+visible history and drafts after refresh. Supply the secret again to continue.
 
 `run.json` records the aliases and actual Worker IDs in `chatWorkers`.
 Readiness checks the verified WebSocket routes. Normal shutdown and partial

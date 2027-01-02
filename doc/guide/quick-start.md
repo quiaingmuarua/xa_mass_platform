@@ -42,7 +42,8 @@ python run_local_runtime.py --profile preview
 
 这些公开开发密钥仅用于本机演示。开发账号导入 PostgreSQL 后，管理员可按权限管理用户。
 在已启用成员开通的 Preview 中，先为用户组授权 `preview-fixture` 渠道，再把成员加入该组。
-成员登录后在「个人 API Key」签发自己的 Key，在 Playground 选择 `preview-chat`。
+成员登录后在「个人 API Key」签发并保存个人 Key，明确带入 Playground，选择 `preview-chat` 发送文本消息。
+已有 Key 可直接粘贴，刷新后需要重新输入。默认模拟上游只做文本对话。要运行 Agent 任务，请使用支持工具调用的授权型号。
 外部部署使用独立凭据和 HTTPS 门户，见
 [Frontend 登录与访问](../../frontend/README.md#access-key-login-and-access)和
 [Server 用户目录](../../server_jvm/README.md#user-directory-and-access-keys)。

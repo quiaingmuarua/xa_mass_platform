@@ -127,7 +127,6 @@ ADMIN_OPERATIONS = (
     ("GET", "/api/v1/llm/supply/approvals"),
     ("POST", "/api/v1/llm/supply/approvals"),
     ("POST", "/api/v1/llm/supply/approvals/remove"),
-    ("POST", "/api/v1/llm/playground/messages"),
     ("POST", "/api/v1/llm/supply/cooldowns/observe"),
     ("POST", "/api/v1/llm/supply/cooldowns"),
     ("GET", "/api/v1/llm/supply/hosts"),
@@ -546,12 +545,6 @@ http {{
             add_header Cache-Control no-store always;
             add_header x-should-retry false always;
             return 413 '{{"error":{{"code":"input_limit","message":"Video input exceeds 8388608 bytes at ingress."}}}}';
-        }}
-        location = /api/v1/llm/playground/messages {{
-            limit_req zone=admin_rate burst={config.admin_request_burst} nodelay;
-            client_max_body_size 32m;
-            error_page 413 = @messages_too_large;
-            {_proxy(config.runtime_port, authorization="$admin_access_key")}
         }}
         location @messages_too_large {{
             default_type application/json;

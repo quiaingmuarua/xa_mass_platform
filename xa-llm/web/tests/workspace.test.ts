@@ -1705,7 +1705,7 @@ describe("personal Key model groups in preview", () => {
       key: { keyId: string };
     };
     const stream = vi.fn();
-    const { router, session } = await mount(
+    const { router, session, host } = await mount(
       "/keys",
       false,
       source(),
@@ -1724,6 +1724,17 @@ describe("personal Key model groups in preview", () => {
       assignments: { DeepSeek: "aggregator" }
     });
     await router.push("/llm/playground");
+    await vi.waitFor(() => expect(host.textContent).toContain("确认并新建会话"));
+    expect(session.current.value.channel).toBe("direct");
+    const confirm = () =>
+      Array.from(host.querySelectorAll("button"))
+        .find((b) => b.textContent?.includes("确认并新建会话"))!
+        .click();
+    confirm();
+    await vi.waitFor(() => expect(host.textContent).toContain("复制草稿到新会话"));
+    Array.from(host.querySelectorAll("button"))
+      .find((b) => b.textContent?.includes("空白") || b.textContent?.includes("保留原"))
+      ?.click();
     await vi.waitFor(() => expect(session.current.value.channel).toBe("aggregator"));
     expect(session.current.value).toMatchObject({
       model: "deepseek-flash",
@@ -1996,7 +2007,7 @@ describe("from model to first delivery", () => {
     const card = [...host.querySelectorAll(".model-card")].find((c) =>
       c.textContent?.includes(flash)
     )!;
-    expect(card.textContent).not.toContain("开始对话");
+    expect(card.textContent).toContain("开始对话");
     await router.push("/llm/guide?model=" + flash + "&keyId=" + id);
     await vi.waitFor(() =>
       expect(el(".snippet pre")?.textContent).toContain('wire_api = "responses"')

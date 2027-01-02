@@ -86,9 +86,9 @@ class StagingIngressTest(unittest.TestCase):
         self.assertIn("client_max_body_size 16m;", text)
         routes = (
             ('~ "^/api/v1/llm/(?:desktop/[a-zA-Z0-9_-]{1,64}/)?v1/messages$"', "$messages_access_key", "messages"),
-            ("= /api/v1/llm/playground/messages", "$admin_access_key", "messages"),
             ("= /api/v1/llm/v1/responses", "$messages_access_key", "responses"),
         )
+        self.assertNotIn("/llm/playground/messages", text)
         self.assertEqual(text.count("client_max_body_size 32m;"), len(routes))
         for location, key, protocol in routes:
             route = text.split(f"location {location} {{", 1)[1].split("\n        }", 1)[0]

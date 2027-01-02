@@ -250,7 +250,6 @@ unset. The gateway rejects mixed credentials.
 | POST `/keys/{keyId}/enabled` | Send `revision` and `enabled` to pause or resume. |
 | POST `/keys/{keyId}/reset` | Send `revision` to replace the secret. Save the new token immediately. |
 | POST `/keys/{keyId}/revoke` | Send the current key revision with your platform login to permanently revoke one of your keys. Returns 204. |
-| POST `/playground/messages` | Standard Messages with `X-XA-Consumption-Key-Id` identifying a key you own and `X-XA-Expected-Channel` matching the reviewed destination. The selected channel must offer Messages for that actual model. |
 | GET `/consumption/groups` | Managers of Project `chat` read groups, their immutable `groupIdentity`, multipliers, members, Key counts and policy and definition revisions. |
 | POST `/consumption/groups/review` | Submit both revisions and either a group draft or a user ID and group ID. Empty group ID clears membership. Check `multipliers`, `priceKeys`, authorization changes and `reconfigureKeys` before applying. |
 | POST `/consumption/groups` | Apply the identical request with the reviewed confirmation. Reload on conflict or uncertain result. |
@@ -280,7 +279,7 @@ continue to validate the affected configuration together.
 | Field | Meaning |
 | --- | --- |
 | `expiresAt` | Absolute ISO instant. Discovery and admission close at this server time. Extend an expired key to use it again. |
-| `maxConcurrency` | 1–1024 active calls across Native, Desktop, Playground and Responses. The shared charging group limit still applies. |
+| `maxConcurrency` | 1–1024 active calls across Native, Desktop and Responses. The shared charging group limit still applies. |
 | `dailyLimitPoints` | Nonnegative point decimal string with up to six fractional digits. Resets at midnight in the Usage reporting zone. |
 | `totalLimitPoints` | Same format, counted since `spend.trackingSince`. The first day for existing keys starts at upgrade. |
 
@@ -295,7 +294,7 @@ enforces permanent revocation and withdrawal of access.
 
 Use **重置密钥** if a secret is lost. Update clients with the one-time replacement.
 A bearer authenticated before rotation cannot enter execution after rotation.
-Playground selects the stable ID under the member's own login. Spend, assignments,
+Playground needs the new Bearer after a reset. Spend, assignments,
 in-flight work, expiry and paused state survive rotation. If delivery of the new
 secret is uncertain, reload the revision and `secretResetAt`. Rotate again
 explicitly only when necessary. The server cannot recover the plaintext.
@@ -345,8 +344,8 @@ Use one registered chat model, a personal `xllm_` Key and a group grant for a
 text protocols, use the same Key for Claude Code and Codex. Each Key still selects
 one channel per maker. Separate channels still need separate Keys for
 concurrent use. Supply can be offline without hiding a grant. `/v1/models`,
-Desktop and Playground expose only models with a Messages mapping on
-the selected channel. Neither client can switch protocols on failure.
+Desktop requires Messages. Playground offers each text protocol mapped for the
+selected model and personal Key. A failed request never switches protocol.
 
 In **模型广场**, open the model details and choose **配置 Codex**.
 Select a personal Key or extend one that has no assignment for this maker.
@@ -437,7 +436,7 @@ a Session ID. Keep registration credentials and supplier keys on the Host.
 | --- | --- |
 | `GET /v1/models` | Authorized Messages models and exact aliases. Discovery requires no Worker or inference Task. |
 | `POST /v1/messages` | One JSON or SSE inference request. The client supplies history, including tool results. |
-| `GET /catalog` | Personal workspace catalog. `playgroundModels` lists Messages candidates. Check the selected Key separately. |
+| `GET /catalog` | Personal workspace catalog. `playgroundModels` lists Messages and Responses candidates. Check the selected Key separately. |
 | `GET /configuration` | Deployment declarations and this caller's access flags. Requires `projects.observe` on `chat` or `runtime.view`. Managers of `chat` can request `?include=supply` for the effective built-in declaration. |
 
 The first two routes serve Messages clients. The other two are XA LLM
@@ -627,7 +626,7 @@ starts empty unless the user asks to copy the unsent draft. Sending is explicit.
 | --- | --- | --- |
 | Models | `/llm/` | Catalog, plus configuration and a Worker sample for observers |
 | Integration guide | `/llm/guide?model=…` | Catalog, keys and authorized channels |
-| Playground | `/llm/playground` | Keys and authorized channels, Messages on explicit send |
+| Playground | `/llm/playground` | Public Messages or Responses using a personal Bearer, browser tools on explicit opt-in |
 | [Usage](#usage) | `/llm/usage` | Personal by default, global and user summaries for managers of `chat` |
 | [Member creation](#member-access) | `/llm/members` | Only when the caller's catalog includes `canCreateMembers: true` |
 | Providers | `/llm/providers` | Host declarations, accounts and observed model supply |
@@ -1225,7 +1224,7 @@ and confirm the affected people and Keys. The member reassignment dialog shows
 changes to wallet charging and the per-user concurrency limit even when the channels
 and multipliers stay the same. Changes apply to new calls. Already admitted calls
 retain their terms. In charging groups the limit defaults to four concurrent calls per
-user (1–1024), shared across personal credentials, Native, Desktop, Playground and Responses.
+user (1–1024), shared across personal credentials, Native, Desktop and Responses.
 Free calls in those groups share the same limit. Observation-only calls do not apply
 this billing limit. [Video submissions](video-api/README.md#video-pricing-and-settlement)
 use the configured concurrency ceiling for all modes and release the submission
@@ -1249,7 +1248,7 @@ a specific cause keep their original evidence.
 
 Five consecutive unbillable deliveries in the last 60 seconds pause new paid calls
 for 60 seconds on the same actual model, global channel and output mode (JSON or SSE).
-Native, Desktop, Playground and Responses share this rule across members, Keys and instances.
+Native, Desktop and Responses share this rule across members, Keys and instances.
 A valid metered completion clears an unfinished streak. Errors, cancellations, explicitly
 free and observation-only calls do not participate. A pause has a fixed deadline.
 In-flight results still settle and cannot shorten or extend it. Admission reopens on
@@ -1532,7 +1531,7 @@ history and cursors. Every read requires `chat.use` and the chat Project.
 | --- | --- |
 | `scope=me` (default) or `global` | Current caller or managers of `chat` for global. Managers of `chat` and runtime viewers can see delivered instances. |
 | `view=recent` (default) or `users` | Newest completion first, or global user summaries in user ID order. Follow `nextCursor` as `cursor` with the same filters. Limit 1–100, default 50. |
-| `entrypoint` | Filter recent rows by `native`, `desktop`, `playground` or `responses`. `desktopModelProvider` records the requested maker. The matched path identifies the entrypoint, independently of client software. |
+| `entrypoint` | Filter recent rows by `native`, `desktop`, `responses` or historical `playground`. `desktopModelProvider` records the requested maker. The matched path identifies the entrypoint, independently of client software. |
 | `model` | Filter totals and rows by the resolved model. Aliases share totals. Model counts settle on finish. Active and peak always span all models. |
 | `messageId`, `outcome` | Exact filters on retained calls only. See the [public contract](../frontend/public/reference/openapi.json). |
 
@@ -1607,10 +1606,29 @@ history. Queries stay in memory. Check cross-scope totals after drain.
 
 ## Conversations and turns
 
-The Playground keeps per-login drafts and conversations in tab memory.
-Each POST carries the model, explicit bounded completed history and the current question.
-Stopping closes the reader and retains the visible prefix. Only completed pairs enter
-subsequent history, even when the next request selects a different model.
+### Browser Playground
+
+After issuance choose **开始对话** to use the saved Key in this login, or paste an
+existing personal secret for its selected ID. The [browser consumer](web/README.md#playground)
+sends the personal Bearer directly to `/api/v1/llm/v1/messages` or
+`/api/v1/llm/v1/responses`. These requests appear as `native` or `responses`
+in Usage. A platform login can read personal history but cannot authorize inference.
+
+Both public POSTs support optional request preconditions. Supply all three once
+or omit all three. The browser always sends them.
+
+| Header | Expected value |
+| --- | --- |
+| `X-XA-Expected-Key-Id` | ID of the authenticated personal Key |
+| `X-XA-Expected-Channel` | Approved choice for this maker, model and protocol |
+| `X-XA-Expected-Authorization` | Current `authorization` from the member's `GET /consumption` |
+
+Partial, duplicate or inconsistent values fail before dispatch or charging.
+These assertions grant no permissions and do not lock prices. Review changes
+before a new request. Each Agent step has a separate admission, Message ID,
+delivery receipt and settlement. Stopping a task preserves earlier charges.
+The browser never resends a request to recover missing evidence. Use personal
+Usage to reconcile the exact IDs, including after a connection failure.
 
 ## Shared model capacity
 

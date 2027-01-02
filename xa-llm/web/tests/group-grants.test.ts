@@ -80,14 +80,19 @@ function setup() {
     ).key;
   const mine = () => demo.consumer(user, "/keys") as PersonalKey[];
   const assign = (id: string) => group.assign(user, id, group.version, demo.data.value);
-  const stream = (key: PersonalKey, id: string, expected?: string) =>
+  const stream = (
+    key: PersonalKey,
+    id: string,
+    expected?: string,
+    trace: { messageId?: string } = {}
+  ) =>
     demo
       .source(user, false, false)
       .stream(
         id,
         [],
         new AbortController().signal,
-        {},
+        trace,
         vi.fn(),
         undefined,
         key.keyId,
@@ -117,7 +122,9 @@ it("projects each native model pair while choosing one channel per maker", () =>
       modelsByProtocol: { anthropic_messages: [flash], openai_responses: [pro] }
     }
   };
-  expect(playgroundChannel(personal, mixed, pro)).toBeUndefined();
+  expect(playgroundChannel(personal, mixed, pro)).toBe("direct");
+  expect(supports(mixed.direct, pro)).toBe(false);
+  expect(supports(mixed.direct, pro, "openai_responses")).toBe(true);
   expect(playgroundChannel(personal, mixed, flash)).toBe("direct");
   const host = demo.managed();
   expect(host.providers["direct-01"].modelsByProtocol?.openai_responses).toEqual([
@@ -246,7 +253,9 @@ it.each([
 it("preserves the preview quote on dispatch and distinguishes a free route from unpriced history", async () => {
   const { demo, group, user, issue, stream } = setup();
   const key = issue();
-  const send = stream(key, flash, "direct");
+  const admission: { messageId?: string } = {};
+  const send = stream(key, flash, "direct", admission);
+  await vi.waitFor(() => expect(admission.messageId).toBeTruthy());
   const initial = group.groupFor(user)!;
   group
     .reviewGroup({
@@ -457,7 +466,9 @@ it("keeps dispatched calls on the old target and requires explicit selection of 
   issue();
   expect(() => stale.commit()).toThrow();
   const count = demo.records.value.length;
-  const call = stream(key, flash, "direct");
+  const admission: { messageId?: string } = {};
+  const call = stream(key, flash, "direct", admission);
+  await vi.waitFor(() => expect(admission.messageId).toBeTruthy());
   const review = plan();
   expect(review.impact.keys).toBe(4);
   expect(review.changes).toHaveLength(4);

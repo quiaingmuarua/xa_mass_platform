@@ -8,7 +8,7 @@ import { sumPoints } from "../shared/pricing";
 import { estimate, type PreviewCall } from "./meter";
 
 const dayMs = 86400000;
-function interval(p: URLSearchParams, now: number) {
+export function interval(p: URLSearchParams, now: number) {
   const stamp = new Date(now);
   const today = Date.UTC(
     stamp.getUTCFullYear(),

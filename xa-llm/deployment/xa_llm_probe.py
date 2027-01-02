@@ -17,8 +17,8 @@ def requests(cfg):
         group=cfg.member["group"],
         channel=m["channel"],
         requests=[
-            dict(entrypoint=entry, model=m[entry + "-model"], maximumCalls=1)
-            for entry in ("native", "playground")
+            dict(entrypoint="native", format=entry, model=m[entry + "-model"], maximumCalls=1)
+            for entry in ("json", "sse")
         ],
     )
 
@@ -258,7 +258,7 @@ def history(read, calls, received=None):
 
 SELECT_CALLS = (
     "Open /llm/usage on the trusted console. Check the same member and personal Key, then append "
-    "--accept-calls NATIVE_ID PLAYGROUND_ID to the same deploy command. Use Message IDs, not call IDs. "
+    "--accept-calls JSON_ID SSE_ID to the same deploy command. Use Message IDs, not call IDs. "
     "Never resend an uncertain request."
 )
 
@@ -269,26 +269,26 @@ def discover_calls(read, activation, users):
     members = {u["userId"] for u in users if ordinary_member(u)}
     page = read("/llm/usage/history?scope=global&outcome=completed&limit=100")
     groups = {}
-    counts = {"native": 0, "playground": 0}
+    counts = {"json": 0, "sse": 0}
     for line in page["rows"]:
         call = line["call"]
-        entry = call["entrypoint"]
-        if (entry not in ("native", "playground") or call["startedAt"] < since
+        if (call["entrypoint"] != "native" or type(call.get("streaming")) is not bool or call["startedAt"] < since
                 or call["userId"] not in members or not call.get("consumptionKeyId")
-                or not call.get("messageId") or entry == "playground" and not call.get("streaming")):
+                or not call.get("messageId")):
             continue
-        pair = groups.setdefault((call["userId"], call["consumptionKeyId"]), {"native": [], "playground": []})
+        entry = "sse" if call["streaming"] else "json"
+        pair = groups.setdefault((call["userId"], call["consumptionKeyId"]), {"json": [], "sse": []})
         pair[entry].append(line)
         counts[entry] += 1
-    pairs = [pair for pair in groups.values() if pair["native"] and pair["playground"]]
+    pairs = [pair for pair in groups.values() if pair["json"] and pair["sse"]]
     if not pairs:
         pending("No matching member and Key pair yet. Check committed Usage before sending any missing "
                 "authorized call. Do not repeat completed calls. See examples/xa-llm/README.md. "
-                + SELECT_CALLS, expected={"native": 1, "playground": 1},
+                + SELECT_CALLS, expected={"json": 1, "sse": 1},
                 actual={"activatedAt": activation["activatedAt"], "recentCandidates": counts})
     if len(pairs) != 1 or any(len(rows) != 1 for rows in pairs[0].values()):
         pending("Several calls match this activation. " + SELECT_CALLS)
-    return [pairs[0][entry][0] for entry in ("native", "playground")]
+    return [pairs[0][entry][0] for entry in ("json", "sse")]
 
 
 def select_calls(read, activation, users, path, selection):
@@ -297,7 +297,7 @@ def select_calls(read, activation, users, path, selection):
     if not selection and path.exists():
         data = read_json(private(path))
         if data.get("operationId") == activation["operationId"]:
-            return [data.get("native"), data.get("playground")], None
+            return [data.get("json"), data.get("sse")], None
     proposal = discover_calls(read, activation, users)
     return [line["call"]["messageId"] for line in proposal], proposal
 
@@ -312,7 +312,7 @@ def confirm_calls(activation, proposal, result, selection):
     summary = []
     for line in proposal:
         call = line["call"]
-        summary.append(dict(entrypoint=call["entrypoint"], model=call["model"], channel=call["actualApiProvider"],
+        summary.append(dict(entrypoint=call["entrypoint"], streaming=call["streaming"], model=call["model"], channel=call["actualApiProvider"],
                             startedAt=datetime.fromtimestamp(call["startedAt"] / 1000, timezone.utc).isoformat(),
                             messageDigest=digest(call["messageId"].encode())[:12]))
     raise Problem("CONFIRM_CALLS",

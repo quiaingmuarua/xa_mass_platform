@@ -1,21 +1,14 @@
 """XA LLM member operations shared by the installed client and CI. No fixtures or retries."""
 
 
-def send(read, entry, model, *, channel, login, personal, key_id, stream, max_tokens, prompt):
-    body = dict(
-        model=model, stream=stream, max_tokens=max_tokens, messages=[dict(role="user", content=prompt)]
-    )
-    if entry == "native":
-        return read("/v1/messages", body, key=personal, stream=stream)
-    if entry != "playground" or not channel or not key_id or not stream:
-        raise ValueError("Expected a streaming Playground call on the selected Key and channel")
-    return read(
-        "/playground/messages",
-        body,
-        key=login,
-        stream=True,
-        extra={"X-XA-Expected-Channel": channel, "X-XA-Consumption-Key-Id": key_id},
-    )
+def send(read, model, *, personal, key_id, channel, authorization, stream, max_tokens, prompt):
+    if not (personal and key_id and channel and authorization):
+        raise ValueError("Expected a reviewed personal Key, channel and authorization")
+    body = dict(model=model, stream=stream, max_tokens=max_tokens, messages=[dict(role="user", content=prompt)])
+    return read("/v1/messages", body, key=personal, stream=stream, extra={
+        "X-XA-Expected-Key-Id": key_id, "X-XA-Expected-Channel": channel,
+        "X-XA-Expected-Authorization": authorization,
+    })
 
 
 def verify_delivery(row, *, mid, user, key, model, channel):

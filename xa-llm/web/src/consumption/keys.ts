@@ -196,7 +196,7 @@ export function resolution(
   groups: ConsumptionGroup[],
   keys: PersonalKey[],
   model: string,
-  protocol: NativeProtocol,
+  protocol: NativeProtocol | undefined,
   group?: string,
   keyId?: string,
   channel?: string
@@ -244,7 +244,11 @@ export function eligible(key: PersonalKey, choices: Choices, model: string) {
 }
 export function playgroundChannel(key: PersonalKey, choices: Choices, model: string) {
   const channel = eligible(key, choices, model);
-  return channel && supports(choices[channel], model) ? channel : undefined;
+  return channel &&
+    (supports(choices[channel], model) ||
+      supports(choices[channel], model, "openai_responses"))
+    ? channel
+    : undefined;
 }
 function newSnapshot() {
   const fixed = inject(consumptionGroupsKey, false);
@@ -401,7 +405,8 @@ export function useKeys(base: string) {
         Object.keys(c.models).some(
           (m) =>
             (!models.has(m) && (!supports(c, m, "seedance") || catalog.videoEnabled)) ||
-            (supports(c, m) && !playground.has(m))
+            ((supports(c, m) || supports(c, m, "openai_responses")) &&
+              !playground.has(m))
         )
       )
     ) {

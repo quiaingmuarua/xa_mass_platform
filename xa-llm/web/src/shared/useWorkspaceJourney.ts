@@ -86,6 +86,23 @@ export function useWorkspaceJourney(options: {
   }
 
   function play(target: Destination) {
+    session.videoMode.value = !!target.video && !!consumption.fixed;
+    if (session.videoMode.value) {
+      if (
+        session.video.model !== target.model ||
+        (target.keyId && session.video.keyId !== target.keyId)
+      ) {
+        Object.assign(session.video, {
+          model: target.model,
+          keyId: target.keyId ?? "",
+          task: "",
+          prompt: ""
+        });
+      }
+      if (target.videoTask) session.video.task = target.videoTask;
+      void router.push(pagePaths.chat);
+      return;
+    }
     const c = session.current.value;
     if (
       !target.keyId &&

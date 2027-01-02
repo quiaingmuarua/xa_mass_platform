@@ -497,9 +497,9 @@ startup. Unavailable protected state prevents qualified delivery. A worker
 may still appear in a sample while prior inventory expires.
 
 Personal keys are the only client inference credentials. Platform keys
-remain valid for login and authorized administration. The Playground
-requires an owned personal key ID and the expected group channel under
-the logged-in session. Without configured personal access a catalog may
+remain valid for login and authorized administration. [Playground](../README.md#browser-playground)
+uses a personal Bearer with expected Key, channel and authorization on
+each public text request. Without configured personal access a catalog may
 be visible, but client discovery and inference are closed. XA LLM persists
 approvals, group grants and personal Key assignments in the `llm` schema
 and publishes validated authorization snapshots after commit. The independent

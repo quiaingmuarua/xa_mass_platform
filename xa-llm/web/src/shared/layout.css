@@ -423,6 +423,7 @@
     padding-inline: 5px;
   }
   .gateway-bar .credit-badge {
+    font-size: 11px;
     padding-inline: 2px;
   }
   .gateway-bar .crumb {
@@ -433,8 +434,8 @@
     padding: 3px 5px;
   }
   .gateway-bar {
-    gap: 3px;
-    padding-inline: 8px;
+    gap: 2px;
+    padding-inline: 6px;
   }
   .gateway-bar button {
     min-width: 28px;

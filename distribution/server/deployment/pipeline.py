@@ -154,7 +154,7 @@ class Pipeline:
         accepted = current.get("acceptance") or state.get("verified")
         selection = (current.get("inputs") or {}).get("acceptance", {})
         attempted = state.get("calls", {})
-        requests = [dict(r, state=attempted.get(r["entrypoint"], {}).get("status", "not_sent"))
+        requests = [dict(r, state=attempted.get(r["format"], {}).get("status", "not_sent"))
                     for r in selection.get("requests", [])]
         return dict(verified=bool(accepted), cleanup=state.get("cleanup"),
                     channel=selection.get("channel"), group=selection.get("group"), requests=requests,

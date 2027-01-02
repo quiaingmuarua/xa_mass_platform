@@ -89,7 +89,7 @@ def _one(rows, **expected):
 def verify_history(row, line):
     """Full parity of both views and metering evidence for controlled acceptance."""
     actual = line["call"]
-    for field in ("messageId","entrypoint","outcome","userId","consumptionKeyId","model","workerId",
+    for field in ("messageId","entrypoint","streaming","nativeStop","outcome","userId","consumptionKeyId","model","workerId",
                   "provider","requestedApiProvider","actualApiProvider","appliedDefinitionRevision",
                   "startedAt","finishedAt","tokens","receiptVerified","terminalWritten","writeFailed"):
         if row[field] != actual[field]:
@@ -101,15 +101,15 @@ def verify_history(row, line):
         raise ValueError("Incomplete historical evidence")
 
 
-def verify_execution(row, *, entry, maker, channel, upstream, since):
+def verify_execution(row, *, streaming, maker, channel, upstream, since):
     """Check execution coordinates reported by an administrator view."""
-    if (not channel or row["entrypoint"] != entry or row["modelProvider"] != maker
+    if (not channel or row["entrypoint"] != "native" or row["modelProvider"] != maker
             or row["actualApiProvider"] != channel
             or type(row["appliedDefinitionRevision"]) is not int or row["appliedDefinitionRevision"] < 1
             or row["upstreamRequestModel"] != upstream or not row["upstreamModel"]
             or not since <= row["startedAt"] <= row["finishedAt"]
             or not row["workerId"] or not row["provider"]
-            or entry == "playground" and row["streaming"] is not True
+            or row["streaming"] is not streaming
             or row["streaming"] is True and row["nativeStop"] is not True):
         raise ValueError("Incomplete or mismatched execution")
 
@@ -128,19 +128,19 @@ def _journey(calls, reads, fetch, activated_at, *, persistent=False):
     """Check two user-provided Message IDs using only administrator reads. Never copy the rows."""
     definitions = reads["/llm/supply/definitions"]
     if not calls or len(calls) != 2 or len(set(calls)) != 2:
-        raise ValueError("Expected distinct Native and Playground Message IDs")
+        raise ValueError("Expected distinct Messages JSON and SSE Message IDs")
     since = round(datetime.fromisoformat(activated_at.replace("Z","+00:00")).timestamp() * 1000)
     policy = reads["/llm/consumption/groups"]
     owner = None
     selected = {}
     identities = []
-    for entry, mid in zip(("native", "playground"), calls):
+    for entry, mid in zip(("json", "sse"), calls):
         if not re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", mid):
             raise ValueError("Invalid Message ID")
         page = fetch("/llm/usage?scope=global&messageId=" + mid, "Usage " + entry)
         if page["scope"] != "global" or page["enabled"] is not True:
             raise ValueError("Missing Usage")
-        row = _one(page["recent"], messageId=mid, entrypoint=entry, outcome="completed",
+        row = _one(page["recent"], messageId=mid, entrypoint="native", outcome="completed",
                    gatewayStatus=200, upstreamStatus=200)
         if persistent:
             from uuid import UUID
@@ -172,10 +172,10 @@ def _journey(calls, reads, fetch, activated_at, *, persistent=False):
         if (row["writeFailed"] is not False or
                 any(row[k] is not True for k in ("submitted", "receiptVerified", "terminalWritten"))):
             raise ValueError("Incomplete delivery")
-        verify_execution(row, entry=entry, maker=maker, channel=channel, upstream=upstream, since=since)
+        verify_execution(row, streaming=entry=="sse", maker=maker, channel=channel, upstream=upstream, since=since)
         if row["finishedAt"] > page["snapshotAt"]:
             raise ValueError("Delivery is outside the observed snapshot")
-    return {"verifiedCalls": ["native", "playground"],
+    return {"verifiedCalls": ["json", "sse"],
             **({"callIds":identities} if persistent else {}),
             "journeySha256": hashlib.sha256(json.dumps(calls).encode()).hexdigest()}
 
@@ -494,7 +494,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--check-nginx", action="store_true")
     parser.add_argument("--llm-deployment", type=Path, help="Verify both sites and LLM reads against this deployment.json")
-    parser.add_argument("--llm-calls", nargs=2, metavar=("NATIVE_ID", "PLAYGROUND_ID"),
+    parser.add_argument("--llm-calls", nargs=2, metavar=("JSON_ID", "SSE_ID"),
                         help="Two successful calls from one ordinary member and personal Key after activation")
     args = parser.parse_args(argv)
     if bool(args.llm_deployment) != bool(args.llm_calls):

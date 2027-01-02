@@ -142,7 +142,7 @@ function startChat(model: string, identity = groupId.value) {
       memberships.value,
       keys.value,
       model,
-      "anthropic_messages",
+      undefined,
       identity,
       pinned
     );
@@ -167,6 +167,11 @@ function startChat(model: string, identity = groupId.value) {
       journey.createFor({
         model,
         destination: "playground",
+        protocol: Object.values(result.offers[0].channels).some((c) =>
+          supports(c, model)
+        )
+          ? "messages"
+          : "responses",
         group: result.offers[0].groupIdentity
       });
       return;
@@ -183,7 +188,13 @@ function startChat(model: string, identity = groupId.value) {
     selection.value || undefined
   );
   if (decision.state === "create-key") {
-    journey.createFor({ model, destination: "playground" });
+    journey.createFor({
+      model,
+      destination: "playground",
+      protocol: decision.channels.some((id) => supports(choices.value[id], model))
+        ? "messages"
+        : "responses"
+    });
   } else if (decision.state === "ready") {
     emit("use", model, decision.keyId, decision.channel);
   } else if (decision.state === "choose-key") {
@@ -218,7 +229,7 @@ function selectGroup(event: Event) {
   if (route.query.group || route.query.keyId) void router.replace("/llm/");
 }
 const chatOptions = computed(() =>
-  resolution(includedGroups.value, keys.value, activeChat.value, "anthropic_messages")
+  resolution(includedGroups.value, keys.value, activeChat.value, undefined)
 );
 function chatAs(id: string) {
   const selected = chatOptions.value.matches.find((k) => k.keyId === id);
@@ -286,7 +297,7 @@ const models = computed(() => {
         props.catalog.modelProfiles?.[id]
       ),
       allowed: grants.has(id),
-      playground: (!fixed || hasMessages) && !responses && playground.has(id),
+      playground: (!fixed || hasMessages || hasResponses) && playground.has(id),
       responses,
       hasResponses,
       channel
@@ -515,7 +526,7 @@ function guide(
           <span>{{
             [
               m.hasResponses ? "Codex" : "",
-              m.playground ? "Claude Code" : "",
+              m.playground && !m.responses ? "Claude Code" : "",
               m.video ? "Seedance" : ""
             ]
               .filter(Boolean)
@@ -573,6 +584,20 @@ function guide(
               >本组免费</span
             >
             <button
+              v-if="fixed && m.video"
+              class="llm-button primary-action"
+              @click="
+                journey.play({
+                  model: m.id,
+                  keyId: selection || undefined,
+                  group: groupId || undefined,
+                  video: true
+                })
+              "
+            >
+              生成视频
+            </button>
+            <button
               v-if="m.playground"
               class="llm-button primary-action"
               :disabled="busy || !!error"
@@ -614,6 +639,9 @@ function guide(
               journey.createFor({
                 model: activeChat,
                 destination: 'playground',
+                protocol: Object.values(g.channels).some((c) => supports(c, activeChat))
+                  ? 'messages'
+                  : 'responses',
                 group: g.groupIdentity
               })
             "

@@ -760,15 +760,15 @@ class InterruptedDeployment(unittest.TestCase):
                     flow.Pipeline(cfg).run()
             before = list(calls)
             op = read_json(cfg.op)
-            op["memberJourney"] = dict(calls={"native": {"status": "sent_or_unknown"}}, cleanup="required")
+            op["memberJourney"] = dict(calls={"json": {"status": "sent_or_unknown"}}, cleanup="required")
             op["inputs"] = dict(
                 acceptance=dict(
                     userId="smoke",
                     group="lab",
                     channel="test",
                     requests=[
-                        dict(entrypoint=entry, model=entry, maximumCalls=1)
-                        for entry in ("native", "playground")
+                        dict(entrypoint="native", format=entry, model=entry, maximumCalls=1)
+                        for entry in ("json", "sse")
                     ],
                 )
             )
@@ -1105,10 +1105,10 @@ class CallSelectionTest(unittest.TestCase):
         self.activation = dict(operationId="one", activatedAt="2026-01-01T00:00:00+00:00")
         self.users = [dict(userId="member", hasAccessKey=False, enabled=True, role="member",effectivePermissions=["chat.use"],projectIds=["chat"])]
         self.rows = [
-            dict(callId=entry, call=dict(entrypoint=entry, startedAt=1767225600000, userId="member",
+            dict(callId=entry, call=dict(entrypoint="native", startedAt=1767225600000, userId="member",
                                         consumptionKeyId="private-key", messageId="message-" + entry,
-                                        streaming=True, model="flash", actualApiProvider="direct"))
-            for entry in ("playground", "native")
+                                        streaming=entry=="sse", model="flash", actualApiProvider="direct"))
+            for entry in ("sse", "json")
         ]
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -1122,20 +1122,20 @@ class CallSelectionTest(unittest.TestCase):
 
     def test_proposal_is_not_consent_and_is_bound_to_activation_and_exact_persisted_rows(self):
         calls, proposal = self.select()
-        self.assertEqual(["message-native", "message-playground"], calls)
-        result = dict(callIds=["native", "playground"])
+        self.assertEqual(["message-json", "message-sse"], calls)
+        result = dict(callIds=["json", "sse"])
         with self.assertRaises(Problem) as problem:
             confirm_calls(self.activation, proposal, result, None)
         report = problem.exception.fields
         self.assertEqual(("pending_acceptance", "CONFIRM_CALLS"), (report["status"], report["code"]))
         self.assertNotIn("private-key", str(report))
-        self.assertNotIn("message-native", str(report))
+        self.assertNotIn("message-json", str(report))
         choice = [report["actual"]["confirmation"]]
         confirm_calls(self.activation, proposal, result, choice)
         with self.assertRaises(Problem):
             confirm_calls(dict(self.activation, operationId="two"), proposal, result, choice)
         with self.assertRaises(Problem):
-            confirm_calls(self.activation, proposal, dict(callIds=["other", "playground"]), choice)
+            confirm_calls(self.activation, proposal, dict(callIds=["other", "sse"]), choice)
         self.assertFalse(self.path.exists())
 
     def test_only_one_complete_member_pair_is_eligible(self):
@@ -1146,19 +1146,19 @@ class CallSelectionTest(unittest.TestCase):
         self.rows.append(self.rows[0])
         with self.assertRaises(Problem):
             self.select()
-        chosen = ["message-native", "message-playground"]
+        chosen = ["message-json", "message-sse"]
         self.assertEqual((chosen, None), self.select(chosen))
 
-    def test_missing_playground_is_distinguished_from_a_missing_native_call(self):
+    def test_missing_sse_is_distinguished_from_a_missing_json_call(self):
         self.rows.pop(0)
         with self.assertRaises(Problem) as problem:
             self.select()
-        self.assertEqual({"native": 1, "playground": 0},
+        self.assertEqual({"json": 1, "sse": 0},
                          problem.exception.fields["actual"]["recentCandidates"])
 
     @unittest.skipUnless(sys.platform == "linux", "requires POSIX file modes")
     def test_previous_private_file_cannot_authorize_a_new_activation(self):
-        atomic(self.path, dict(operationId="one", native="first", playground="second"))
+        atomic(self.path, dict(operationId="one", json="first", sse="second"))
         self.assertEqual((["first", "second"], None), self.select())
         self.activation["operationId"] = "two"
         self.assertIsNotNone(self.select()[1])

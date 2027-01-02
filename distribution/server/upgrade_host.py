@@ -867,7 +867,7 @@ def cmd_accept(paths: HostPaths, args: argparse.Namespace) -> None:
     if (not isinstance(llm, dict) or checks != deployment["activation"].get("llmChecks")
             or llm.get("llmChecks") != checks
             or llm.get("platformDiscoveryDenied") is not True
-            or llm.get("verifiedCalls") != ["native", "playground"]
+            or llm.get("verifiedCalls") != ["json", "sse"]
             or ("remote-management" in checks and
                 (type(llm.get("registeredManagers")) is not int or llm["registeredManagers"] < 1))
             or ("remote-supply" in checks and llm.get("reviewedSupply") is not True)

@@ -11,22 +11,22 @@ import { directorySchema } from "../supply/definitions";
 import type { Endpoints } from "../supply/definitions";
 import { modelIds, mappings } from "../shared/protocols";
 import type { Action } from "../supply/managed";
-import { usagePreview } from "./usageHistory";
+import { usagePreview, interval } from "./usageHistory";
 import { previewUsage } from "../usage/preview";
 import type { Demo } from "./data";
 import { previewPrice, previewReference, planLibrary, exportLibrary } from "./library";
 import { libraryPath } from "../reference/library";
 import schema from "../reference/model-library.schema.json";
-import { consumptionRate, componentAmount, trim, type Price } from "../shared/pricing";
+import type { Price } from "../shared/pricing";
+import { reviewVideo, videoModel } from "./videos";
 import { createGroupPolicy, memberAccess } from "./groupPolicy";
 import { simulationSchema } from "./meter";
 import type { Diagnostics } from "../chat/source";
-import type { PersonalKey } from "../consumption/keys";
 
 export const groupActions = {
   confirm: "/consumption/confirm",
   simulate: "/consumption/simulate",
-  reserve: "/usage/videos/reservation-preview",
+
   restore: (id: string) => "/keys/" + id + "/restore"
 };
 function cloneJson<T>(value: T): T {
@@ -109,6 +109,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
     if (!login?.enabled) throw new WorkspaceApiError("unauthorized", 401);
     const subject = demoDirectory().resolveCaller(actor, "chat");
     const userId = subject.userId;
+    demo.videos.advance();
     const manager = can(subject, "projects.manage"),
       agent = can(subject, "chat.customers.view");
     if (pathname === "/invitations" || pathname.startsWith("/invitations/")) {
@@ -546,7 +547,6 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       });
     }
 
-    const videoModel = "doubao-seedance-2-0-fast-260128";
     if (pathname === "/usage/videos/prices" && !body && manager) {
       return {
         version: "preview",
@@ -562,133 +562,26 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
         }
       };
     }
-    const hold = demo.fixedGroups && pathname === groupActions.reserve;
-    if ((pathname === "/usage/videos/quote" || hold) && body) {
-      const key = (demo.consumer(userId, "/keys") as PersonalKey[]).find(
-        (k) => k.keyId === keyId
+    if (pathname === "/usage/videos/quote" && body)
+      return reviewVideo(demo, userId, keyId, body).quote;
+    if (pathname === "/usage/videos/submit" && body)
+      return cloneJson(await demo.videos.submit(demo, userId, keyId, body, signal));
+    if (body && /^\/usage\/videos\/cgt-[a-f0-9]{32}\/cancel$/.test(pathname))
+      return cloneJson(demo.videos.cancel(userId, pathname.split("/")[3]));
+    if (!body && pathname === "/usage/videos/summary")
+      return demo.videos.summary(
+        userId,
+        interval(new URLSearchParams(queryString), Date.now())
       );
-      const group = demo.groups.groupFor(userId, key?.groupIdentity);
-      if (
-        !group?.channels.video?.videoEnabled ||
-        !demo
-          .choicesFor(userId, group)
-          .video?.modelsByProtocol?.seedance?.includes(videoModel) ||
-        key?.assignments.ByteDance !== "video" ||
-        key.enabled === false ||
-        key.expired
-      )
-        throw new WorkspaceApiError("key_required", 403);
-      if (
-        body.model !== videoModel ||
-        body.duration !== 4 ||
-        body.ratio !== "16:9" ||
-        body.resolution !== "480p" ||
-        (body.content as { type: string }[])[0].type !== "text" ||
-        (!demo.fixedGroups && group.chargeCredits)
-      )
-        throw new WorkspaceApiError("video_price_unavailable", 503);
-      const reservedPoints = group.chargeCredits
-        ? componentAmount(
-            consumptionRate("37", group.channels.video.multiplier),
-            40595
-          )!
-        : "0";
-      const version = demo.fixedGroups ? demo.authorization(userId) : "preview";
-      if (hold) {
-        if (body.version !== version || reservedPoints === "0")
-          throw new WorkspaceApiError("revision_conflict", 409);
-        demo.meter.reserveVideo(userId, key, reservedPoints, signal);
-      }
-      return {
-        version,
-        upstreamModel: videoModel,
-        currency: "CNY",
-        resolution: "480p",
-        ratio: "16:9",
-        videoInput: false,
-        draft: false,
-        inputSecondsLimit: 0,
-        outputSecondsLimit: 4,
-        automaticDuration: false,
-        pixels: 428544,
-        minimumTokens: 0,
-        estimatedTokens: 40595,
-        unitPricePoints: "37",
-        groupName: group.name,
-        multiplier: group.channels.video.multiplier,
-        groupIdentity: group.groupIdentity,
-        mode:
-          trim(group.channels.video.multiplier) === "0"
-            ? "free"
-            : group.chargeCredits
-              ? "paid"
-              : "observation_only",
-        reservedPoints
-      };
-    }
-    if (
-      (pathname === "/usage/videos" ||
-        pathname.match(/^\/usage\/videos\/cgt-[a-f0-9]{32}$/)) &&
-      !body
-    ) {
-      const query = new URLSearchParams(queryString);
-      const global = query.get("scope") === "global";
-      const model = "doubao-seedance-2-0-fast-260128";
-      const demoKeys = demo.consumer(userId, "/keys") as PersonalKey[];
-      const candidates = demoKeys.filter(
-        (k) =>
-          demo.choicesFor(userId, demo.groups.groupFor(userId, k.groupIdentity))[
-            k.assignments.ByteDance
-          ]?.models[model] === "ByteDance"
-      );
-      const items = candidates
-        .map((key, index) => ({
-          id: "cgt-" + key.keyId.replaceAll("-", ""),
-          keyId: key.keyId,
-          model,
-          channel: key.assignments.ByteDance,
-          status: "succeeded",
-          submittedAt: Date.now() - (90 + index) * 1000,
-          createdAt: Math.floor(Date.now() / 1000) - 90 - index,
-          updatedAt: Math.floor(Date.now() / 1000) - 30 - index,
-          billing: "legacy",
-          lateEvidence: false,
-          deleted: false,
-          completionTokens: 50638,
-          totalTokens: 50638,
-          details: {
-            duration: 4,
-            resolution: "480p",
-            ratio: "16:9",
-            generate_audio: false
-          },
-          ...(global
-            ? { userId, host: demo.managed().hostKey, instance: "video-01" }
-            : {})
-        }))
-        .filter((row) =>
-          [
-            ["model", model],
-            ["status", row.status],
-            ["billing", row.billing],
-            ["key", row.keyId],
-            ["host", row.host],
-            ["instance", row.instance]
-          ].every(([name, v]) => !query.has(name!) || query.get(name!) === v)
-        );
-      if (pathname !== "/usage/videos")
-        return items.find((r) => pathname.endsWith("/" + r.id));
-      return {
-        canWaive: false,
-        total: items.length,
-        items: items.slice(
-          ((Number(query.get("page")) || 1) - 1) * 25,
-          (Number(query.get("page")) || 1) * 25
+    if (!body && /^\/usage\/videos(?:\/cgt-[a-f0-9]{32}(?:\/media)?)?$/.test(pathname))
+      return cloneJson(
+        demo.videos.read(
+          userId,
+          pathname,
+          new URLSearchParams(queryString),
+          demo.managed().hostKey
         )
-      };
-    }
-    if (pathname.startsWith("/usage/videos/") && pathname.endsWith("/media") && !body)
-      return {};
+      );
     if (pathname === "/credits" && !body) {
       const group = demo.groups.groupFor(userId);
       return {

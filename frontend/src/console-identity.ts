@@ -67,7 +67,7 @@ export function createConsoleIdentity(
   }
   const remember = (key: Login | null, id?: string) => {
     accessKey = key;
-    setSessionAccessKey(key);
+
     try {
       const saved =
         source instanceof MockUserDirectorySource
@@ -75,6 +75,7 @@ export function createConsoleIdentity(
           : typeof key === "string"
             ? key
             : null;
+      setSessionAccessKey(key, saved);
       if (saved) storage?.setItem(accessKeyStorageKey, saved);
       else storage?.removeItem(accessKeyStorageKey);
     } catch {

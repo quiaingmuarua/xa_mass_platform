@@ -58,7 +58,7 @@ def plan(cfg, previous, doc, auto, batch=None, *, grant=None):
             need(
                 canonical(doc["acceptance"]) == canonical(xa_llm_probe.requests(cfg)),
                 "CALL_AUTHORIZATION",
-                "Authorize exactly one request per configured entrypoint for this operation.",
+                "Authorize one Messages JSON request and one SSE request for this operation.",
             )
         if batch:
             batch_checks_upgrade.validate(doc["batchChecks"], template["batchChecks"])

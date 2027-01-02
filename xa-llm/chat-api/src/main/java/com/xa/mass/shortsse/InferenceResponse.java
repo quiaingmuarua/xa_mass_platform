@@ -197,13 +197,16 @@ abstract class InferenceResponse {
         String detail = switch (reason) {
             case "key_paused" -> "Resume the personal API key before use.";
             case "key_expired" -> "The personal API key has expired.";
-            case "key_required" -> "Use a valid personal API key as a Bearer token, or select one in Playground.";
-            case "unexpected_selector" -> "Use the personal API key without a Playground key selector.";
+            case "key_required" -> "Use a valid personal API key as a Bearer token.";
+            case "unexpected_selector" -> "Use the personal API key without a key selector.";
             case "group_required" -> "Ask an administrator to assign your account to a model group.";
             case "group_disabled" -> "Your model group is disabled.";
             case "channel_required" -> "Select an available channel for this maker on your personal API key.";
             case "model_not_granted" -> "Check the models allowed for your personal key's selected channel.";
             case "protocol_mismatch" -> "Select a channel that supports this API protocol.";
+            case "invalid_expectation" -> "Send one expected key, channel and authorization together.";
+            case "key_mismatch" -> "The personal key does not match the selected key.";
+            case "authorization_changed" -> "Refresh your consumption permissions before submitting.";
             case "channel_changed" -> "Refresh the selected key and channel before submitting.";
             case "channel_denied" -> "Your key or channel access changed. Check your current assignments.";
             default -> null;

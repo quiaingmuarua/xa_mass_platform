@@ -1,4 +1,4 @@
-import { quoteSchema, receiptSchema } from "@/llm/usage/video";
+import { quoteSchema, receiptSchema } from "@/llm/shared/video";
 import { services } from "@/llm/shared/agents";
 import { businessSchema } from "@/llm/usage/business";
 import { reportSchema, historySchema, healthSchema } from "@/llm/usage/history";
@@ -233,7 +233,6 @@ describe("xa-llm/web OpenAPI contract proof", () => {
       ["/api/v1/llm/customers/history", "get"],
       ["/api/v1/llm/customers/statistics", "get"],
       ["/api/v1/llm/customers/export", "get"],
-      ["/api/v1/llm/playground/messages", "post"],
       ["/api/v1/llm/supply/approvals", "post"],
       ["/api/v1/llm/supply/approvals/remove", "post"],
       ["/api/v1/llm/supply/channels", "post"],

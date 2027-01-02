@@ -152,7 +152,7 @@ def verify_browser(fixture, ui, run, http, alice, model_key, send, funds, reques
     def fetch(path, headers=None, data=None, method=None, tab=page):
         return tab.evaluate("""async ({path, headers, data, method})=>{
             const r=await fetch('/api/v1'+path,{headers:{'Content-Type':'application/json',...headers},
-               method:method??(data?'POST':'GET'),body:data?JSON.stringify(data):undefined})
+               method:method??(data?'POST':'GET'),credentials:headers?.Authorization?'omit':'same-origin',body:data?JSON.stringify(data):undefined})
             const text=await r.text()
             return {status:r.status,body:r.headers.get('content-type')?.includes('json')&&text?JSON.parse(text):null}
         }""", dict(path=path, headers=headers, data=data, method=method))
@@ -247,7 +247,8 @@ def verify_browser(fixture, ui, run, http, alice, model_key, send, funds, reques
     kid = issued["key"]["keyId"]
     require(send(model_key, stream=False)[0] == 200 and send(issued["token"], stream=False)[0] == 200,
             "Session-only owner cannot call with existing and newly issued keys")
-    result = fetch("/llm/playground/messages", {**google, "X-XA-Consumption-Key-Id": kid, "X-XA-Expected-Channel": "remote-b"},
+    result = fetch("/llm/v1/messages", {"Authorization": "Bearer "+issued["token"], "X-XA-Expected-Key-Id":kid,
+                   "X-XA-Expected-Authorization":access["authorization"], "X-XA-Expected-Channel":"remote-b"},
                    dict(request, model="flash", stream=False))
     require(result["status"] == 200, "Session Playground failed")
     def spent():

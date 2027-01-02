@@ -254,7 +254,7 @@ class ChatUpgradeTest(unittest.TestCase):
         target = dict(version="4.30.0", commit="a"*40, activatedAt=deployment["activation"]["activatedAt"],
                       runtimePid="123", archiveSha256=args.sha256, recoveryPoint=backup.name)
         good = dict(verifiedAt=mod.utc_now(), target=target, passed=True, failures=[],
-                    nginx={"ok": True}, llm=dict(passed=True, platformDiscoveryDenied=True, verifiedCalls=["native","playground"],
+                    nginx={"ok": True}, llm=dict(passed=True, platformDiscoveryDenied=True, verifiedCalls=["json","sse"],
                                   journeySha256="f"*64, registeredManagers=2, reviewedSupply=True,
                                   llmChecks=deployment["activation"]["llmChecks"]))
         if not management:

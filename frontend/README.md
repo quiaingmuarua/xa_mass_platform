@@ -783,8 +783,8 @@ DeepSeek balances and the optional reference. All preview inputs are local.
 ## Chat conversations
 
 In [personal mode](../xa-llm/README.md#personal-api-keys), open **个人 API Key**
-at `/llm/keys`. Only issuance displays a token. Selecting an owned ID in Playground
-uses the platform login and the private workspace Messages operation. Changing keys
+at `/llm/keys`. Only issuance or reset displays a token. Playground
+accepts that secret by explicit handoff or paste and uses a personal Bearer. Changing keys
 after a turn starts a new conversation. Usage shows the historical selection and
 qualified delivery. Administrators assign groups under **用户与授权** and approve remote
 bindings under **高级管理 → API 渠道**.
@@ -809,16 +809,17 @@ contract above.
 3. Select another group's Key or create one to use its service. Each Key
    keeps its original group for life. **消费总览** groups actual simulated
    debits by model, group or Key. Open **调用明细** for the historical prices.
-   In the video guide, a quote by itself holds no funds. Try the separate
-   reservation preview with a 480p, 4-second, 16:9 text request. Changing the
-   parameters or leaving the page releases the simulated hold.
+   In **Playground → 视频生成**, quote a 480p, 4-second, 16:9 text request.
+   Only confirmation creates a task and holds funds. Refresh to recover
+   the same task. Check the settled debit, then cancel another queued task
+   and verify release. The preview and download use a fixed silent sample.
 4. Change the DeepSeek route as administrator. Alice confirms the destination
    once for this maker in this group. Other makers and groups remain usable.
    Remove and re-add Alice. Restore one Key and check that its siblings
    still require individual confirmation.
 
-Reload preserves the tab's business snapshot and clears conversations,
-drafts, credentials on display and login-scoped selections. Use the explicit
+Reload preserves the tab's business snapshot and the current login's visible
+history and drafts. Secrets, tool data and running tasks are never restored. Use the explicit
 demo reset to start over. Replacing an incompatible earlier snapshot requires
 confirmation.
 
@@ -852,17 +853,16 @@ The [Desktop mapping contract](../xa-llm/deployment/README.md#desktop-mappings)
 explains activation and rollback. Revoking a key clears its selection in
 open conversations. Choose another explicitly. Usage preserves past details.
 
-Select **Playground** or follow `/chat` to `/llm/playground`. Requests use the platform
-identity and native Messages. Select a model in the header. The visible diagnostics
-include the request and Worker IDs when present, client timing, token counts and
-stop reason. Expand the execution details or open personal Usage for a recorded
-Message ID. Only a stream ending in message_stop can complete a turn.
-**停止接收** closes the reader and preserves the visible prefix. The browser cannot
-infer Worker termination after that point.
+Select **Playground** or follow `/chat` to `/llm/playground`. Choose a personal
+Key and an authorized protocol. [Browser Agent](../xa-llm/web/README.md#playground)
+runs locally using the public Messages or Responses API. Enter a prompt for
+one call or opt into tools for a multi-step task. Check each Message ID in
+personal Usage. **停止接收** preserves visible text and stops subsequent steps.
+The browser cannot infer Worker termination from cancellation.
 
-Switching conversations or tabs preserves drafts and active requests in this login.
-Refresh and logout clear in-memory history. The Playground sends up to eight preceding
-complete pairs and 256 KiB of UTF-8 text including a new question of up to 64 KiB.
+The tab keeps drafts and visible history across refresh. Enter the personal
+secret again to continue. Logout clears this login's records. Each turn uses
+up to eight preceding complete turns, a question up to 64 KiB and a 256 KiB context.
 These text limits apply to Playground. The [Messages API](../xa-llm/README.md#messages-input-admission)
 counts the complete JSON request and defaults to 4 MiB per request and 32 MiB in flight.
 For local UI development run `pnpm dev:chat` in `frontend` and open

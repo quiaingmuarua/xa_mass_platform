@@ -14,7 +14,7 @@ from simulator_proof import Simulator
 from candidate_host import stop_process
 
 
-def approve_and_exercise(root, jar, stack, http, admin, *, browser_check=True):
+def approve_and_exercise(root, jar, stack, http, admin, *, browser_check=True, source_client=None):
     def api_request(url, route, body=None, method=None, key=None, **kwargs):
         assert route.startswith("/api/v1/")
         if method == "POST" and body is None:
@@ -138,7 +138,7 @@ http {{
     review = read("/consumption/groups/review", assignment)
     read("/consumption/groups", dict(**assignment, confirmation=review["confirmation"]))
     auth = read("/consumption", key=alice)["authorization"]
-    personal = read(
+    issued = read(
         "/keys",
         dict(
             name="Installed proof",
@@ -146,11 +146,13 @@ http {{
             authorization=auth,
         ),
         key=alice,
-    )["token"]
-    options = dict(channel="remote-a", login=alice, personal=personal, stream=True, max_tokens=16, prompt="proof")
-    native = send(read, "native", "flash", key_id=None, **options)
-    (call,) = read("/usage?messageId=" + native, key=alice)["recent"]
-    play = send(read, "playground", "flash", key_id=call["consumptionKeyId"], **options)
-    assert native and play and native != play
-    read("/keys/" + call["consumptionKeyId"] + "/revoke", dict(revision=1), key=alice, expected=204)
-    return native, play
+    )
+    key_id = issued["key"]["keyId"]
+    options = dict(channel="remote-a", personal=issued["token"], key_id=key_id, max_tokens=16, prompt="proof")
+    if source_client:
+        first, second = source_client(read, alice, options, auth)
+    else:
+        first, second = (send(read, "flash", authorization=auth, stream=mode, **options) for mode in (False, True))
+    assert first and second and first != second
+    read("/keys/" + key_id + "/revoke", dict(revision=1), key=alice, expected=204)
+    return first, second

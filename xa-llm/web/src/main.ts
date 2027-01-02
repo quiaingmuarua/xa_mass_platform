@@ -59,6 +59,7 @@ async function start() {
     app.provide(previewModeKey, true);
     app.provide(consumptionGroupsKey, {
       ...groupActions,
+      video: defineAsyncComponent(() => import("./chat/VideoPlayground.vue")),
       editor: defineAsyncComponent(() => import("./consumption/ConsumptionGroups.vue")),
       overview: defineAsyncComponent(() => import("./usage/AccountOverview.vue"))
     });

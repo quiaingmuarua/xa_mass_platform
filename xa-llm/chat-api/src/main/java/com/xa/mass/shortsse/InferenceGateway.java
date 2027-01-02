@@ -8,13 +8,12 @@ import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.worker.javase.ApiProviderConfig;
 import com.xa.mass.worker.javase.Consumption;
 import com.xa.mass.worker.javase.MessagesModelToken;
+import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.util.Collections;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.web.server.ResponseStatusException;
@@ -44,7 +43,29 @@ final class InferenceGateway {
         return token.replace(raw, target);
     }
 
-    void handle(TaskCaller caller, HttpServletRequest request, InferenceResponse output, boolean playground, String maker)
+    // Optional fail-closed preconditions. Never use caller-supplied IDs to select a credential.
+    record Expected(String channel, String authorization) {
+        private static String single(HttpServletRequest request, String name) {
+            var values = request.getHeaders(name);
+            if (!values.hasMoreElements()) return null;
+            String value = values.nextElement();
+            if (value.isBlank() || value.contains(",") || values.hasMoreElements())
+                throw new Failure(403, "invalid_expectation");
+            return value;
+        }
+
+        static Expected read(HttpServletRequest request, String authenticatedKey) {
+            String id = single(request, "X-XA-Expected-Key-Id");
+            String channel = single(request, "X-XA-Expected-Channel");
+            String authorization = single(request, "X-XA-Expected-Authorization");
+            if (id == null && channel == null && authorization == null) return null;
+            if (id == null || channel == null || authorization == null) throw new Failure(403, "invalid_expectation");
+            if (!id.equals(authenticatedKey)) throw new Failure(403, "key_mismatch");
+            return new Expected(channel, authorization);
+        }
+    }
+
+    void handle(TaskCaller caller, HttpServletRequest request, InferenceResponse output, String maker)
             throws IOException {
         var response = output.response;
         try {
@@ -56,14 +77,15 @@ final class InferenceGateway {
         }
         var call = observer == CallObserver.NOOP ? null : new MessageObservation(observer, caller.userId());
         if (call != null) {
-            call.entrypoint = output.responses ? "responses" : playground ? "playground" : maker == null ? "native" : "desktop";
+            call.entrypoint = output.responses ? "responses" : maker == null ? "native" : "desktop";
             call.desktopModelProvider = maker;
             output.observation = call;
         }
         try {
-            var scope = ConsumptionController.resolve(channel.consumption, caller, request, playground, call);
+            var scope = ConsumptionController.resolve(channel.consumption, caller, request, false, call);
+            var expected = Expected.read(request, scope.key().keyId());
             var desktop = maker == null ? null : ClientModels.desktop(scope, maker);
-            execute(caller, request, response, output, call, scope, desktop, playground);
+            execute(caller, request, response, output, call, scope, desktop, expected);
         } catch (Metering.Paused paused) {
             response.setHeader("X-XA-Metering-Retry-After",Long.toString(paused.seconds));
             output.refuse(503,"metering_unavailable");
@@ -82,7 +104,7 @@ final class InferenceGateway {
 
     private void execute(TaskCaller caller, HttpServletRequest request, HttpServletResponse response,
                          InferenceResponse output, MessageObservation call, Consumption.Scope scope,
-                         Map<String, String> desktop, boolean playground) throws IOException {
+                         Map<String, String> desktop, Expected expected) throws IOException {
         ChatResources.Model resource;
         Consumption.Selection assignment;
         boolean stream;
@@ -107,12 +129,10 @@ final class InferenceGateway {
                     output.deny(denial);
                     return;
                 }
-                assignment = channel.consumption.new Selection(caller.userId(), scope, resource.modelId(), !playground, protocol);
-                if (playground &&
-                        !Collections.list(request.getHeaders("X-XA-Expected-Channel")).equals(List.of(assignment.channel))) {
-                    output.deny("channel_changed");
-                    return;
-                }
+                assignment = channel.consumption.new Selection(caller.userId(), scope, resource.modelId(), true, protocol,
+                        expected == null ? null : expected.authorization());
+                if (expected != null && !expected.channel().equals(assignment.channel))
+                    throw new Failure(403, "channel_changed");
                 if (call != null) {
                     call.assignment = assignment;
                     call.model = resource.modelId();

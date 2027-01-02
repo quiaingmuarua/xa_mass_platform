@@ -1220,17 +1220,24 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         private volatile Route actual;
         private KeySpend held;
         private final boolean bearer;
+        private final ModelGroups.Group reviewedGroup;
+        private final long reviewedDirectory;
 
         public Selection(String owner, Scope scope, String model) {
-            this(owner,scope,model,true);
-        }
-
-        public Selection(String owner, Scope scope, String model, boolean bearer) {
-            this(owner,scope,model,bearer,ApiProviderConfig.MESSAGES);
+            this(owner,scope,model,true,ApiProviderConfig.MESSAGES);
         }
 
         public Selection(String owner, Scope scope, String model, boolean bearer, String protocol) {
+            this(owner, scope, model, bearer, protocol, null);
+        }
+
+        public Selection(String owner, Scope scope, String model, boolean bearer, String protocol, String expectedAuthorization) {
             this.bearer = bearer;
+            reviewedGroup = expectedAuthorization == null ? null : scope.group();
+            reviewedDirectory = scope.directory().revision();
+            if (expectedAuthorization != null && (reviewedGroup == null ||
+                    !authorization(reviewedGroup, scope.directory()).equals(expectedAuthorization)))
+                throw new Failure(403, "authorization_changed");
             this.protocol = protocol;
             this.owner = owner;
             this.model = model;
@@ -1251,6 +1258,11 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
                     || bearer && credential.key.secretRevision != key.secretRevision) return null;
             var fresh = new Scope(credential.key,
                     index.state.policy.forUser(owner), definitions.catalog());
+            // A tool round may outlive its reviewed group, even if the new group uses the same channel.
+            if (reviewedGroup != null && (fresh.group == null ||
+                    !reviewedGroup.groupIdentity().equals(fresh.group.groupIdentity()) ||
+                    reviewedGroup.revision() != fresh.group.revision() ||
+                    reviewedDirectory != fresh.directory().revision())) return null;
             return channel.equals(fresh.channel(model))
                     && fresh.directory().apiProviders().get(channel).supports(protocol,model) ? fresh.group : null;
         }

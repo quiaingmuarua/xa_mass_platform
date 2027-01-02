@@ -11719,86 +11719,6 @@
         "tags" : [ "Tasks" ]
       }
     },
-    "/api/v1/llm/playground/messages" : {
-      "post" : {
-        "operationId" : "playground",
-        "parameters" : [ {
-          "in" : "header",
-          "name" : "X-XA-Consumption-Key-Id",
-          "required" : true
-        }, {
-          "in" : "header",
-          "name" : "X-XA-Expected-Channel",
-          "required" : true
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "type" : "object"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "type" : "object"
-                }
-              },
-              "text/event-stream" : {
-                "schema" : {
-                  "type" : "string"
-                }
-              }
-            },
-            "description" : "Messages JSON or SSE"
-          },
-          "401" : {
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description" : "Access key is missing or invalid"
-          },
-          "402" : {
-            "description" : "Insufficient service points or personal Key daily or total debit limit reached"
-          },
-          "403" : {
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description" : "Task caller cannot access this resource or operation"
-          },
-          "429" : {
-            "description" : "Key or user concurrency, session, input or upstream rate limit"
-          },
-          "503" : {
-            "description" : "Unavailable settlement, metering, model price or execution. X-XA-Metering-Retry-After gives seconds remaining only for metering_unavailable."
-          },
-          "default" : {
-            "description" : "Request or upstream error"
-          }
-        },
-        "security" : [ {
-          "accessKey" : [ ]
-        }, {
-          "browserSession" : [ ]
-        } ],
-        "summary" : "Run Playground with an owned personal key ID and platform login",
-        "tags" : [ "messages-controller" ]
-      }
-    },
     "/api/v1/llm/supply" : {
       "get" : {
         "description" : "Managed built-in Host only. Requires projects.manage and chat.use for chat. Never retry a write or verification automatically.",
@@ -15525,9 +15445,21 @@
     },
     "/api/v1/llm/v1/messages" : {
       "post" : {
-        "description" : "Requires chat.use and the chat Project. Replies with JSON or the original Messages event stream.",
+        "description" : "Requires chat.use, the chat Project and a personal Bearer Key. Replies with JSON or the original Messages event stream.",
         "operationId" : "messages",
         "parameters" : [ {
+          "description" : "Optional personal Bearer Key ID check. Send all three X-XA-Expected headers together, once each.",
+          "in" : "header",
+          "name" : "X-XA-Expected-Key-Id"
+        }, {
+          "description" : "Reject if the selected channel has changed.",
+          "in" : "header",
+          "name" : "X-XA-Expected-Channel"
+        }, {
+          "description" : "Authorization from GET /consumption. Reject stale access before dispatch.",
+          "in" : "header",
+          "name" : "X-XA-Expected-Authorization"
+        }, {
           "description" : "Optional client conversation ID scoped to this caller and model. Does not grant access.",
           "in" : "header",
           "name" : "X-XA-Session-Id"
@@ -15731,6 +15663,18 @@
         "description" : "Requires chat.use, chat Project and a personal Bearer Key selecting an openai_responses channel. Supply model, input, stream=true and store=false. Client owns tools and history. Executable items and response.completed follow verified delivery. The optional upstream [DONE] trailer is consumed locally. No stored conversations or hosted tools.",
         "operationId" : "responses",
         "parameters" : [ {
+          "description" : "Optional personal Bearer Key ID check. Send all three X-XA-Expected headers together, once each.",
+          "in" : "header",
+          "name" : "X-XA-Expected-Key-Id"
+        }, {
+          "description" : "Reject if the selected channel has changed.",
+          "in" : "header",
+          "name" : "X-XA-Expected-Channel"
+        }, {
+          "description" : "Authorization from GET /consumption. Reject stale access before dispatch.",
+          "in" : "header",
+          "name" : "X-XA-Expected-Authorization"
+        }, {
           "description" : "Optional Provider preference for this thread",
           "in" : "header",
           "name" : "thread-id"

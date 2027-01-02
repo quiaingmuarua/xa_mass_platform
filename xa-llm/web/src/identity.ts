@@ -21,13 +21,14 @@ const current = shallowRef<ConsoleUser>();
 let accessKey: Login | undefined;
 function remember(key?: Login, id?: string) {
   accessKey = key;
-  setSessionAccessKey(key ?? null);
+
   try {
     const saved = __LLM_DEMO__
       ? demoDirectory().sessionReference(typeof key === "string" ? key : null, id)
       : typeof key === "string"
         ? key
         : null;
+    setSessionAccessKey(key ?? null, saved);
     if (saved) sessionStorage.setItem(accessKeyStorageKey, saved);
     else sessionStorage.removeItem(accessKeyStorageKey);
   } catch {

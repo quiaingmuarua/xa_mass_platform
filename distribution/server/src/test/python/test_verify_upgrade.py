@@ -105,15 +105,15 @@ class VerifyUpgradeTest(unittest.TestCase):
                    "/llm/supply/definitions": definitions, "/llm/supply/approvals": dict(approvals=[approval]),
                    "/llm/keys": [], "/llm/consumption": dict(enabled=False, channels={}, defaults={}),
                    "/llm/consumption/groups": policy, "/llm/usage": dict(enabled=True, scope="me")}
-        calls = ["private-native", "private-playground"]
-        for entry, mid in zip(("native", "playground"), calls):
-            row = dict(userId=member["userId"], messageId=mid, entrypoint=entry, model="a", modelProvider="maker",
+        calls = ["private-json", "private-sse"]
+        for entry, mid in zip(("json", "sse"), calls):
+            row = dict(userId=member["userId"], messageId=mid, entrypoint="native", model="a", modelProvider="maker",
                        upstreamRequestModel="private/upstream", upstreamModel="private-response",
                        appliedDefinitionRevision=1, consumptionKeyId="private-personal", requestedApiProvider=channel, actualApiProvider=channel,
                        provider="private-account", workerId="private-worker", gatewayStatus=200, upstreamStatus=200,
                        startedAt=1735689600000, finishedAt=1735689600050, submitted=True, receiptVerified=True,
-                       terminalWritten=True, writeFailed=False, streaming=entry=="playground",
-                       nativeStop=entry=="playground", outcome="completed")
+                       terminalWritten=True, writeFailed=False, streaming=entry=="sse",
+                       nativeStop=entry=="sse", outcome="completed")
             replies["/llm/usage?scope=global&messageId=" + mid] = dict(
                 enabled=True, scope="global", snapshotAt=1735689600060, recent=[row])
 
@@ -162,7 +162,7 @@ class VerifyUpgradeTest(unittest.TestCase):
                 check()
         fault = None
         report = check(True)
-        self.assertEqual(report["verifiedCalls"], ["native", "playground"])
+        self.assertEqual(report["verifiedCalls"], ["json", "sse"])
         self.assertEqual(report["registeredManagers"], 1)
         self.assertTrue(report["reviewedSupply"])
         # In-memory evidence alone cannot satisfy the deployment command.

@@ -337,12 +337,14 @@ class Workspace:
         expect(user.get_by_role("link", name="查看本次调用")).to_have_count(0)
         return user, token
 
-    def reopen(self, user, key_id, model):
+    def reopen(self, user, key_id, model, personal):
         # A new login has no conversation. Select the existing key explicitly
         # on the catalog, then require the new turn to keep both selections.
         user.get_by_label("模型授权范围").select_option(value=key_id)
         click(user.locator(".model-card").filter(has_text=model), "开始对话")
         expect(user.get_by_label("使用个人 Key")).to_have_value(key_id)
+        user.get_by_label("个人 Key 密钥", exact=True).fill(personal)
+        click(user, "本次使用")
 
     def order(self, user, prompt, *, model=FLASH, answer="模拟回复"):
         # Preserve the destination selected on the model card. Re-selecting it
@@ -355,7 +357,7 @@ class Workspace:
         parts = []
 
         def observe(evt):
-            if urlsplit(evt["response"]["url"]).path != "/api/v1/llm/playground/messages":
+            if evt["response"]["status"] != 200 or urlsplit(evt["response"]["url"]).path != "/api/v1/llm/v1/messages":
                 return
             request = evt["requestId"]
 
@@ -369,12 +371,18 @@ class Workspace:
 
         cdp.on("Network.responseReceived", observe)
         with user.expect_response(
-            lambda r: r.request.method == "POST" and urlsplit(r.url).path == "/api/v1/llm/playground/messages"
+            lambda r: r.request.method == "POST" and urlsplit(r.url).path == "/api/v1/llm/v1/messages"
         ) as pending:
             click(user, "发送")
         response = pending.value
-        require(response.ok and response.url == self.url + "/api/v1/llm/playground/messages"
-                and not response.request.redirected_from, "Playground origin or response")
+        require(response.ok and response.url == self.url + "/api/v1/llm/v1/messages"
+                and not response.request.redirected_from, f"Playground origin or HTTP {response.status}")
+        headers = response.request.all_headers()
+        require(headers.get("authorization","").startswith("Bearer xllm_") and
+                not {"x-api-key", "cookie", "x-xa-login", "x-xa-csrf", "x-xa-consumption-key-id"}.intersection(headers)
+                and headers.get("x-xa-expected-key-id") == user.get_by_label("使用个人 Key").input_value()
+                and headers.get("x-xa-expected-channel") and headers.get("x-xa-expected-authorization"),
+                "Playground credential isolation")
         mid = response.headers["x-xa-message-id"]
         user.get_by_text(re.compile(re.escape(answer))).first.wait_for()
         user.get_by_role("link", name="查看本次调用").wait_for()

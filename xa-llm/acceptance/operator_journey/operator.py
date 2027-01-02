@@ -5,6 +5,7 @@ from contextlib import ExitStack
 import time
 
 from archives import require
+from .agent_task import exercise as browser_agent
 from .client import BASE, DEFS, GROUPS, SUPPLY, ManagementClient, SupplyChanges
 from .consumer import Consumer, native_id
 from .customers import onboard
@@ -143,7 +144,7 @@ class Journey:
         self.me = Consumer(self, self.admin.request("/api/v1/me")["userId"], self.admin, personal, key["keyId"])
         self.sponsor = self.as_user("agentx", sponsor)
         self.manager = self.as_user("manager", manager)
-        self.alice_key = alice
+        self.alice_key, self.alice_token = alice, token
         owner = self.as_user("alice", alice)
         self.witness.add_credentials({"firstPersonal": token})
         (key,) = owner.request(BASE + "/keys")
@@ -261,7 +262,8 @@ class Journey:
         require(not self.guest.request(BASE + "/consumption")["channels"], "Unassigned consumer")
         self.guest.request(BASE + "/usage")
         self.manager.request(BASE + "/usage")
-        self.bob_login = self.as_user("bob1", self.manager.member("bob1"))
+        self.bob_key = self.manager.member("bob1")
+        self.bob_login = self.as_user("bob1", self.bob_key)
         require(not self.bob_login.usage(self.first), "Another user's call exposed")
         a(
             "/api/v1/roles",
@@ -334,34 +336,22 @@ class Journey:
     def manage(self, provider, action, **data):
         self.changes.edit(f"/instances/{provider}/{action}", draining=action == "disable", **data)
 
-    def install(self, name, channel, models, capacity, key):
-        self.changes.edit(
-            "/instances",
-            id=name,
-            apiProvider=channel,
-            models=models,
-            maxParallel=capacity,
-            apiKey="sk-fake-" + key,
-        )
-        self.manage(name, "enable")
-
     def channel(self, name, model, account):
-        info = self.changes.define(
-            "channels",
-            name,
-            displayName=name.title(),
-            addressMode="fixed",
-            authentication="bearer",
-            endpoint=ENDPOINT,
-            modelMapping={model: model.replace("lab-", "fake-")},
-        )
+        route = dict(addressMode="fixed", authentication="bearer", endpoint=ENDPOINT,
+                     modelMapping={model: model.replace("lab-", "fake-")})
+        protocols = {"anthropic_messages": route}
+        if name == "economy":
+            protocols["openai_responses"] = dict(route, endpoint=ENDPOINT.removesuffix("messages")+"responses")
+        info = self.changes.define("channels", name, displayName=name.title(), protocols=protocols)
         self.changes.edit(
             "/channels/reference",
             id=name,
             definitionId=name,
             definitionRevision=info["apiProviders"][name]["definitionRevision"],
         )
-        self.install(account, name, [model], 2, account)
+        self.changes.edit("/instances", id=account, apiProvider=name, maxParallel=2,
+                          modelsByProtocol={p:[model] for p in protocols}, apiKey="sk-fake-" + account)
+        self.manage(account, "enable")
 
     def expand(self):
         existing = self.ready({self.b: 4})
@@ -438,6 +428,7 @@ class Journey:
         self.bob = self.issue("bob1", self.bob_login, "Bob")
         self.bob.models(FLASH)
         self.bob.deny(PRO)
+        browser_agent(self, self.bob_key)
         for group, models, channel, accounts in [
             ("flash", (FLASH,), self.subscription, self.primary),
             ("basic", (FLASH,), "economy", {"free": "free"}),
@@ -633,7 +624,7 @@ class Journey:
         self.buyer = self.ui.login(self.alice_key)
         self.alice.models(FLASH, PRO, REASON)
         self.alice.send(REASON, "wallet", {"balance": "balance"})
-        self.ui.reopen(self.buyer, self.alice.key, FLASH)
+        self.ui.reopen(self.buyer, self.alice.key, FLASH, self.alice_token)
         self.order(self.buyer)
         self.manage("free", "enable")
         require(self.ready(self.fleet) == self.identities, "Recovered identity mismatch")

@@ -128,7 +128,7 @@ v5.0.0 在本机 systemd 255 下通过服务覆盖文件提供 `0400` 临时凭�
 | 阶段 | 判断依据 |
 | --- | --- |
 | 切换前 | 按[升级与验收操作](../../../distribution/server/README.md#external-host-handoff)运行预检，将 `applications` 与实际目标逐项比对。遇到旧供给、缺失开关或配置漂移就停止，按[渠道切换](../../../xa-llm/deployment/README.md#cut-over-a-host)处理。 |
-| 切换后 | 管理员能查看用户组、成员归属和已配置的供给。启用远程管理时再核对 Manager 的实际响应。普通成员能签发、发现、调用、查看用量和撤销临时 Key。核对本次启动后的 Native 和 Playground 两条回执。 |
+| 切换后 | 管理员能查看用户组、成员归属和已配置的供给。启用远程管理时再核对 Manager 的实际响应。普通成员能签发、发现、调用、查看用量和撤销临时 Key。核对本次启动后的 公开 Messages 的 JSON 与 SSE 两条独立回执。 |
 | 结束 | 任一功能无法操作、证据不足或缺少实际调用授权，均保留待验收状态及恢复点。验收通过后再归档和清理。 |
 
 首次 PG 切换启用 `acceptance.verify-after-restart`。同一部署命令先核对两次调用的实时回执和已落库明细。收到 `RESTART_VERIFICATION_REQUIRED` 后，保持入口受限，撤销并核实临时个人 Key，按实际服务名重启 Runtime。复核原 Worker 身份和连接后重跑原命令。工具核对新的运行身份、原两条历史明细及资源清单，只读复验，不重复调用模型。

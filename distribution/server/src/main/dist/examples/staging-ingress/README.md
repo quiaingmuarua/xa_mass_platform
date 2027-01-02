@@ -122,12 +122,13 @@ the collection allows POST and GET. A single task allows GET and DELETE. The
 video body limit at ingress is 8 MiB with a separate Runtime budget. The
 workspace reads `/api/v1/llm/usage/videos` and its owner-only `/{id}/media`
 operation using platform authentication. See [video service](../xa-llm/README.md#video-service).
-Key management, grants, remote approvals and Playground use platform login.
+Key management, grants and remote approvals use platform login. Playground
+sends a personal Bearer to the same public inference routes as other clients.
 The Runtime enforces [personal mode](../xa-llm/README.md#verify-member-access).
 Personal mode also accepts GET `/api/v1/llm/desktop/{modelProvider}/v1/models`
 and POST `/api/v1/llm/desktop/{modelProvider}/v1/messages`. The maker is a
 single case-sensitive ID, 1–64 ASCII letters, digits, underscores or hyphens.
-The Desktop Messages, native Messages, Playground Messages and Responses
+The Desktop Messages, native Messages and Responses
 POST routes accept bodies up to 32 MiB. Larger bodies receive HTTP 413
 with `request_too_large` for Messages and `input_limit` for Responses.
 The Runtime enforces its own input budget

@@ -27,6 +27,9 @@ public final class ResponsesController {
                     + "Supply model, input, stream=true and store=false. Client owns tools and history. "
                     + "Executable items and response.completed follow verified delivery. The optional upstream [DONE] trailer is consumed locally. No stored conversations or hosted tools.",
             parameters = {
+                @Parameter(in = ParameterIn.HEADER, name = "X-XA-Expected-Key-Id", description = "Optional personal Bearer Key ID check. Send all three X-XA-Expected headers together, once each."),
+                @Parameter(in = ParameterIn.HEADER, name = "X-XA-Expected-Channel", description = "Reject if the selected channel has changed."),
+                @Parameter(in = ParameterIn.HEADER, name = "X-XA-Expected-Authorization", description = "Authorization from GET /consumption. Reject stale access before dispatch."),
                 @Parameter(in = ParameterIn.HEADER, name = "thread-id", description = "Optional Provider preference for this thread"),
                 @Parameter(in = ParameterIn.HEADER, name = "session-id", description = "Fallback when thread-id is absent"),
                 @Parameter(in = ParameterIn.HEADER, name = "X-XA-Session-Id", description = "Fallback for other clients")
@@ -48,6 +51,6 @@ public final class ResponsesController {
     @Capability("chat.use")
     @PostMapping(value = "/api/v1/llm/v1/responses", consumes = MediaType.APPLICATION_JSON_VALUE)
     public void responses(TaskCaller caller, HttpServletRequest request, HttpServletResponse response) throws IOException {
-        gateway.handle(caller, request, new ResponsesOutput(response, gateway.mapper, budget), false, null);
+        gateway.handle(caller, request, new ResponsesOutput(response, gateway.mapper, budget), null);
     }
 }
