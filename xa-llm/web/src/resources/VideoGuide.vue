@@ -3,7 +3,7 @@ import { computed, ref, watch, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useJourney } from "../shared/journey";
 import CopyValue from "../shared/CopyValue.vue";
-import { eligible, useKeys, resolution as resolveKey } from "../consumption/keys";
+import { useKeys } from "../consumption/keys";
 import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
 import { quoteSchema, type VideoQuote } from "../shared/video";
 import type { ChatCatalog } from "../chat/source";
@@ -12,59 +12,28 @@ const props = defineProps<{ catalog: ChatCatalog; base: string; model: string }>
 const route = useRoute(),
   router = useRouter(),
   journey = useJourney();
-const {
-  keys,
-  choices,
-  fixed,
-  scope,
-  visible: groups,
-  recall,
-  remember,
-  forKey,
-  error,
-  busy,
-  load,
-  run
-} = useKeys(props.base);
+const { select, recall, remember, error, busy, load, run } = useKeys(props.base);
 const url = computed(() => props.base.replace(/\/$/, "") + "/ark/v3");
 const group = computed(() => String(route.query.group || ""));
 const selection = computed(() =>
-  resolveKey(
-    groups.value,
-    keys.value,
-    props.model,
-    "seedance",
-    group.value,
-    String(route.query.keyId || recall("seedance", group.value) || "")
-  )
+  select(props.catalog, {
+    model: props.model,
+    protocol: "seedance",
+    group: group.value,
+    keyId: String(route.query.keyId || ""),
+    channel: String(route.query.channel || "")
+  })
 );
-const ready = computed(() =>
-  fixed
-    ? selection.value.matches
-    : keys.value.filter((k) => eligible(k, choices.value, props.model))
-);
-const selected = computed(() =>
-  fixed
-    ? selection.value.key
-    : route.query.keyId
-      ? ready.value.find((k) => k.keyId === route.query.keyId)
-      : ready.value[0]
-);
+const ready = computed(() => selection.value.matches.map((r) => r.key));
+const selected = computed(() => selection.value.selected?.key);
 watch(
   selected,
   (key) => {
-    if (fixed && key) {
-      scope.value = key.groupIdentity!;
-      remember("seedance", key);
-    }
+    if (key && route.query.keyId) remember("seedance", key);
   },
   { immediate: true }
 );
-const provider = computed(() => {
-  const account = selected.value;
-  const id = account && eligible(account, forKey(account), props.model);
-  return id ? choices.value[id] : undefined;
-});
+const provider = computed(() => selection.value.selected?.choice);
 const canDraft = computed(() =>
   provider.value?.videoDraftModels?.includes(props.model)
 );
@@ -216,7 +185,13 @@ const operations = computed(() =>
   )
 );
 function changeModel(event: Event) {
-  void router.push({ query: { model: (event.target as HTMLSelectElement).value } });
+  void router.push({
+    query: {
+      model: (event.target as HTMLSelectElement).value,
+      group: group.value || undefined,
+      keyId: selected.value?.keyId || route.query.keyId
+    }
+  });
 }
 function changeKey(event: Event) {
   void router.replace({
@@ -253,7 +228,12 @@ function changeKey(event: Event) {
           <option v-if="!selected" value="" disabled>请重新选择</option>
           <option v-for="key in ready" :key="key.keyId" :value="key.keyId">
             {{ key.groupName ? key.groupName + " · " : "" }}{{ key.name }} ·
-            {{ key.keyId.slice(0, 8) }}
+            {{ key.keyId.slice(0, 8)
+            }}{{
+              ready.length > 1 && recall("seedance", group) === key.keyId
+                ? " · 最近使用"
+                : ""
+            }}
           </option>
         </select></label
       >
@@ -286,7 +266,10 @@ function changeKey(event: Event) {
     <p v-if="!catalog.videoEnabled">当前服务未装配视频能力，本账号可查看接入方法。</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
     <p v-else-if="!busy && !selected">
-      请选择有此型号和渠道权限的个人 Key。重置密钥后请更新客户端配置。
+      {{
+        selection.reason ||
+        "请选择有此型号和渠道权限的个人 Key。重置密钥后请更新客户端配置。"
+      }}
     </p>
     <div class="base">
       <span>Base URL</span><code>{{ url }}</code

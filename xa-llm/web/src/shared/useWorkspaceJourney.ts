@@ -88,13 +88,29 @@ export function useWorkspaceJourney(options: {
   function play(target: Destination) {
     session.videoMode.value = !!target.video && !!consumption.fixed;
     if (session.videoMode.value) {
+      // An unknown submission must be reconciled by its original request ID.
+      if (session.video.pending) {
+        void router.push(pagePaths.chat);
+        return;
+      }
+      const resume =
+        target.videoTask &&
+        target.videoTask === session.video.task &&
+        target.keyId === session.video.keyId &&
+        target.model === session.video.model;
       if (
-        session.video.model !== target.model ||
-        (target.keyId && session.video.keyId !== target.keyId)
+        !resume &&
+        (target.videoTask ||
+          session.video.model !== target.model ||
+          session.video.group !== target.group ||
+          session.video.keyId !== (target.keyId ?? ""))
       ) {
         Object.assign(session.video, {
           model: target.model,
           keyId: target.keyId ?? "",
+          group:
+            target.group ??
+            consumption.keys.value.find((k) => k.keyId === target.keyId)?.groupIdentity,
           task: "",
           prompt: ""
         });
@@ -104,16 +120,7 @@ export function useWorkspaceJourney(options: {
       return;
     }
     const c = session.current.value;
-    if (
-      !target.keyId &&
-      target.model === c.model &&
-      !c.keyRevoked &&
-      view.value !== "chat"
-    ) {
-      void router.push(pagePaths.chat);
-      return;
-    }
-    if (!consumption.fixed && c.draft && session.switching(target)) {
+    if (c.draft && session.switching(target)) {
       pending.value = target;
       return;
     }

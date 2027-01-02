@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 from playwright.sync_api import expect, sync_playwright
 
 from archives import require
+from .client import BASE
 from .lab import ENDPOINT, FLASH, PRO
 
 
@@ -318,6 +319,22 @@ class Workspace:
         click(p, "确认保存")
         p.get_by_text("当前 · Developer", exact=True).wait_for()
         return self.issue(alice, model)
+
+    def issue_from_guide(self, login, model):
+        user = self.login(login)
+        writes = len(self.writes)
+        user.locator(".model-card").filter(has_text=model).get_by_role("link", name="配置客户端").click()
+        expect(user.get_by_role("button", name="Claude Code", exact=True)).to_have_attribute("aria-pressed", "true")
+        click(user, f"为 {model} 创建 Key")
+        user.get_by_placeholder("例如 My Coding Key").fill("Bob")
+        click(user, "签发并显示一次")
+        click(user, "显示")
+        token = user.locator(".one-time code").inner_text()
+        click(user, "带入 Playground 验证")
+        expect(user.get_by_label("消息", exact=True)).to_be_enabled()
+        require([p for p in self.writes[writes:] if p.startswith(BASE + "/keys") or p.startswith(BASE + "/v1/")]
+                == [BASE + "/keys"], "Unexpected credential write or implicit inference")
+        return user, token
 
     def issue(self, alice, model):
         user = self.login(alice)

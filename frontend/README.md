@@ -541,14 +541,17 @@ The member view never reads the administrator's full reference. Missing
 specifications stay unknown. Cards show structured facts and capability tags.
 The [consumption group demo](../xa-llm/web/README.md#消费组体验仅前端-mock)
 shows group prices on each model card and the official reference in its
-details. Local Qwen has a zero channel base price. **开始对话** requires
-Messages support for the chosen model in the Key's own group. Codex needs
-Responses. Video has a separate guide.
+details. Local Qwen has a zero channel base price. **开始对话** supports
+Messages and Responses for the selected model on the Key’s own channel.
+The Claude Code and Codex guides open Playground with their respective
+protocols. A different Key cannot silently change that choice.
+Video has a separate guide.
 Provider management groups built-in accounts by service and remote
 instances by Host. Usage shows each model spelling, response time and token
 consumption. The site shares the current tab key
-and theme. A site page change preserves drafts and streams. Switching apps
-leaves the document and discards the conversation after confirmation.
+and theme. A site page change preserves drafts and streams. Leaving the
+document stops execution. The same login can restore its visible history
+and drafts from the current tab but must supply the personal secret again.
 
 The maker view accepts namespaced IDs. Filter the channel mapping suggestions by
 maker and check the outgoing model name before reusing a model. In the preview,
@@ -591,8 +594,8 @@ existing entries and commit registration before provisioning the channel.
 Otherwise select a saved channel, or use **为此渠道添加账号** on a fixed
 channel's detail page. Check the target, key, model subset and shared
 capacity. Usage type is in **高级设置**. The footer summarizes shared concurrency as the selection
-changes. The channel form and local account preview show disabled Chat Completions and Responses
-placeholders. They have no request or configuration behavior. Changing channels clears
+changes. Self-service setup uses the account’s selected model and protocol
+pairs. Verify the actual Provider in Usage after delivery. Changing channels clears
 the temporary credential and destination confirmation. To use a new
 service, choose **添加 API 渠道** from the account form or the API channel list.
 The channel form opens directly. Fill it manually or choose a named preset
@@ -615,7 +618,7 @@ associations can supply model details. Manually entered IDs may need registratio
 Review the generated channel ID under **高级设置**.
 Only the global channel list offers **由 Host 提供** for file deployment.
 Saving a channel never submits an account credential. Choose Anthropic Messages
-for chat. Choose Seedance Native for video, including the CheAPI main site at
+or OpenAI Responses for chat. Choose Seedance Native for video, including the CheAPI main site at
 `https://cheapi.cc/doubao/api/v3`. The Ark guide hides unsupported cancellation
 and deletion for the selected Key. For eligible 2.5 models, **视频接入指南**
 can switch its Python and cURL examples to a 480p draft without making a
@@ -803,16 +806,18 @@ contract above.
    under **成员授权**. Assign Alice two groups with different DeepSeek routes.
 2. Sign in as **普通用户**. Compare both prices on DeepSeek Flash. Choose
    **配置 Codex** in the group with Responses, create a Key and save its
-   one-time token. **模拟调用** records a controlled outcome locally. Verify
-   the entry, model, group, channel and delivery receipt. No CLI or upstream
-   is invoked. Use the same Key with Local Qwen if the group offers it.
+   one-time token. Choose **带入 Playground 验证**. Check that Responses
+   is already selected, send once and follow **查看本次调用**. Match
+   the model, group, channel, delivery and debit. Return to Codex and verify
+   the same Key. No CLI or upstream is invoked in this demo.
 3. Select another group's Key or create one to use its service. Each Key
    keeps its original group for life. **消费总览** groups actual simulated
    debits by model, group or Key. Open **调用明细** for the historical prices.
    In **Playground → 视频生成**, quote a 480p, 4-second, 16:9 text request.
    Only confirmation creates a task and holds funds. Refresh to recover
    the same task. Check the settled debit, then cancel another queued task
-   and verify release. The preview and download use a fixed silent sample.
+   and verify release. **查看任务详情** opens the exact task even when
+   both used the same Key. The preview and download use a fixed silent sample.
 4. Change the DeepSeek route as administrator. Alice confirms the destination
    once for this maker in this group. Other makers and groups remain usable.
    Remove and re-add Alice. Restore one Key and check that its siblings
@@ -860,6 +865,9 @@ one call or opt into tools for a multi-step task. Check each Message ID in
 personal Usage. **停止接收** preserves visible text and stops subsequent steps.
 The browser cannot infer Worker termination from cancellation.
 
+**清除数据** removes the current dataset, tool arguments and results and
+native tool history. Visible answers and drafts can still contain excerpts.
+Delete that conversation to remove those local copies.
 The tab keeps drafts and visible history across refresh. Enter the personal
 secret again to continue. Logout clears this login's records. Each turn uses
 up to eight preceding complete turns, a question up to 64 KiB and a 256 KiB context.

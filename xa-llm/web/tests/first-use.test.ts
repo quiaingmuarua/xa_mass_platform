@@ -82,28 +82,29 @@ describe("targeted access", () => {
   });
   it("keeps the actual model across a missing, ambiguous or invalid key", () => {
     const pro = (keys: ReturnType<typeof key>[], id?: string) =>
-      decide(catalog, "pro", keys, choices, id);
-    expect(pro([key("a", "gateway")])).toEqual({
+      decide(catalog, { model: "pro", keyId: id }, keys, choices);
+    expect(pro([key("a", "gateway")])).toMatchObject({
       state: "create-key",
-      channels: ["direct"]
+      offers: [{ channel: "direct" }]
     });
     expect(pro([key("a", "gateway"), key("b")])).toMatchObject({
       state: "ready",
-      keyId: "b",
-      channel: "direct"
+      selected: { key: { keyId: "b" }, channel: "direct" }
     });
-    expect(pro([key("a"), key("b")])).toEqual({
+    expect(pro([key("a"), key("b")])).toMatchObject({
       state: "choose-key",
-      keyIds: ["a", "b"]
+      matches: [{ key: { keyId: "a" } }, { key: { keyId: "b" } }]
     });
     expect(pro([key("a")], "revoked").state).toBe("unavailable");
     expect(pro([key("a"), key("b", "gateway")], "b").state).toBe("unavailable");
-    expect(decide(catalog, "pro", [], {}).state).toBe("unavailable");
-    expect(decide(catalog, "removed", [], choices).state).toBe("unavailable");
-    expect(decide(catalog, "coder", [], choices).state).toBe("create-key");
-    expect(decide({ ...catalog, consumptionEnabled: false }, "pro", [], {}).state).toBe(
-      "ready"
+    expect(decide(catalog, { model: "pro" }, [], {}).state).toBe("unavailable");
+    expect(decide(catalog, { model: "removed" }, [], choices).state).toBe(
+      "unavailable"
     );
+    expect(decide(catalog, { model: "coder" }, [], choices).state).toBe("create-key");
+    expect(
+      decide({ ...catalog, consumptionEnabled: false }, { model: "pro" }, [], {}).state
+    ).toBe("ready");
   });
   it("never approves a maker with the wrong model, even via bulk assignment", () => {
     const scope = requestedModels(catalog, { destination: "playground", model: "pro" });

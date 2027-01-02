@@ -18,14 +18,14 @@ import {
 import CopyValue from "../shared/CopyValue.vue";
 import PriceTable from "../shared/PriceTable.vue";
 import { useJourney } from "../shared/journey";
-import { decide, explanation, canExtend, supports } from "../consumption/access";
 import {
-  resolution,
-  useKeys,
-  playgroundChannel,
-  quoteFor,
-  groupOffers
-} from "../consumption/keys";
+  destinationFor,
+  guideLocation,
+  clients,
+  textProtocols,
+  canExtend
+} from "../consumption/access";
+import { useKeys, quoteFor, groupOffers } from "../consumption/keys";
 import { priceSummary, sumPoints } from "../shared/pricing";
 import type { ChatMockControls } from "./mock";
 import {
@@ -42,6 +42,7 @@ const journey = useJourney();
 const chat = inject(chatSessionKey)!;
 const { current, conversations, selected, availability, catalog, videoMode } = chat;
 const {
+  select,
   keys,
   choices,
   fixed,
@@ -66,9 +67,17 @@ const videoModels = computed(
       groups.value.some((g) => groupOffers(g, model, "seedance"))
     ) ?? []
 );
-const videoKeys = computed(
-  () => resolution(groups.value, keys.value, chat.video.model, "seedance").matches
+const videoSelection = computed(
+  () =>
+    catalog.value &&
+    select(catalog.value, {
+      model: chat.video.model,
+      protocol: "seedance",
+      group: chat.video.group,
+      keyId: chat.video.keyId
+    })
 );
+const videoKeys = computed(() => videoSelection.value?.matches.map((m) => m.key) ?? []);
 const toolSupport = computed(
   () => catalog.value?.modelProfiles?.[current.value.model]?.capabilities?.toolCalling
 );
@@ -88,33 +97,35 @@ const options = computed(() =>
     (m) => !fixed || groups.value.some((g) => groupOffers(g, m))
   )
 );
-const available = computed(() =>
-  keys.value.filter((k) => playgroundChannel(k, forKey(k), current.value.model))
-);
-const protocols: TextProtocol[] = ["anthropic_messages", "openai_responses"];
+const selection = computed(() => {
+  const c = current.value;
+  return (
+    catalog.value &&
+    select(catalog.value, {
+      model: c.model,
+      keyId: c.keyId,
+      group: c.keyId ? undefined : c.group
+    })
+  );
+});
+const available = computed(() => selection.value?.matches.map((m) => m.key) ?? []);
 const protocolLabel = (p?: TextProtocol) =>
   p === "openai_responses" ? "Responses" : "Messages";
-function routes(model: string, keyId?: string) {
-  const key = keys.value.find((k) => k.keyId === keyId);
-  if (!key)
-    return protocols.filter((p) =>
-      fixed
-        ? groups.value.some((g) => groupOffers(g, model, p))
-        : !requiresKey.value
-          ? p === "anthropic_messages"
-          : Object.values(choices.value).some((c) => supports(c, model, p))
-    );
-  const channels = forKey(key),
-    channel = playgroundChannel(key, channels, model);
-  return protocols.filter((p) => channel && supports(channels[channel], model, p));
-}
-const allowedProtocols = computed(() =>
-  routes(current.value.model, current.value.keyId)
-);
-const routed = computed(
+const allowedProtocols = computed(() => {
+  if (!requiresKey.value && !fixed) return ["anthropic_messages"] as TextProtocol[];
+  const result = selection.value;
+  return textProtocols.filter((p) =>
+    current.value.keyId
+      ? result?.selected?.protocols.includes(p)
+      : result?.offers.some((o) => o.protocols.includes(p))
+  );
+});
+const routed = computed(() => selection.value?.selected?.channel);
+const incompatible = computed(
   () =>
-    activeKey.value &&
-    playgroundChannel(activeKey.value, forKey(activeKey.value), current.value.model)
+    current.value.protocol &&
+    allowedProtocols.value.length &&
+    !allowedProtocols.value.includes(current.value.protocol)
 );
 const changed = computed(() => {
   const c = current.value;
@@ -126,21 +137,17 @@ const changed = computed(() => {
       (!!c.group && c.group !== activeKey.value?.groupIdentity))
   );
 });
-function target(model: string, keyId?: string, protocol?: TextProtocol): Destination {
-  const matches = keys.value.filter((k) => playgroundChannel(k, forKey(k), model));
-  const recent = recall("playground");
-  const key = keyId
-    ? matches.find((k) => k.keyId === keyId)
-    : (matches.find((k) => k.keyId === recent) ??
-      (matches.length === 1 ? matches[0] : undefined));
-  return {
-    model,
-    keyId: key?.keyId ?? keyId,
-    channel: key && playgroundChannel(key, forKey(key), model),
-    group: key?.groupIdentity,
-    authorization: authorization.value,
-    protocol: protocol ?? routes(model, key?.keyId ?? keyId)[0]
-  };
+function target(
+  model: string,
+  keyId = current.value.keyId,
+  protocol = current.value.protocol
+): Destination {
+  const result = select(catalog.value!, { model, keyId, protocol });
+  if (result.selected)
+    return destinationFor(model, result.selected, authorization.value, protocol);
+  // Keep the requested pair visible even if it cannot be sent. Changing a
+  // model or credential must never implicitly change the wire protocol.
+  return { model, keyId, protocol };
 }
 function refresh() {
   if (reading.value) return;
@@ -152,22 +159,25 @@ function refresh() {
   });
 }
 watch(
-  [current, activeKey, ready, () => current.value.model],
+  [current, selection, ready, () => current.value.model, () => current.value.protocol],
   () => {
-    const c = current.value,
-      k = activeKey.value;
+    const c = current.value;
     if (!c || !ready.value || !requiresKey.value || c.keyRevoked) return;
-    if (fixed) scope.value = k?.groupIdentity ?? "";
+    const chosen = selection.value?.selected;
+    if (fixed) scope.value = activeKey.value?.groupIdentity ?? c.group ?? "";
+    if (!chosen || incompatible.value) return;
     if (!c.keyId && !c.turns.length && !c.draft) {
-      const choice = target(c.model);
-      if (choice.keyId) Object.assign(c, choice);
+      Object.assign(
+        c,
+        destinationFor(c.model, chosen, authorization.value, c.protocol)
+      );
     }
-    if (!k || !routed.value) return;
-    c.channel ??= routed.value;
+    if (!c.keyId) return;
+    c.channel ??= chosen.channel;
     c.protocol ??= allowedProtocols.value[0];
-    c.group ??= k.groupIdentity;
+    c.group ??= chosen.key.groupIdentity;
     c.authorization ??= authorization.value;
-    if (!changed.value) remember("playground", k);
+    if (!changed.value) remember("playground", chosen.key);
   },
   { immediate: true }
 );
@@ -182,19 +192,17 @@ const access = computed(() => {
   if (changed.value) return "授权或渠道已变化，请确认当前价格后另开会话。";
   if (!catalog.value || !options.value.includes(c.model))
     return "当前型号无法对话，请核对授权。";
+  if (incompatible.value)
+    return (
+      "当前选择不支持 " +
+      protocolLabel(c.protocol) +
+      "，请明确选择其他协议、型号或 Key。"
+    );
   if (!c.keyId)
     return available.value.length
       ? "请选择个人 Key，确认消费组和价格。"
       : "请为此模型创建个人 Key。";
-  const result = decide(
-    { ...catalog.value, consumptionEnabled: true },
-    c.model,
-    keys.value,
-    forKey(activeKey.value),
-    c.keyId,
-    c.protocol
-  );
-  if (result.state !== "ready") return explanation(result);
+  if (selection.value?.reason) return selection.value.reason;
   if (!routed.value || !c.channel) return "请核对授权后重新选择个人 Key。";
   return "";
 });
@@ -205,7 +213,8 @@ const canCreate = computed(
     !changed.value &&
     !groupGap.value &&
     options.value.includes(current.value.model) &&
-    !available.value.length
+    !available.value.length &&
+    !!selection.value?.offers.length
 );
 const keyAction = computed(() => {
   const maker = catalog.value?.modelProviders?.[current.value.model];
@@ -218,8 +227,10 @@ function goal() {
   return {
     destination: "playground" as const,
     model,
+    group: current.value.group,
+    channel: current.value.channel,
     protocol:
-      (current.value.protocol ?? routes(model)[0]) === "openai_responses"
+      (current.value.protocol ?? allowedProtocols.value[0]) === "openai_responses"
         ? ("responses" as const)
         : ("messages" as const)
   };
@@ -248,7 +259,8 @@ function scrolled() {
 function switchMode(mode: "text" | "agent" | "video") {
   videoMode.value = mode === "video";
   if (videoMode.value) return;
-  const { model, keyId, channel, protocol, group, authorization } = current.value;
+  const { model, keyId, channel, protocol, group, authorization, returnGuide } =
+    current.value;
   chat.switchTo({
     model,
     keyId,
@@ -256,6 +268,7 @@ function switchMode(mode: "text" | "agent" | "video") {
     protocol,
     group,
     authorization,
+    returnGuide,
     agent: mode === "agent"
   });
 }
@@ -283,10 +296,12 @@ function openData() {
 }
 async function example() {
   const c = current.value;
-  const { exampleData } = await import("./data-tools");
-  if (current.value !== c) return;
-  raw.value = exampleData;
-  await applyData();
+  const drawer = dataDrawer.value;
+  const { exampleData, parseData } = await import("./data-tools");
+  if (current.value !== c || drawer !== dataDrawer.value || busy.value) return;
+  chat.setData(parseData(exampleData));
+  raw.value = "";
+  dataDrawer.value = false;
   if (!current.value.draft)
     current.value.draft = "比较各区域的销售额，并找出金额最大的订单。";
 }
@@ -294,13 +309,19 @@ async function applyData() {
   const c = current.value;
   try {
     const { parseData } = await import("./data-tools");
-    if (current.value !== c) return;
-    chat.setData(raw.value.trim() ? parseData(raw.value) : undefined);
+    if (current.value !== c || !dataDrawer.value || busy.value) return;
+    chat.setData(parseData(raw.value));
     raw.value = "";
     dataDrawer.value = false;
   } catch (e) {
     dataError.value = e instanceof Error ? e.message : "数据格式错误";
   }
+}
+function clearData() {
+  if (busy.value) return;
+  chat.clearData();
+  raw.value = "";
+  dataDrawer.value = false;
 }
 function newConversation() {
   historyDrawer.value = false;
@@ -323,17 +344,23 @@ function keydown(e: KeyboardEvent) {
 }
 function consumption(turn: Turn) {
   const charged = turn.steps.flatMap((s) => (s.debited ? [s.debited] : []));
-  if (charged.length)
-    return (
-      "已扣款 " +
-      sumPoints(charged) +
-      " 积分" +
-      (turn.steps.some((s) => !s.settlement) ? " · 部分待核对" : "")
-    );
-  const states = Array.from(
-    new Set(turn.steps.map((s) => s.settlement ?? "消费待核对"))
+  const states = new Set(
+    turn.steps
+      .filter((s) => !s.debited)
+      .map(
+        (s) =>
+          s.settlement ??
+          (s.lookup === "mismatch"
+            ? "记录与本次请求不符"
+            : s.lookup === "unavailable"
+              ? "消费记录读取失败"
+              : "消费待核对")
+      )
   );
-  return states.join(" · ");
+  return [
+    ...(charged.length ? ["已扣款 " + sumPoints(charged) + " 积分"] : []),
+    ...states
+  ].join(" · ");
 }
 function total(t: Turn, key: "inputTokens" | "outputTokens") {
   return t.steps.reduce((n, s) => n + (s[key] ?? 0), 0);
@@ -478,6 +505,8 @@ const selectionLabels: Record<string, string> = {
       :base="base"
       :models="videoModels"
       :matches="videoKeys"
+      :preferred="videoSelection?.selected?.key.keyId"
+      :recent="recall('seedance', chat.video.group)"
       :busy="reading"
       :error="error"
       @refresh="refresh"
@@ -526,18 +555,25 @@ const selectionLabels: Record<string, string> = {
                 {{ k.name }} ·
                 {{
                   k.groupName ||
-                  forKey(k)[playgroundChannel(k, forKey(k), current.model)!]
-                    ?.displayName ||
+                  selection?.matches.find((m) => m.key.keyId === k.keyId)?.choice
+                    .displayName ||
                   "不适用"
                 }}
-                · {{ k.keyId.slice(0, 8) }}
+                · {{ k.keyId.slice(0, 8)
+                }}{{
+                  k.keyId === recall("playground") && available.length > 1
+                    ? " · 最近使用"
+                    : ""
+                }}
               </option>
             </select>
           </label>
           <select
             aria-label="调用协议"
             class="protocol"
-            :disabled="busy || allowedProtocols.length < 2"
+            :disabled="
+              busy || reading || (!incompatible && allowedProtocols.length < 2)
+            "
             :value="current.protocol || allowedProtocols[0]"
             @change="
               journey.play(
@@ -549,10 +585,18 @@ const selectionLabels: Record<string, string> = {
               )
             "
           >
+            <option v-if="incompatible" disabled :value="current.protocol">
+              {{ protocolLabel(current.protocol) }} · 不适用
+            </option>
             <option v-for="p in allowedProtocols" :key="p" :value="p">
               {{ protocolLabel(p) }}
             </option>
           </select>
+          <router-link
+            v-if="current.returnGuide"
+            :to="guideLocation(current.returnGuide)"
+            >返回 {{ clients[current.returnGuide.client] }} 配置</router-link
+          >
           <router-link v-if="requiresKey" to="/llm/keys">管理 Key</router-link>
         </div>
         <div v-if="routed && ready && !error && choices[routed]" class="cost">
@@ -676,10 +720,22 @@ const selectionLabels: Record<string, string> = {
           <small
             >工具在本页执行。返回给模型的行数据和统计结果会进入请求，请避免提供敏感信息。</small
           >
-          <button class="llm-button primary-action" @click="applyData">
-            {{ raw.trim() ? "使用这份数据" : "清除数据" }}
+          <button
+            class="llm-button primary-action"
+            :disabled="busy || !raw.trim()"
+            @click="applyData"
+          >
+            使用这份数据
           </button>
           <button class="llm-text" @click="example">载入示例数据</button>
+          <template v-if="current.data">
+            <small
+              >清除数据会移除本会话的数据集和工具输入输出。问答和草稿仍会保留，可能含有引用。要移除这些内容，请删除会话。</small
+            >
+            <button class="llm-text" :disabled="busy" @click="clearData">
+              清除数据
+            </button>
+          </template>
         </div>
       </ElDrawer>
       <div
@@ -724,6 +780,7 @@ const selectionLabels: Record<string, string> = {
               @click="journey.play(target(current.model, k.keyId))"
             >
               {{ k.name }} · {{ k.groupName || k.keyId.slice(0, 8) }}
+              <small v-if="k.keyId === recall('playground')">最近使用</small>
             </button>
           </div>
         </div>
@@ -799,7 +856,13 @@ const selectionLabels: Record<string, string> = {
               >输入 {{ total(turn, "inputTokens") }} · 输出
               {{ total(turn, "outputTokens") }} Tokens</span
             >
-            <b v-if="requiresKey">{{ consumption(turn) }}</b>
+            <template v-if="requiresKey">
+              <span v-if="turn.steps.some((s) => s.messageId)">
+                平台交付 {{ turn.steps.filter((s) => s.verified).length }} /
+                {{ turn.steps.length }} 已确认
+              </span>
+              <b>{{ consumption(turn) }}</b>
+            </template>
             <router-link
               v-if="turn.steps.length === 1 && turn.trace.messageId"
               :to="{ path: '/llm/usage', query: { messageId: turn.trace.messageId } }"
@@ -838,6 +901,13 @@ const selectionLabels: Record<string, string> = {
               <span v-if="s.verified != null">{{
                 s.verified ? "已确认平台交付" : "未确认完整交付"
               }}</span>
+              <span v-else-if="s.messageId">{{
+                s.lookup === "mismatch"
+                  ? "调用身份不符"
+                  : s.lookup === "unavailable"
+                    ? "回执读取失败"
+                    : "平台交付待核对"
+              }}</span>
               <span>{{ s.settlement }}</span>
               <router-link
                 v-if="s.messageId && turn.steps.length > 1"
@@ -849,7 +919,9 @@ const selectionLabels: Record<string, string> = {
               v-if="
                 !mock &&
                 turn.status !== 'streaming' &&
-                turn.steps.some((s) => s.messageId && !s.settlement)
+                turn.steps.some(
+                  (s) => s.messageId && (s.verified === undefined || !s.settlement)
+                )
               "
               class="llm-text"
               @click="chat.reconcile(turn, current)"

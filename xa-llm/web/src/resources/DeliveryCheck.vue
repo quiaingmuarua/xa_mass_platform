@@ -3,6 +3,8 @@ import { consumptionGroupsKey } from "../shared/context";
 import { inject, onBeforeUnmount, ref } from "vue";
 import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
 import {
+  confirmedDelivery,
+  matchesDelivery,
   consumptionLabels,
   debitLabels,
   historySchema,
@@ -38,12 +40,7 @@ function status({ call }: Line) {
   if (call.outcome !== "completed")
     return results[call.outcome] + (call.reason ? " · " + call.reason : "");
   if (call.actualApiProvider !== props.channel) return "实际渠道未核对";
-  return call.receiptVerified &&
-    call.terminalWritten &&
-    !call.writeFailed &&
-    call.nativeStop
-    ? "已确认平台交付"
-    : "未完整交付";
+  return confirmedDelivery(call) ? "已确认平台交付" : "未完整交付";
 }
 async function check(simulate = false) {
   if (busy.value) return;
@@ -69,16 +66,7 @@ async function check(simulate = false) {
       await request(props.base, reader.signal, "/usage/history?" + params)
     );
     if (reader.signal.aborted) return;
-    rows.value = page.rows
-      .filter(
-        ({ call: c, groupIdentity }) =>
-          (!props.groupIdentity || groupIdentity === props.groupIdentity) &&
-          c.model === props.model &&
-          c.consumptionKeyId === props.keyId &&
-          c.entrypoint === props.entry &&
-          c.requestedApiProvider === props.channel
-      )
-      .slice(0, 5);
+    rows.value = page.rows.filter((line) => matchesDelivery(line, props)).slice(0, 5);
     if (page.gap || page.scanLimited)
       notice.value = "记录可能不完整，请在使用情况中核对。";
     else if (!rows.value.length)

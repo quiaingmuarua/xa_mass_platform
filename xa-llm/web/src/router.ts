@@ -70,6 +70,7 @@ function fields(page: Page, query: LocationQuery) {
     take("consumptionGroup", keyId);
     take("kind", /^video$/);
     if (values.kind) {
+      take("videoTask", /^cgt-[a-f0-9]{32}$/);
       take(
         "billing",
         /^(reserved|settled|released|waived|review|free|observation_only|legacy)$/

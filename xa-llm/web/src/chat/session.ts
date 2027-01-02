@@ -1,4 +1,5 @@
 import type { ModelMessage } from "ai";
+import type { GuideIntent } from "../consumption/access";
 import type { Rows } from "./data-tools";
 import { tabHistory } from "./history";
 import { computed, reactive, ref, watch, shallowRef, type InjectionKey } from "vue";
@@ -39,6 +40,7 @@ export type Destination = {
   video?: boolean;
   videoTask?: string;
   agent?: boolean;
+  returnGuide?: GuideIntent;
   group?: string;
   authorization?: string;
 };
@@ -88,6 +90,7 @@ export function createChatSession(source?: ChatSource, owner?: string) {
   const memoryOnly = ref(!!storage?.unavailable);
   const video = reactive(
     saved?.video ?? {
+      group: undefined as string | undefined,
       prompt: "",
       model: "",
       keyId: "",
@@ -269,7 +272,10 @@ export function createChatSession(source?: ChatSource, owner?: string) {
   }
   function switchTo(to: Destination, copyDraft = false) {
     const old = current.value;
-    if (!switching(to)) return;
+    if (!switching(to)) {
+      if (to.returnGuide) old.returnGuide = to.returnGuide;
+      return;
+    }
     if (old.turns.length || old.draft || old.keyRevoked || old.data) create(false);
     const c = current.value;
     c.model = to.model;
@@ -278,15 +284,28 @@ export function createChatSession(source?: ChatSource, owner?: string) {
     c.group = to.group;
     c.protocol = to.protocol;
     c.agent = to.agent ?? old.agent;
+    c.returnGuide = to.returnGuide;
     c.authorization = to.authorization;
     changed();
     c.keyRevoked = false;
     if (copyDraft) c.draft = old.draft;
   }
-  function setData(rows?: Rows) {
+  function setData(rows: Rows) {
     const old = current.value;
+    if (old.turns.at(-1)?.status === "streaming") return;
     if (old.turns.length || old.draft) create();
     current.value.data = rows;
+  }
+  function clearData() {
+    const c = current.value;
+    if (c.turns.at(-1)?.status === "streaming") return;
+    delete c.data;
+    for (const turn of c.turns) {
+      histories.delete(turn);
+      // Detach stopped SDK callbacks as well as removing arguments and results.
+      turn.tools = turn.tools.map(({ id, name, ms }) => ({ id, name, ms }));
+    }
+    changed();
   }
   async function reconcile(turn: Turn, c: Conversation) {
     if (!source?.reconcile || !c.keyId || !c.channel || disposed) return;
@@ -294,9 +313,9 @@ export function createChatSession(source?: ChatSource, owner?: string) {
     const read = new AbortController();
     reads.set(turn.id, read);
     const signal = AbortSignal.any([read.signal, AbortSignal.timeout(6000)]);
-    await Promise.allSettled(
+    await Promise.all(
       turn.steps
-        .filter((s) => s.messageId && s.verified === undefined)
+        .filter((s) => s.messageId && (s.verified === undefined || !s.settlement))
         .map((step) =>
           source.reconcile!(
             step,
@@ -305,7 +324,9 @@ export function createChatSession(source?: ChatSource, owner?: string) {
             c.channel!,
             c.protocol ?? "anthropic_messages",
             signal
-          )
+          ).catch(() => {
+            if (!read.signal.aborted) step.lookup = "unavailable";
+          })
         )
     );
     if (reads.get(turn.id) === read) {
@@ -477,6 +498,7 @@ export function createChatSession(source?: ChatSource, owner?: string) {
     provideSecret,
     video,
     setData,
+    clearData,
     memoryOnly,
     reconcile,
     creditEpoch,

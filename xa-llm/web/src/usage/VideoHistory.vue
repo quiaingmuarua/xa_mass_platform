@@ -60,15 +60,21 @@ function close() {
   reason.value = "";
   waiver = undefined;
 }
-async function inspect(row: Video, action: "" | "recheck" | "waive" = "") {
+async function inspect(row: Video | string, action: "" | "recheck" | "waive" = "") {
   if (acting.value) return;
   if (!action) {
     close();
-    inspected.value = row;
+    if (typeof row !== "string") inspected.value = row;
   }
-  const id = row.id;
+  const id = typeof row === "string" ? row : row.id;
   if (action === "waive") {
-    if (!reason.value.trim() || !result.value?.canWaive || !row.checkedAt) return;
+    if (
+      typeof row === "string" ||
+      !reason.value.trim() ||
+      !result.value?.canWaive ||
+      !row.checkedAt
+    )
+      return;
     if (!window.confirm("确认免收本任务并释放预留？后续收到用量也不会自动扣款。"))
       return;
     if (waiver?.id !== id || waiver.reason !== reason.value.trim())
@@ -93,7 +99,11 @@ async function inspect(row: Video, action: "" | "recheck" | "waive" = "") {
       )
     );
     if (request.signal.aborted) return;
-    if (response.id !== id) throw new Error();
+    if (
+      response.id !== id ||
+      (selected.value.key && response.keyId !== selected.value.key)
+    )
+      throw new Error();
     inspected.value = response;
     if (action) await load(true);
   } catch (e) {
@@ -167,6 +177,14 @@ async function load(retainDetail = false) {
     error.value = "视频筛选条件无效，请清除后重新查询。";
     return;
   }
+  if (!retainDetail && !global.value && route.query.videoTask !== undefined) {
+    const task = video.shape.id.safeParse(route.query.videoTask);
+    if (!task.success) {
+      error.value = "视频任务 ID 无效。";
+      return;
+    }
+    void inspect(task.data);
+  }
   const params = new URLSearchParams({
     scope: global.value ? "global" : "me",
     page: String(index.value)
@@ -198,7 +216,9 @@ async function load(retainDetail = false) {
 }
 function change(name: string, event: Event) {
   const value = (event.target as HTMLSelectElement).value;
-  void router.push({ query: { ...route.query, [name]: value || undefined } });
+  void router.push({
+    query: { ...route.query, videoTask: undefined, [name]: value || undefined }
+  });
 }
 async function downloadLinks(id: string) {
   clearLinks();
@@ -329,6 +349,7 @@ function date(seconds: number) {
         >清除筛选</router-link
       >
     </div>
+    <p v-if="!inspected && detailError" role="alert">{{ detailError }}</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-else-if="pending">正在核对任务…</p>
     <p v-else-if="!result?.items.length" class="llm-empty">当前范围没有视频任务。</p>
@@ -470,7 +491,11 @@ function date(seconds: number) {
       :model-value="true"
       width="min(580px,95vw)"
       title="视频任务凭证"
-      @close="close"
+      @close="
+        close();
+        if (route.query.videoTask)
+          router.replace({ query: { ...route.query, videoTask: undefined } });
+      "
     >
       <div class="receipt">
         <strong

@@ -2,6 +2,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { authenticate } from "@/current-user";
 import { HttpOriginError } from "@/task-caller";
 import { createChatSession } from "@/llm/chat/session";
+import { sampleCalls } from "@/llm/usage/preview";
+import { requestFailure } from "@/llm/chat/gateway";
 import { chatApi } from "@/llm/chat/source";
 import { llmIdentity, loginError } from "@/llm/identity";
 import { workspaceRequest } from "@/llm/shared/api";
@@ -361,4 +363,87 @@ it("rechecks current grants after denial without resending the write or logging 
     vi.unstubAllEnvs();
     llmIdentity.logout();
   }
+});
+
+it("confirms exactly the browser delivery and debit, with only a single delayed read", async () => {
+  const step: Diagnostics = { messageId: "r1" };
+  const call = {
+    ...sampleCalls([model])[0],
+    model,
+    consumptionKeyId: "chosen",
+    requestedApiProvider: "direct",
+    actualApiProvider: "direct",
+    entrypoint: "responses",
+    messageId: "r1",
+    outcome: "completed",
+    submitted: true,
+    receiptVerified: true,
+    nativeStop: true,
+    terminalWritten: true,
+    writeFailed: false
+  };
+  const api = chatApi(OPERATOR_A, "/api");
+  const read = () =>
+    api.reconcile!(
+      step,
+      "chosen",
+      model,
+      "direct",
+      "openai_responses",
+      new AbortController().signal
+    );
+  const page = (changes?: Partial<typeof call>) =>
+    Response.json({
+      snapshot: "s",
+      gap: false,
+      rows: changes
+        ? [
+            {
+              callId: "u1",
+              call: { ...call, ...changes },
+              price: { revision: 1 },
+              consumptionPricing: "priced",
+              pricing: "priced",
+              debitStatus: "charged",
+              debitedPoints: "0.013"
+            }
+          ]
+        : []
+    });
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(page({ entrypoint: "native" }))
+    .mockResolvedValueOnce(page({ messageId: "other" }))
+    .mockResolvedValueOnce(page())
+    .mockResolvedValueOnce(page({}));
+  vi.stubGlobal("fetch", fetcher);
+  await read();
+  expect(step.lookup).toBe("mismatch");
+  await read();
+  expect(step.debited).toBeUndefined();
+  expect(step.verified).toBeUndefined();
+  await read();
+  expect(step).toMatchObject({ verified: true, debited: "0.013" });
+  expect(fetcher).toHaveBeenCalledTimes(4);
+  expect(
+    fetcher.mock.calls.every(
+      ([url, options]) =>
+        url.endsWith("/usage/history?scope=me&messageId=r1") && !options.body
+    )
+  ).toBe(true);
+  for (const changes of [
+    { submitted: false },
+    { actualApiProvider: "unrelated" },
+    { nativeStop: false },
+    { receiptVerified: false },
+    { terminalWritten: false },
+    { writeFailed: true }
+  ]) {
+    fetcher.mockResolvedValueOnce(page(changes));
+    await read();
+    expect(step.verified).toBe(false);
+  }
+  expect(requestFailure(new Response(null, { status: 504 })).message).toContain(
+    "请求超时"
+  );
 });

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Link, VideoPlay } from "@element-plus/icons-vue";
+import { Link } from "@element-plus/icons-vue";
 import type { Client, GuideModel } from "../consumption/access";
 import CopyValue from "../shared/CopyValue.vue";
 import {
@@ -19,10 +19,8 @@ const props = defineProps<{
   models: GuideModel[];
   target: string;
   mapped: boolean;
-  busy: boolean;
   preview: boolean;
 }>();
-defineEmits<{ play: [id: string] }>();
 const codex = computed(() => props.client === "codex");
 const pi = computed(() => props.client === "pi");
 const desktop = computed(() => props.client === "desktop");
@@ -251,14 +249,6 @@ const personal = computed(() => props.env === "XA_LLM_API_KEY");
         </select></label
       >
     </div>
-    <button
-      v-if="model && !responses"
-      class="llm-button"
-      :disabled="busy"
-      @click="$emit('play', model.id)"
-    >
-      <VideoPlay />进入 Playground
-    </button>
     <div v-if="!model || !personal" class="footer">
       <router-link :to="{ path: '/llm/usage', query: { model: model?.id } }"
         >查看使用情况 →</router-link

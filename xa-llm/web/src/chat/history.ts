@@ -57,6 +57,7 @@ const saved = z.object({
     )
     .nonempty(),
   video: z.object({
+    group: z.string().optional(),
     prompt: z.string(),
     model: z.string(),
     keyId: z.string(),

@@ -12,6 +12,7 @@ import {
   optionsFor,
   makerRoutes,
   groupProblem,
+  serviceGoal,
   coversService,
   type GroupDraft
 } from "@/llm/consumption/groups";
@@ -126,6 +127,22 @@ it("projects each native model pair while choosing one channel per maker", () =>
   expect(supports(mixed.direct, pro)).toBe(false);
   expect(supports(mixed.direct, pro, "openai_responses")).toBe(true);
   expect(playgroundChannel(personal, mixed, flash)).toBe("direct");
+  const responseOnly = {
+    channel: "direct",
+    models: [flash],
+    modelsByProtocol: { openai_responses: [flash] }
+  };
+  expect(serviceGoal(demo.data.value.directory, responseOnly)).toMatchObject({
+    model: flash,
+    channel: "direct",
+    client: "codex"
+  });
+  expect(
+    serviceGoal(demo.data.value.directory, {
+      ...responseOnly,
+      modelsByProtocol: { anthropic_messages: [flash] }
+    }).client
+  ).toBe("claude");
   const host = demo.managed();
   expect(host.providers["direct-01"].modelsByProtocol?.openai_responses).toEqual([
     flash

@@ -715,7 +715,11 @@ function details(tab: "instances" | "channels") {
         <slot
           v-if="personal && defId && instance.state === 'enabled'"
           name="access"
-          :service="{ channel: defId, models: instance.models }"
+          :service="{
+            channel: defId,
+            models: instance.models,
+            modelsByProtocol: accountScope(route, instance)
+          }"
         />
         <router-link v-if="instance.enabled" :to="{ path: '/llm/usage' }"
           >查看 Usage 核对实际调用 →</router-link

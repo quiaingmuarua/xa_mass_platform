@@ -384,6 +384,10 @@ physical effects. State and permission edge cases remain Android Host tests.
 - [Workspace requests](../../xa-llm/web/tests/workspace.test.ts) exercise the chosen Key across
   history, analysis, recent calls and browser navigation. They check the write and read
   counts for common edits, assignment review, one-time credentials and uncertain writes.
+  A Codex handoff retains Responses through a Key change. A fresh guide with
+  multiple eligible Keys waits for a choice. [Chat session tests](../../xa-llm/web/tests/chat-session.test.ts)
+  distinguish clearing data from switching conversations, including stopped
+  tool callbacks, retained drafts and the following request’s exact context.
   [HTTP operations](../../xa-llm/web/tests/http-operations.ts) match methods and paths actually
   sent by those tests against OpenAPI, including Credits, invitations and Key lifecycle.
   [Schema and protocol checks](../../xa-llm/web/tests/openapi-contract.test.ts) cover additional
@@ -578,9 +582,15 @@ the same target and Key. Check the agent's first completed order against
 the browser and recorded delivery. A second agent has a zero-usage customer.
 Reject cross-agent reads and delegated assignment. Verify the roster on restart.
 [Browser Agent](../../xa-llm/acceptance/operator_journey/agent_task.py) uses
-one personal Key on both public text protocols. Require Chromium to compute
+a Key issued in the Claude Code guide and explicitly carried into Playground.
+Reopen the same model through Codex and reuse that Key. Fail if the browser
+needs to correct the protocol, issues a second Key or starts a hidden request.
+Require Chromium to compute
 the results on random data, return parallel and dependent tool IDs and answer
-a follow-up. Reconcile every inference with its actual Worker and Usage.
+a follow-up. A further Messages request after clearing the data must keep
+the visible answer and omit a private value previously observed in the
+winning row, along with every tool ID. Reconcile each inference with its
+actual Worker and Usage.
 A second account is added through the browser during an open SDK stream.
 The original account must retain its Workers and finish that delivery.
 The official SDK, member Usage, administrative receipts,

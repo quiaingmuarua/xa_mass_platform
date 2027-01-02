@@ -183,7 +183,6 @@ const {
   resumeIssue,
   openGroups,
   groupsSaved,
-  play,
   chooseDraft,
   consumeIssue
 } = useWorkspaceJourney({
@@ -231,10 +230,6 @@ const base = new URL(
   window.location.origin
 ).href;
 provideReference(base);
-function changeModel(model: string, keyId?: string, channel?: string) {
-  if (!catalog.value?.playgroundModels.includes(model)) return;
-  play({ model, keyId, channel });
-}
 const browsingDefinitions = computed(
   () => view.value === "providers" && isDefinitionTab(tab.value)
 );
@@ -629,7 +624,6 @@ if (!agent) void session.load();
             :sample="data?.sample"
             :base="base"
             @refresh="session.load(true)"
-            @use="changeModel"
           />
           <p v-if="discarded && view === 'providers'" class="llm-warning" role="alert">
             已移除与当前内置声明重名的远程对照 {{ discarded }}，请核对 Host

@@ -6,6 +6,69 @@ const catalog = async () => ({
   playgroundModels: ["a", "b"],
   defaultModel: "a"
 });
+it("clears only the current dataset and native tool context, including calls stopped mid-stream", async () => {
+  const stream = vi.fn<ChatSource["stream"]>(
+    async (_, __, signal, trace, delta, _id, _key, _channel, task) => {
+      if (!task?.data) return;
+      trace.messageId = "receipt";
+      task.tools.push({
+        name: "lookup",
+        id: "tool",
+        input: "private-in",
+        output: "private-out"
+      });
+      task.history!([{ role: "assistant", content: "private-out" }]);
+      delta("visible answer");
+      if (stream.mock.calls.length === 2)
+        await new Promise<void>((resolve) =>
+          signal.addEventListener("abort", () => resolve())
+        );
+    }
+  );
+  const s = createChatSession({ catalog, stream });
+  await s.load();
+  s.setData([{ value: "other" }]);
+  s.create();
+  const c = s.current.value;
+  c.agent = true;
+  s.setData([{ value: "private" }]);
+  c.draft = "question";
+  await s.send();
+  c.draft = "stop";
+  const sending = s.send();
+  s.clearData();
+  expect(c.data).toBeDefined();
+  s.stop(c.turns[1]);
+  c.draft = "next";
+  s.clearData();
+  await sending;
+  stream.mock.calls[1][8]!.tools[0].output = "late";
+  expect(s.current.value).toBe(c);
+  expect(s.conversations.value).toHaveLength(2);
+  expect(s.conversations.value[1].data).toEqual([{ value: "other" }]);
+  expect(c.turns[0].steps[0].messageId).toBe("receipt");
+  expect(JSON.stringify(c)).not.toMatch(/private|late/);
+  expect(c.draft).toBe("next");
+  c.agent = false;
+  await s.send();
+  expect(stream.mock.calls[2][1]).toEqual([
+    { role: "user", content: "question" },
+    { role: "assistant", content: "visible answer" },
+    { role: "user", content: "next" }
+  ]);
+  s.dispose();
+});
+it("keeps the sample draft in place when removing a dataset before the first send", async () => {
+  const s = createChatSession({ catalog, stream: vi.fn() });
+  await s.load();
+  s.setData([{ item: "private" }]);
+  s.current.value.draft = "example";
+  s.clearData();
+  expect(s.conversations.value).toHaveLength(1);
+  expect(s.current.value.draft).toBe("example");
+  expect(s.current.value.data).toBeUndefined();
+  s.dispose();
+});
 it("keeps only completed history after Stop and sends the next request to the selected model", async () => {
   const sessions: Array<string | undefined> = [];
   const calls: unknown[] = [];

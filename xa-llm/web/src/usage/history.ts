@@ -291,6 +291,42 @@ export const healthSchema = z.object({
 export type Health = z.infer<typeof healthSchema>;
 export type Report = z.infer<typeof reportSchema>;
 export type Line = z.infer<typeof line>;
+
+// Both the guide's recent list and an individual browser step must identify
+// the same consumer route. Only a known Message ID identifies a specific send.
+export function matchesDelivery(
+  line: Line,
+  target: {
+    keyId: string;
+    model: string;
+    channel: string;
+    entry: string;
+    groupIdentity?: string;
+    messageId?: string;
+  }
+) {
+  const { call } = line;
+  return (
+    (!target.messageId || call.messageId === target.messageId) &&
+    (!target.groupIdentity || line.groupIdentity === target.groupIdentity) &&
+    call.consumptionKeyId === target.keyId &&
+    call.model === target.model &&
+    call.requestedApiProvider === target.channel &&
+    call.entrypoint === target.entry
+  );
+}
+export function confirmedDelivery(call: Line["call"]) {
+  return (
+    call.submitted &&
+    call.outcome === "completed" &&
+    !!call.requestedApiProvider &&
+    call.actualApiProvider === call.requestedApiProvider &&
+    call.nativeStop &&
+    call.receiptVerified &&
+    call.terminalWritten &&
+    !call.writeFailed
+  );
+}
 export type Page = z.infer<typeof historySchema>;
 export function agencyName(value: string) {
   if (value === "direct") return "直营客户";

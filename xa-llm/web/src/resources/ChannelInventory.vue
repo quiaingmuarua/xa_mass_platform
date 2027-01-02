@@ -349,7 +349,11 @@ function create(preset: NonNullable<Start["preset"]>) {
             <slot
               v-if="r.canShare && sharing === coordinate(r.host, r.id)"
               name="access"
-              :service="{ channel: g.id, models: r.models }"
+              :service="{
+                channel: g.id,
+                models: r.models,
+                modelsByProtocol: r.modelsByProtocol
+              }"
             />
           </template>
           <button

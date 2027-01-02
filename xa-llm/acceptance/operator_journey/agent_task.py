@@ -74,7 +74,7 @@ class Task:
     def reply(self, handler, auth):
         self.steps += 1
         n = self.steps
-        require(n <= 5 and handler.path == self.path and auth == "Bearer sk-fake-free", "Wrong agent destination")
+        require(n <= (5 if self.responses else 6) and handler.path == self.path and auth == "Bearer sk-fake-free", "Wrong agent destination")
         body = json.loads(handler.rfile.read(int(handler.headers["Content-Length"])))
         require(body["stream"] and body["model"] == MODEL, "Unexpected model")
         if self.responses:
@@ -83,7 +83,15 @@ class Task:
         else:
             outputs = [(b["tool_use_id"], b["content"]) for m in body["messages"] if isinstance(m["content"], list)
                        for b in m["content"] if b["type"] == "tool_result"]
-        require([key for key, _ in outputs] == self.ids, "Tool call identity or ordering changed")
+        if n == 6:
+            # A separate marker in the winning row was sent in a tool result,
+            # but was never part of any visible question or answer.
+            raw = json.dumps(body)
+            require(not outputs and not body.get("tools") and all(cid not in raw for cid in self.ids)
+                    and all(row["private"] not in raw for row in self.rows),
+                    "Cleared tool data reached the origin")
+        else:
+            require([key for key, _ in outputs] == self.ids, "Tool call identity or ordering changed")
         values = [json.loads(v) for _, v in outputs]
         calls, answer = [], ""
 
@@ -108,11 +116,11 @@ class Task:
             ask("query_rows", where=dict(field="region", equals=self.winner), sort="amount", descending=True, limit=1, offset=0)
         elif n == 4:
             top = max((r for r in self.rows if r["region"] == self.winner), key=lambda r:r["amount"])
-            require(values[-1]["rows"] == [top], "Wrong dependent query")
+            require(values[-1]["rows"] == [top], "Wrong dependent query or missing private control")
             self.answer = answer = top["id"]
         else:
             require(self.answer in json.dumps(body), "Follow-up lost the final answer")
-            answer = "OK " + self.answer
+            answer = ("OK " if n == 5 else "CLEAN ") + self.answer
         handler.send_response(200)
         handler.send_header("Content-Type", "text/event-stream")
         handler.end_headers()
@@ -125,30 +133,14 @@ class Task:
                 require(self.release.wait(12), "Text was buffered until the terminal")
 
 
-def exercise(lab, login):
+def exercise(lab, page):
     """Run the same challenge on the same personal Key and dual-protocol account."""
-    page = lab.ui.login(login)
     member = lab.bob
-    page.get_by_role("link", name="Playground", exact=True).click()
-    expect(page.get_by_label("使用个人 Key")).to_have_value(member.key)
-    # The pasted secret is valid on its own. A mismatch must fail before any paid work.
-    page.get_by_label("个人 Key 密钥", exact=True).fill(lab.me.sdk.auth_token)
-    page.get_by_role("button", name="本次使用").click()
-    page.get_by_label("消息", exact=True).fill("Check the selected Key")
-    before = lab.sim.control()["recent"]
-    with page.expect_response(lambda r: r.url == lab.ui.url + BASE + "/v1/messages") as denied:
-        page.get_by_role("button", name="发送", exact=True).click()
-    rejected = denied.value
-    require(rejected.status == 403 and rejected.headers.get("x-xa-access-reason") == "key_mismatch"
-            and "x-xa-message-id" not in rejected.headers and lab.sim.control()["recent"] == before,
-            "Unexpected work with the wrong Bearer")
-    lab.operations["wrongBearerRejected"] = True
-    page.get_by_label("个人 Key 密钥", exact=True).fill(member.sdk.auth_token)
-    page.get_by_role("button", name="本次使用").click()
-    page.get_by_role("button", name="Agent 体验").click()
+    writes = len(lab.ui.writes)
     book = {}
     for label, entry in (("anthropic_messages","native"), ("openai_responses","responses")):
-        rows = [dict(id=secrets.token_hex(8), region=k, amount=10 + secrets.randbelow(300)) for k in "ABBABA"]
+        rows = [dict(id=secrets.token_hex(8), private=secrets.token_hex(10),
+                     region=k, amount=10 + secrets.randbelow(300)) for k in "ABBABA"]
         oracle = Task(entry == "responses", rows)
         mids = []
         sessions = set()
@@ -165,7 +157,17 @@ def exercise(lab, login):
         lab.sim.agent_task = oracle
         try:
             if entry == "responses":
-                page.get_by_label("调用协议").select_option(label)
+                page.get_by_role("link", name="模型广场", exact=True).click()
+                page.locator(".model-card").filter(has_text=FLASH).get_by_role("link", name="配置客户端").click()
+                page.get_by_role("button", name="Codex", exact=True).click()
+                expect(page.get_by_label("接入 Key")).to_have_value(member.key)
+                page.get_by_role("button", name="在 Playground 验证 Responses").click()
+            # Selecting the protocol here would hide an incorrect browser handoff.
+            expect(page.get_by_label("使用个人 Key")).to_have_value(member.key)
+            expect(page.get_by_label("调用协议")).to_have_value(label)
+            expect(page.get_by_role("link", name="返回 " + ("Codex" if entry == "responses" else "Claude Code") + " 配置")).to_be_visible()
+            page.get_by_role("button", name="Agent 体验").click()
+            expect(page.get_by_label("调用协议")).to_have_value(label)
             page.get_by_role("button", name="提供本页数据").click()
             page.get_by_label("本页 JSON 数据").fill(json.dumps(rows))
             page.get_by_role("button", name="使用这份数据").click()
@@ -184,6 +186,20 @@ def exercise(lab, login):
                 expect(page.get_by_test_id("chat-assistant-message").last).to_have_text(("OK " if step else "")+oracle.answer)
             require(page.locator(".tool").count()==4 and all(mids) and len(set(mids))==len(attempts)==5,
                     "Wrong tool count, replay or repeated Message ID")
+            if entry == "native":
+                # Reuse this exact session to prove clear-data is not a switch
+                # to an empty history. The other protocol still tests reload.
+                page.get_by_role("button", name=f"{len(rows)} 行数据").click()
+                page.get_by_role("button", name="清除数据", exact=True).click()
+                expect(page.locator(".tool pre")).to_have_count(0)
+                page.get_by_role("button", name="仅用问答继续").click()
+                expect(page.get_by_test_id("chat-assistant-message")).to_have_count(2)
+                page.get_by_label("消息", exact=True).fill("Recall just the visible answer")
+                page.get_by_role("button", name="发送", exact=True).click()
+                expect(page.get_by_test_id("chat-turn-status").nth(2)).to_have_text("已完成", timeout=25000)
+                expect(page.get_by_test_id("chat-assistant-message").last).to_have_text("CLEAN " + oracle.answer)
+                require(oracle.steps == len(mids) == len(set(mids)) == len(attempts) == 6,
+                        "Wrong post-clear delivery count")
             for attempt in attempts:
                 headers = attempt.all_headers()
                 require(headers.get("authorization") == "Bearer " + member.sdk.auth_token
@@ -214,11 +230,13 @@ def exercise(lab, login):
             button = receipt.get_by_role("button", name="核对消费")
             if button.is_visible():
                 button.click()
-        expect(page.locator(".receipt .step").filter(has_text="已确认平台交付")).to_have_count(5)
+        expect(page.locator(".receipt .step").filter(has_text="已确认平台交付")).to_have_count(len(mids))
         book[entry]=dict(requests=len(mids),tools=len(oracle.ids),followup=True,streamed=True,matched=len(mids))
     def inference_count():
         return sum(path in {BASE+"/v1/messages", BASE+"/v1/responses"} for path in lab.ui.writes)
 
+    require(not any(p.startswith(BASE+"/keys") for p in lab.ui.writes[writes:]),
+            "Guide did not reuse the issued Key")
     sends = inference_count()
     page.reload()
     expect(page.get_by_label("个人 Key 密钥", exact=True)).to_be_empty()
@@ -226,6 +244,22 @@ def exercise(lab, login):
     expect(page.get_by_role("button", name="仅用问答继续")).to_be_visible()
     require(inference_count() == sends and page.locator(".tool pre").count() == 0,
             "Refresh replayed work or restored tool data")
+    # Reload has discarded the secret. Verify a different valid Bearer
+    # cannot be paired with this Key even on a fresh text conversation.
+    page.get_by_role("button", name="文本对话", exact=True).click()
+    expect(page.get_by_label("使用个人 Key")).to_have_value(member.key)
+    page.get_by_label("个人 Key 密钥", exact=True).fill(lab.me.sdk.auth_token)
+    page.get_by_role("button", name="本次使用").click()
+    page.get_by_label("消息", exact=True).fill("Check the selected Key")
+    before = lab.sim.control()["recent"]
+    with page.expect_response(lambda r: r.url == lab.ui.url + BASE + "/v1/responses") as denied:
+        page.get_by_role("button", name="发送", exact=True).click()
+    rejected = denied.value
+    require(rejected.status == 403 and rejected.headers.get("x-xa-access-reason") == "key_mismatch"
+            and "x-xa-message-id" not in rejected.headers and lab.sim.control()["recent"] == before,
+            "Unexpected work with the wrong Bearer")
+    lab.operations["clearedToolsConfirmed"] = True
+    lab.operations["wrongBearerRejected"] = True
     page.context.close()
     lab.operations.pop("agentStep")
     lab.operations["browserAgent"]=book

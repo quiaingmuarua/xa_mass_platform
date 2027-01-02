@@ -31,6 +31,7 @@ export interface ChatCatalog {
 export interface Diagnostics {
   settlement?: string;
   verified?: boolean;
+  lookup?: "pending" | "unavailable" | "mismatch";
   debited?: string;
   workerId?: string;
   provider?: string;
@@ -99,7 +100,9 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
     personalBearer: true,
     async reconcile(step, key, model, channel, protocol, signal) {
       if (!step.messageId) return;
-      const { historySchema, debitLabels } = await import("../usage/history");
+      const { historySchema, debitLabels, matchesDelivery, confirmedDelivery } =
+        await import("../usage/history");
+      step.lookup = "pending";
       const url =
         root +
         "/usage/history?scope=me&messageId=" +
@@ -113,28 +116,29 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
           cache: "no-store",
           redirect: "error"
         });
-        if (!response.ok) return;
-        const { rows } = historySchema.parse(await response.json());
-        if (!rows.length) continue;
-        if (rows.length !== 1 || signal.aborted) return;
-        const line = rows[0]!,
-          c = line.call;
-        if (
-          c.messageId !== step.messageId ||
-          c.consumptionKeyId !== key ||
-          c.model !== model ||
-          c.requestedApiProvider !== channel ||
-          c.entrypoint !== (protocol === "openai_responses" ? "responses" : "native")
-        )
+        if (!response.ok) {
+          step.lookup = "unavailable";
           return;
-        step.verified =
-          c.submitted &&
-          c.outcome === "completed" &&
-          c.actualApiProvider === channel &&
-          c.nativeStop &&
-          c.receiptVerified &&
-          c.terminalWritten &&
-          !c.writeFailed;
+        }
+        const { rows } = historySchema.parse(await response.json());
+        if (signal.aborted) return;
+        if (!rows.length) continue;
+        const line = rows[0]!;
+        if (
+          rows.length !== 1 ||
+          !matchesDelivery(line, {
+            messageId: step.messageId,
+            keyId: key,
+            model,
+            channel,
+            entry: protocol === "openai_responses" ? "responses" : "native"
+          })
+        ) {
+          step.lookup = "mismatch";
+          return;
+        }
+        step.lookup = undefined;
+        step.verified = confirmedDelivery(line.call);
         if (line.debitStatus === "charged" && line.debitedPoints != null) {
           step.debited = line.debitedPoints;
           step.settlement = "已扣款 " + step.debited + " 积分";

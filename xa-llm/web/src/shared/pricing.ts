@@ -89,7 +89,7 @@ export function points(value?: string | null, full = false) {
   );
 }
 export function priceSummary(rates: Rates | undefined | null, multiplier: string) {
-  if (trim(multiplier) === "0") return "当前用户组免费使用";
+  if (freePrice(rates, multiplier)) return "当前用户组免费使用";
   if (!rates) return "当前模型缺少标准参考价格";
   return (
     "输入 " +

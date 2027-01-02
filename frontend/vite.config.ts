@@ -206,6 +206,11 @@ export default defineConfig(({ mode, command }) => {
         "vitest"
       ]
     },
+    // The SDKs are loaded on the first send. Discovering them then makes
+    // the dev server reload the page in the middle of that request.
+    optimizeDeps: {
+      include: ["ai", "@ai-sdk/anthropic", "@ai-sdk/openai"]
+    },
     server: {
       host: "127.0.0.1",
       port: 5173,

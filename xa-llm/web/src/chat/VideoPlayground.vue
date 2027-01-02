@@ -20,6 +20,8 @@ const props = defineProps<{
   base: string;
   models: string[];
   matches: PersonalKey[];
+  preferred?: string;
+  recent?: string;
   busy: boolean;
   error: string;
 }>();
@@ -30,10 +32,10 @@ const { request } = useWorkspaceApi();
 const journey = useJourney();
 const selected = computed(() => props.matches.find((k) => k.keyId === form.keyId));
 watch(
-  () => [props.models, props.matches],
+  () => [props.models, props.preferred],
   () => {
     if (!form.model) form.model = props.models[0] ?? "";
-    if (!form.keyId && props.matches.length === 1) form.keyId = props.matches[0].keyId;
+    if (!form.keyId && props.preferred) form.keyId = props.preferred;
   },
   { immediate: true }
 );
@@ -107,12 +109,13 @@ watch(
     () => form.resolution,
     () => form.ratio,
     () => form.duration,
-    () => form.model
+    () => form.model,
+    () => form.keyId
   ],
   (_, __, cleanup) => {
     estimate?.abort();
     quote.value = undefined;
-    if (!selected.value || !supported.value) return;
+    if (!selected.value || !supported.value || form.pending) return;
     const controller = (estimate = new AbortController());
     const timer = setTimeout(async () => {
       try {
@@ -149,7 +152,13 @@ async function read(cancel = false) {
         cancel ? {} : undefined
       )
     );
-    if (life.signal.aborted || data.id !== id) return;
+    if (
+      life.signal.aborted ||
+      (form.pending ? "cgt-" + form.pending.replaceAll("-", "") : form.task) !== id
+    )
+      return;
+    if (data.id !== id || data.keyId !== form.keyId || data.model !== form.model)
+      throw new Error();
     const was = task.value?.status;
     task.value = data;
     form.task = id;
@@ -194,7 +203,8 @@ async function submit() {
       )
     );
     if (life.signal.aborted) return;
-    if (sent.id !== id) throw new Error();
+    if (sent.id !== id || sent.keyId !== form.keyId || sent.model !== form.model)
+      throw new Error();
     form.task = id;
     form.pending = "";
     await read();
@@ -213,6 +223,12 @@ async function submit() {
     sending.value = false;
   }
 }
+watch([() => form.model, () => form.keyId], () => {
+  if (form.pending) return;
+  form.task = "";
+  task.value = undefined;
+  warning.value = "";
+});
 function visibleAgain() {
   clearTimeout(poll);
   if (!document.hidden && !sending.value && pending.value) void read();
@@ -265,7 +281,8 @@ onBeforeUnmount(() => {
           >
             <option disabled value="">选择个人 Key</option>
             <option v-for="key in matches" :key="key.keyId" :value="key.keyId">
-              {{ key.name }} · {{ key.groupName }}
+              {{ key.name }} · {{ key.groupName
+              }}{{ matches.length > 1 && recent === key.keyId ? " · 最近使用" : "" }}
             </option>
           </select></label
         >
@@ -273,7 +290,13 @@ onBeforeUnmount(() => {
           v-if="!busy && form.model && !matches.length"
           type="button"
           class="llm-button"
-          @click="journey.createFor({ model: form.model, destination: 'playground' })"
+          @click="
+            journey.createFor({
+              model: form.model,
+              group: form.group,
+              destination: 'playground'
+            })
+          "
         >
           为视频创建 Key
         </button>
@@ -378,7 +401,10 @@ onBeforeUnmount(() => {
           </p>
           <code>{{ task.id }}</code>
           <router-link
-            :to="{ path: '/llm/usage', query: { kind: 'video', key: task.keyId } }"
+            :to="{
+              path: '/llm/usage',
+              query: { kind: 'video', key: task.keyId, videoTask: task.id }
+            }"
             >查看任务详情 →</router-link
           >
         </template>
