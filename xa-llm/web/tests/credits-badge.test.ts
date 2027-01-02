@@ -38,3 +38,31 @@ it("withholds a stale posted balance until the wallet is reconciled", async () =
     host.remove();
   }
 });
+
+it("wraps the observation-only suffix in a span so narrow mobile toolbars stay compact", async () => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const app = createApp(CreditsBadge, { base: "/api/v1/llm", page: "usage", epoch: 0 });
+  app.provide(apiTransportKey, async () => ({
+    chargeCredits: false,
+    activeCalls: 0,
+    maxConcurrentCalls: 4,
+    settlementStatus: "ready",
+    balance: {
+      availablePoints: "0",
+      pendingPoints: "0",
+      settledPoints: "0",
+      reconciling: false
+    }
+  }));
+  app.mount(host);
+  try {
+    await nextTick();
+    await vi.waitFor(() => expect(host.textContent).toContain("仅统计 · 不扣积分"));
+    const span = host.querySelector(".credit-badge span");
+    expect(span?.textContent).toBe(" · 不扣积分");
+  } finally {
+    app.unmount();
+    host.remove();
+  }
+});

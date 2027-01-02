@@ -420,6 +420,12 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         expected=201,
     )["accessKey"]
 
+    legacy_usd = previous_contract < 13
+    unit_suffix = "Usd" if legacy_usd else "Points"
+    amount_field = "amount" + unit_suffix
+    unit_price_field = "unitPrice" + unit_suffix
+    expected_amount_field = "expectedAmount" + unit_suffix
+
     def issue(name):
         auth = http("llm/consumption", login)["authorization"]
         return http(
@@ -429,8 +435,7 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
                 name=name,
                 authorization=auth,
                 assignments={"general": "remote-a"},
-                dailyLimitUsd="2",
-                totalLimitUsd="10",
+                **{"dailyLimit" + unit_suffix: "2", "totalLimit" + unit_suffix: "10"},
                 maxConcurrency=2,
             ),
         )
@@ -439,7 +444,7 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     http("llm/keys/" + dropped["key"]["keyId"] + "/revoke", login, dict(revision=1), expected=204)
     http(
         "credits/accounts/customer/adjustments",
-        data=dict(kind="grant", requestId=str(uuid4()), amountUsd="1", reason="isolated paid usage fixture"),
+        data=dict(kind="grant", requestId=str(uuid4()), **{amount_field: "1"}, reason="isolated paid usage fixture"),
     )
     mid = http(
         "llm/v1/messages",
@@ -462,7 +467,7 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         time.sleep(0.1)
     http(
         "credits/accounts/tester/adjustments",
-        data=dict(kind="grant", requestId=str(uuid4()), amountUsd="1", reason="isolated upgrade fixture"),
+        data=dict(kind="grant", requestId=str(uuid4()), **{amount_field: "1"}, reason="isolated upgrade fixture"),
     )
     task = http(
         "batch-checks/tasks", tester, dict(requestId=str(uuid4()), checkId="android-md5-prefix"), expected=201
@@ -478,7 +483,9 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         dict(
             expectedItemCount=quote["itemCount"],
             credits=dict(
-                requestId=debit, expectedSeedCount=quote["seedCount"], expectedAmountUsd=quote["amountUsd"]
+                requestId=debit,
+                expectedSeedCount=quote["seedCount"],
+                **{expected_amount_field: quote[amount_field]},
             ),
         ),
     )
@@ -490,7 +497,7 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     waiting_route = "batch-checks/tasks/" + waiting
     http(waiting_route + "/seeds:import", tester, b"before-upgrade\n", extra={"Content-Type": "text/plain"})
     old_quote = http(waiting_route + "/credits", tester)
-    assert old_quote["amountUsd"] == "0.000001"
+    assert old_quote[amount_field] == "0.000001"
 
     def pool():
         data = http(
@@ -779,11 +786,11 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     assert http("batch-checks/catalog", fresh)["checks"]
     assert pg.sql("SELECT count(*) FROM llm.customers WHERE user_id IN ('fresh','modelonly','pending','tester','mixed','reader','issuer')").strip() == "0"
     waiting_quote = http(waiting_route + "/credits",tester)
-    assert waiting_quote["amountPoints"] == old_quote["amountUsd"]
-    assert waiting_quote["unitPricePoints"] == old_quote["unitPriceUsd"]
+    assert waiting_quote["amountPoints"] == old_quote[amount_field]
+    assert waiting_quote["unitPricePoints"] == old_quote[unit_price_field]
     approved = http("tasks/"+waiting+"/approve",tester,dict(
         expectedItemCount=old_quote["itemCount"], credits=dict(requestId=str(uuid4()),
-        expectedSeedCount=old_quote["seedCount"],expectedAmountPoints=old_quote["amountUsd"])))
+        expectedSeedCount=old_quote["seedCount"],expectedAmountPoints=old_quote[amount_field])))
     assert approved["status"]=="applied" and http("credits/accounts/tester")["settledPoints"]=="0.999998"
     assert pg.sql("SELECT count(*) FROM batch_checks.task_charges").strip()=="2"
     print("PASS pre-cutover pending quote approved unchanged and prior purchase retained",flush=True)
