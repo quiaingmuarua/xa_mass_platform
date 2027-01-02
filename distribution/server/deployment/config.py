@@ -230,12 +230,12 @@ class Config:
         self.member = section(accept, "member", "user-id group create-if-missing", False)
         if self.member:
             flag(self.member, "create-if-missing")
-        self.models = section(accept, "llm", "channel native-model playground-model", False)
+        self.models = section(accept, "llm", "channel json-model sse-model", False)
         if self.member or self.models:
             need(self.member and self.models and re.fullmatch("[1-9a-z][0-9a-z]{3,8}", self.member["user-id"])
                  and name(self.member["group"]) and name(self.models["channel"])
                  and all(isinstance(self.models[k], str) and re.fullmatch(r"[A-Za-z0-9_./:-]{1,128}", self.models[k])
-                         for k in ("native-model", "playground-model")),
+                         for k in ("json-model", "sse-model")),
                  "ACCEPTANCE_MEMBER", "Specify the dedicated member, group, channel and both exact model IDs.")
         self.inventory = None
         if "worker-inventory-file" in accept:

@@ -100,8 +100,9 @@ Task 的供给声明驱动 Pool 补给，调度每个 Item 时再执行其具名
 复用 TASK 的 Command 和终态 Report。平台处理执行与连接的关联、交付和结果收敛。
 模型 ID、消息角色、工具内容和会话历史由应用与客户端解释。
 
-在 XA LLM 中，Worker Handler 读取模型上游的 Messages 响应，应用 API 按调用方式返回
-JSON 或 SSE。应用在核验回执后才交付成功终态。关闭 Playground 的流只能确认客户端停止接收。
+在 XA LLM 中，Worker Handler 按选定的原生协议访问上游。Messages 支持 JSON 和 SSE，Responses 使用 SSE。
+应用在核验回执后才交付成功终态。Playground 在浏览器内执行本页工具并发起下一次独立推理。
+关闭 Playground 的流只能确认客户端停止接收。
 服务端检测到断开后，请求原执行提前结束。当前流式 Worker 在 Handler 退出或确认不会进入后，
 才尝试发送普通终态 Report。缺少有效终态证据时，仍由现有租约机制恢复。
 核对资源归还需要独立观察上游结束及同一 Worker 后续接单。

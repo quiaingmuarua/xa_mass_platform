@@ -76,10 +76,19 @@ class Upstream(BaseHTTPRequestHandler):
             messages = body["messages"]
             if (body.get("model") != self.server.model or not isinstance(body.get("stream", False), bool)
                     or not isinstance(messages, list) or not 1 <= len(messages) <= 17
-                    or not all(isinstance(m, dict) and m.get("role") in ("user", "assistant")
-                               and isinstance(m.get("content"), str) for m in messages)
+                    or not all(isinstance(m, dict) and m.get("role") in ("user", "assistant") for m in messages)
                     or messages[-1]["role"] != "user"):
                 raise ValueError()
+            # Native Messages clients may send either strings or text content blocks.
+            for message in messages:
+                content = message["content"]
+                if isinstance(content, str):
+                    continue
+                if not (isinstance(content, list) and content and
+                        all(isinstance(block, dict) and block.get("type") == "text" and
+                            isinstance(block.get("text"), str) for block in content)):
+                    raise ValueError()
+                message["content"] = "".join(block["text"] for block in content)
         except (ValueError, KeyError, TypeError):
             self.send_error(400)
             return

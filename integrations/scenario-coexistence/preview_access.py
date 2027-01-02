@@ -110,7 +110,7 @@ def exercise(run, launcher, report):
         report["stage"] = "playground"
         mid, data = ui.order(member, "请记住蓝色", model="preview-chat", answer="好的，我记住了蓝色")
         require("message_stop" in data and "蓝色" in data, "Incomplete browser delivery")
-        for suffix in ("/members", "/consumption/groups", "/keys", "/playground/messages"):
+        for suffix in ("/members", "/consumption/groups", "/keys", "/v1/messages"):
             require(API + suffix in ui.writes, "Missing browser operation " + suffix)
         report["stage"] = "receipt"
         def recorded():

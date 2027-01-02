@@ -143,7 +143,7 @@ the total within six. Upgrade legacy Hosts before adding a protocol.
 Review the affected groups and Keys, install the desired mappings, approve
 each new remote target and verify the instance scope and Worker count.
 Use one Key for both clients where both mappings are granted on one channel.
-The installer still verifies its existing Messages and Playground calls.
+The installer still verifies public Messages in JSON and SSE modes.
 No extra paid Responses call is part of the upgrade.
 
 V24 introduced Responses-only channels under Runtime contract 17. Their
@@ -314,10 +314,15 @@ For an upgrade run these commands from the newly verified package with your exis
 
 Until the requested checks pass, the console is limited to loopback and configured trusted source networks. Keep 127.0.0.2 free for the admission probe. Reach the configured hostname over a trusted local tunnel with its original TLS name. Worker endpoints keep their own authentication. The normal member origin returns 503 during maintenance.
 
+A new operation uses `acceptance.llm.json-model` and `sse-model` on the selected
+channel. Both calls have Usage entrypoint `native` and distinct Message IDs.
+Check `streaming=false` for JSON and `streaming=true` for SSE. Finish a pending
+operation using its original release and receipts before changing installer inputs.
+
 **Automatic member verification** runs only with the configured acceptance.member
 and acceptance.llm and this operation's authorization. The target uses the real
-HTTPS entry for member login, discovery, one Native request and one streaming
-Playground request. The console does not need a remote browser. The installer
+HTTPS entry for member login, discovery, one Messages JSON request and one Messages SSE
+request. The console does not need a remote browser. The installer
 checks the committed records, revokes the temporary personal Key, removes the
 temporary membership and disables the login. Expect acceptance.verified true,
 two distinct callIds and cleanup done. A group in observation mode does not debit
@@ -329,7 +334,7 @@ pricing and metering on controlled inputs.
 
 **Manual verification** applies to sites without that configured pair. Follow the
 [XA LLM checklist](examples/xa-llm/README.md) for restricted access and member calls.
-Only with authorization, complete one Native call and one streaming Playground call
+Only with authorization, complete one Messages JSON call and one Messages SSE call
 using the same ordinary member and personal Key after activation. Keep the member's
 grants in place for verification. In this mode deploy only reads existing calls.
 
@@ -337,11 +342,11 @@ Run deploy again. It checks up to 100 recent completed calls, live receipts and 
 
     ./xa-mass deploy --version "$VERSION" --config "$CONFIG" --accept-calls CODE
 
-For ambiguous results, append `--accept-calls NATIVE_ID PLAYGROUND_ID` instead, using two distinct Message IDs from 使用情况. If persistence is catching up, reread the existing calls. Never resubmit an uncertain request. If the SSH session disconnects, use status to retrieve the last result.
+For ambiguous results, append `--accept-calls JSON_ID SSE_ID` instead, using two distinct Message IDs from 使用情况. If persistence is catching up, reread the existing calls. Never resubmit an uncertain request. If the SSH session disconnects, use status to retrieve the last result.
 
 Only existing file-based automation needs `calls.json`. Use mode 0600 in `acceptance.evidence-directory`. A file with this operation's ID explicitly confirms the selected pair on the next deploy.
 
-    {"operationId":"CURRENT_OPERATION_ID","native":"NATIVE_MESSAGE_ID","playground":"PLAYGROUND_MESSAGE_ID"}
+    {"operationId":"CURRENT_OPERATION_ID","json":"JSON_MESSAGE_ID","sse":"SSE_MESSAGE_ID"}
 
 For Worker shortfalls compare actual.hosts with the reviewed inventory. Check
 externalHosts and standingWorkers for observed counts and sample coverage.
@@ -391,11 +396,11 @@ attempt and resolve the cause with the service owner. Even a 504 can follow
 upstream execution. The original authority is spent. Keep traffic restricted.
 Only when cleanup is done and no request is unresolved can the owner separately
 authorize a new manual pair. Use the same dedicated member, unchanged group,
-models and channel, one new personal Key, Native JSON and streaming Playground.
+models and channel, one new personal Key, public Messages JSON and SSE.
 After recording the Message IDs, revoke that Key, remove the membership and
 disable the login again. Confirm the existing calls without an inputs file.
 
-    ./xa-mass deploy --version "$VERSION" --config "$CONFIG" --accept-calls NATIVE_ID PLAYGROUND_ID
+    ./xa-mass deploy --version "$VERSION" --config "$CONFIG" --accept-calls JSON_ID SSE_ID
 
 This checks only the new committed evidence after cleanup. It preserves the
 original failure and records acceptance.confirmedMessages. An ambiguous send, mismatched

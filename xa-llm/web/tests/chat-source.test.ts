@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { authenticate } from "@/current-user";
 import { HttpOriginError } from "@/task-caller";
 import { createChatSession } from "@/llm/chat/session";
-import { chatApi, readReply } from "@/llm/chat/source";
+import { chatApi } from "@/llm/chat/source";
 import { llmIdentity, loginError } from "@/llm/identity";
 import { workspaceRequest } from "@/llm/shared/api";
 import { OPERATOR_A, devKey } from "../../../frontend/tests/identity-fixture";
@@ -10,6 +10,14 @@ import { OPERATOR_A, devKey } from "../../../frontend/tests/identity-fixture";
 afterEach(() => vi.unstubAllGlobals());
 import type { Diagnostics } from "@/llm/chat/source";
 const model = "google/models/gemini-flash-latest";
+const secret = "xllm_" + "a".repeat(43);
+const task = (trace: Diagnostics = {}) => ({
+  steps: [trace],
+  tools: [],
+  protocol: "anthropic_messages" as const,
+  secret,
+  authorization: "revision"
+});
 const request = [{ role: "user" as const, content: "第一问" }];
 it("keeps the message identity and safe recovery guidance on HTTP 404", async () => {
   const trace: Diagnostics = {};
@@ -18,12 +26,26 @@ it("keeps the message identity and safe recovery guidance on HTTP 404", async ()
     headers: { "x-xa-message-id": "msg-missing" }
   });
   const text = vi.fn();
-  await expect(readReply(response, trace, text)).rejects.toThrow(
-    /HTTP 404.*上游请求名/
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => response)
   );
+  await expect(
+    chatApi(OPERATOR_A, "/api").stream(
+      model,
+      request,
+      new AbortController().signal,
+      trace,
+      text,
+      undefined,
+      "personal",
+      "direct",
+      task(trace)
+    )
+  ).rejects.toThrow(/HTTP 404.*上游请求名/);
   expect(trace).toMatchObject({ status: 404, messageId: "msg-missing" });
   expect(text).not.toHaveBeenCalled();
-  expect(response.bodyUsed).toBe(false);
+  expect(vi.mocked(fetch)).toHaveBeenCalledOnce();
 });
 const event = (name: string, data: unknown) =>
   "event: " + name + "\r\ndata: " + JSON.stringify(data) + "\r\n\r\n";
@@ -49,16 +71,25 @@ const start = event("message_start", {
   type: "message_start",
   message: { model: "gemini-flash", usage: { input_tokens: 7 } }
 });
-const delta = event("content_block_delta", {
-  type: "content_block_delta",
-  delta: { type: "text_delta", text: "你好" }
-});
+const delta =
+  event("content_block_start", {
+    type: "content_block_start",
+    index: 0,
+    content_block: { type: "text", text: "" }
+  }) +
+  event("content_block_delta", {
+    index: 0,
+    type: "content_block_delta",
+    delta: { type: "text_delta", text: "你好" }
+  });
 const end =
+  event("content_block_stop", { type: "content_block_stop", index: 0 }) +
   event("message_delta", {
     type: "message_delta",
     delta: { stop_reason: "end_turn" },
     usage: { output_tokens: 2 }
-  }) + event("message_stop", { type: "message_stop" });
+  }) +
+  event("message_stop", { type: "message_stop" });
 function install(wire: string) {
   const bytes = new TextEncoder().encode(wire);
   const response = fakeResponse(Array.from(bytes, (n) => new Uint8Array([n])));
@@ -88,7 +119,17 @@ it("distinguishes platform entry denial from a revoked login, missing grant or d
     workspaceRequest("/api/v1/llm", signal, "/keys", undefined, OPERATOR_A)
   ).rejects.toMatchObject({ permissionDenied: false, message: HttpOriginError.hint });
   await expect(
-    api.stream(model, request, signal, {}, vi.fn(), undefined, "personal", "direct")
+    api.stream(
+      model,
+      request,
+      signal,
+      {},
+      vi.fn(),
+      undefined,
+      "personal",
+      "direct",
+      task()
+    )
   ).rejects.toThrow(HttpOriginError.hint);
   deny(403);
   await session.load(true);
@@ -132,7 +173,8 @@ it.each([
       vi.fn(),
       undefined,
       "personal-1",
-      "direct"
+      "direct",
+      task()
     )
   ).rejects.toThrow(hint);
   expect(fetcher).toHaveBeenCalledTimes(1);
@@ -151,7 +193,8 @@ it("explains an oversized request without echoing an upstream body or retrying",
       vi.fn(),
       undefined,
       "personal-1",
-      "direct"
+      "direct",
+      task(trace)
     )
   ).rejects.toThrow(/^HTTP 413 .*新建会话/);
   expect(trace.status).toBe(413);
@@ -187,20 +230,22 @@ it("uses the captured Bearer and parses native SSE across UTF-8 boundaries", asy
     text,
     "conv-1",
     "personal-1",
-    "direct"
+    "direct",
+    task(trace)
   );
   const [url, options] = fetcher.mock.calls[0]!;
-  expect(url).toBe("/api/v1/llm/playground/messages");
-  expect(new Headers(options.headers).get("X-XA-Consumption-Key-Id")).toBe(
-    "personal-1"
-  );
+  expect(url).toBe(location.origin + "/api/v1/llm/v1/messages");
+  const headers = new Headers(options.headers);
+  expect(headers.has("X-XA-Consumption-Key-Id")).toBe(false);
+  expect(headers.has("x-api-key")).toBe(false);
+  expect(headers.get("X-XA-Expected-Key-Id")).toBe("personal-1");
+  expect(headers.get("X-XA-Expected-Authorization")).toBe("revision");
+  expect(options).toMatchObject({ credentials: "omit", redirect: "error" });
   expect(new Headers(options.headers).get("X-XA-Expected-Channel")).toBe("direct");
-  expect(new Headers(options.headers).get("authorization")).toBe(
-    "Bearer " + devKey(OPERATOR_A.userId)
-  );
+  expect(new Headers(options.headers).get("authorization")).toBe("Bearer " + secret);
   expect(new Headers(options.headers).get("x-xa-session-id")).toBe("conv-1");
   expect(JSON.parse(String(options.body))).toMatchObject({
-    messages: request,
+    messages: [{ role: "user", content: [{ type: "text", text: "第一问" }] }],
     model,
     stream: true
   });
@@ -222,7 +267,7 @@ it.each([
   start + delta + event("error", { type: "error", error: { type: "api_error" } }),
   delta + end,
   start + event("message_stop", { type: "message_stop" })
-])("does not accept a broken stream", async (wire) => {
+])("does not accept a broken stream %#", async (wire) => {
   install(wire);
   await expect(
     chatApi(OPERATOR_A, "/api").stream(
@@ -233,7 +278,8 @@ it.each([
       vi.fn(),
       undefined,
       "personal-1",
-      "direct"
+      "direct",
+      task()
     )
   ).rejects.toThrow();
 });

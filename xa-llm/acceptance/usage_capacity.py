@@ -268,19 +268,20 @@ def issue(api, run, witness):
         key=login,
     )
     witness.add_credentials({"buyer": login, "consumption": entry["token"]})
-    return login, entry["token"], entry["key"]["keyId"]
+    return login, entry["token"], entry["key"]["keyId"], auth
 
 
-def call(connection, member, native):
-    login, key, key_id = member
-    route = "/v1/messages" if native else "/playground/messages"
+def call(connection, member, reviewed):
+    _, key, key_id, auth = member
+    route = "/v1/messages"
     headers = {
-        "Authorization": "Bearer " + (key if native else login),
+        "Authorization": "Bearer " + key,
         "Content-Type": "application/json",
         "anthropic-version": "2023-06-01",
     }
-    if not native:
-        headers.update({"X-XA-Consumption-Key-Id": key_id, "X-XA-Expected-Channel": "remote-a"})
+    if reviewed:
+        headers.update({"X-XA-Expected-Key-Id":key_id,"X-XA-Expected-Channel":"remote-a",
+                        "X-XA-Expected-Authorization":auth})
     payload = json.dumps(
         dict(model="flash", stream=True, max_tokens=32, messages=[dict(role="user", content="Synthetic benchmark")])
     )
@@ -314,9 +315,9 @@ def verify_turns(pg, sim, start, n):
             f"""SELECT count(*),count(distinct call_id),count(distinct message_id),
             count(*) FILTER (WHERE outcome='completed' AND verified AND terminal AND native_stop AND worker IS NOT NULL
                             AND input IS NOT NULL AND output IS NOT NULL AND channel='remote-a'),
-            count(distinct entrypoint) FROM llm.usage_calls WHERE seq>{start} AND user_id='buyer'"""
+            count(*) FILTER (WHERE entrypoint='native' AND streaming) FROM llm.usage_calls WHERE seq>{start} AND user_id='buyer'"""
         ).strip()
-        if observed == f"{n}|{n}|{n}|{n}|2":
+        if observed == f"{n}|{n}|{n}|{n}|{n}":
             return
         require(time.monotonic() < deadline, "Missing or duplicate durable execution evidence " + observed)
         time.sleep(0.08)

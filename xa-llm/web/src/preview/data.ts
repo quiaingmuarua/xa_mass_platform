@@ -36,8 +36,9 @@ import { previewPrice, previewReference, seedProfiles } from "./library";
 import { mergeFacts } from "../reference/profile";
 import { referenceModel } from "../reference/pricing";
 import type { Reference } from "../reference/catalog";
-import { createChatMock } from "../chat/mock";
-import type { ChatSource } from "../chat/source";
+import { createVideoTasks } from "./videos";
+import { createChatMock, mockResponse } from "../chat/mock";
+import type { ChatSource, Diagnostics } from "../chat/source";
 import { sampleCalls } from "../usage/preview";
 import { changeListing, hosts } from "./edit";
 
@@ -693,6 +694,7 @@ export function createDemo({
   let epoch = 0;
   const records = shallowRef<PreviewCall[]>(fixedGroups ? [] : history(data.value));
   const meter = createMeter();
+  const videos = createVideoTasks(meter);
   function reset(empty: boolean | "fleet" = false) {
     epoch++;
     version++;
@@ -702,6 +704,7 @@ export function createDemo({
     calls.clear();
     used.clear();
     meter.reset();
+    videos.restore();
     approvals = [];
     const state = initial(empty === "fleet", prepared, official, strict, fixedGroups);
     if (empty === true) {
@@ -940,7 +943,7 @@ export function createDemo({
         return {
           ...visible,
           playgroundModels: visible.playgroundModels.filter((m) =>
-            text.some((c) => supports(c, m))
+            text.some((c) => supports(c, m) || supports(c, m, "openai_responses"))
           ),
           canCreateMembers,
           requireQualifiedChannels: strict,
@@ -958,196 +961,260 @@ export function createDemo({
         text,
         _session,
         keyId,
-        expectedChannel
+        expectedChannel,
+        task = { protocol: "anthropic_messages", steps: [trace], tools: [] }
       ) {
-        const startedAt = Date.now(),
-          run = epoch;
-        const ref = fixedGroups ? await previewReference() : undefined;
-        signal.throwIfAborted();
-        if (run !== epoch) throw new SupplyFailure("expired");
-        const listing = data.value.models.find((m) => m.id === model);
-        if (!listing || data.value.directory.actualModels[model]?.kind === "video")
-          throw new Error("当前模型无法在 Playground 中对话");
-        const key = personal.get(userId)?.find((k) => k.keyId === keyId);
-        const maker =
-          data.value.directory.actualModels[model]?.modelProvider ?? undefined;
-        const group = groups.groupFor(userId, key?.groupIdentity);
-        const granted = choicesFor(userId, group ?? null);
-        const selected = key && viewKey(key, userId);
-        const required = maker && selected?.assignments[maker];
-        const protocol =
-          simulation?.entry === "responses" ? "openai_responses" : "anthropic_messages";
-        if (simulation && (!key || simulation.groupIdentity !== key.groupIdentity))
-          throw new SupplyFailure("channel_denied");
-        if (personalMode && !key) throw new Error("请选择支持此模型的个人 Key");
-        if (
-          keyId &&
-          (!required ||
-            !maker ||
-            !supports(granted[required], model, protocol) ||
-            granted[required]?.models[model] !== maker)
-        )
-          throw new Error("该 Key 无法使用此模型");
-        if (expectedChannel && required !== expectedChannel)
-          throw new Error("渠道已变更，请刷新后另开会话。");
-        if (key) {
-          if (key.enabled === false || selected?.expired)
-            throw new Error("个人 Key 已暂停或过期");
-          const active = calls.get(key.keyId) ?? 0;
-          if (key.maxConcurrency && active >= key.maxConcurrency)
-            throw new Error("这把 Key 的并发已满");
+        if (!simulation) {
+          const { execute } = await import("../chat/gateway");
+          return execute(
+            "/api/v1/llm",
+            model,
+            messages.length ? messages : [{ role: "user", content: "模拟请求" }],
+            signal,
+            trace,
+            text,
+            _session,
+            keyId,
+            expectedChannel,
+            task,
+            async (body, step, abort) => (await dispatch(body, step, abort)) as Response
+          );
         }
-        const failure = simulation?.outcome;
-        const rejected = failure === "rejected";
-        const actual =
-          failure === "timeout" || rejected
-            ? undefined
-            : binding(data.value, model, 0, required, protocol);
-        const keyName = key?.name;
-        const quote =
-          required && group && maker
-            ? {
-                groupId: group.id,
-                groupName: group.name,
-                groupIdentity: group.groupIdentity,
-                multiplier: granted[required].multiplier,
-                ...(fixedGroups ? { chargeCredits: !!group.chargeCredits } : {})
-              }
-            : undefined;
-        const price =
-          quote && maker && required
-            ? (groups.channelPrice(required, model) ??
-              previewPrice(ref ?? (await previewReference()), maker, model))
-            : undefined;
-        signal.throwIfAborted();
-        if (run !== epoch) throw new SupplyFailure("expired");
+        await dispatch({}, trace, signal);
+        async function dispatch(
+          body: Record<string, unknown>,
+          trace: Diagnostics,
+          signal: AbortSignal
+        ) {
+          videos.advance();
+          const startedAt = Date.now(),
+            run = epoch;
+          const ref = fixedGroups ? await previewReference() : undefined;
+          signal.throwIfAborted();
+          if (run !== epoch) throw new SupplyFailure("expired");
+          const listing = data.value.models.find((m) => m.id === model);
+          if (!listing || data.value.directory.actualModels[model]?.kind === "video")
+            throw new Error("当前模型无法在 Playground 中对话");
+          if (task.authorization && task.authorization !== authorization(userId))
+            throw new Error("消费授权已变化，请核对后重新选择。");
+          const key = personal.get(userId)?.find((k) => k.keyId === keyId);
+          const maker =
+            data.value.directory.actualModels[model]?.modelProvider ?? undefined;
+          const group = groups.groupFor(userId, key?.groupIdentity);
+          const granted = choicesFor(userId, group ?? null);
+          const selected = key && viewKey(key, userId);
+          const required = maker && selected?.assignments[maker];
+          const protocol = simulation
+            ? simulation.entry === "responses"
+              ? "openai_responses"
+              : "anthropic_messages"
+            : task.protocol;
+          if (simulation && (!key || simulation.groupIdentity !== key.groupIdentity))
+            throw new SupplyFailure("channel_denied");
+          if (personalMode && !key) throw new Error("请选择支持此模型的个人 Key");
+          if (
+            keyId &&
+            (!required ||
+              !maker ||
+              !supports(granted[required], model, protocol) ||
+              granted[required]?.models[model] !== maker)
+          )
+            throw new Error("该 Key 无法使用此模型");
+          if (expectedChannel && required !== expectedChannel)
+            throw new Error("渠道已变更，请刷新后另开会话。");
+          if (key) {
+            if (key.enabled === false || selected?.expired)
+              throw new Error("个人 Key 已暂停或过期");
+            const active = calls.get(key.keyId) ?? 0;
+            if (key.maxConcurrency && active >= key.maxConcurrency)
+              throw new Error("这把 Key 的并发已满");
+          }
+          const failure = simulation?.outcome;
+          const rejected = failure === "rejected";
+          const actual =
+            failure === "timeout" || rejected
+              ? undefined
+              : binding(data.value, model, 0, required, protocol);
+          const keyName = key?.name;
+          const quote =
+            required && group && maker
+              ? {
+                  groupId: group.id,
+                  groupName: group.name,
+                  groupIdentity: group.groupIdentity,
+                  multiplier: granted[required].multiplier,
+                  ...(fixedGroups ? { chargeCredits: !!group.chargeCredits } : {})
+                }
+              : undefined;
+          const price =
+            quote && maker && required
+              ? (groups.channelPrice(required, model) ??
+                previewPrice(ref ?? (await previewReference()), maker, model))
+              : undefined;
+          signal.throwIfAborted();
+          if (run !== epoch) throw new SupplyFailure("expired");
 
-        const finish =
-          fixedGroups && key && group && price && !rejected
-            ? meter.enter(
-                userId,
-                group,
-                key,
-                price,
-                simulation
-                  ? sampleTokens
-                  : { input: 12, output: 10, cacheRead: 0, cacheCreation: 0 }
-              )
-            : undefined;
-        const scenario = failure ?? chat.controls.scenario;
-        let completed = false;
-        if (key) {
-          calls.set(key.keyId, (calls.get(key.keyId) ?? 0) + 1);
-          used.set(key.keyId, new Date(startedAt).toISOString());
-        }
-        try {
-          if (rejected) {
-            trace.status = 403;
-            trace.messageId = crypto.randomUUID();
-            return;
+          const finish =
+            fixedGroups && key && group && price && !rejected
+              ? meter.enter(
+                  userId,
+                  group,
+                  key,
+                  price,
+                  simulation
+                    ? sampleTokens
+                    : { input: 12, output: 10, cacheRead: 0, cacheCreation: 0 }
+                )
+              : undefined;
+          const scenario = failure ?? chat.controls.scenario;
+          let completed = false,
+            streaming = false;
+          if (key) {
+            calls.set(key.keyId, (calls.get(key.keyId) ?? 0) + 1);
+            used.set(key.keyId, new Date(startedAt).toISOString());
           }
-          if (!actual) {
-            trace.messageId = crypto.randomUUID();
-            trace.status = 504;
-            throw new Error("模拟请求等待绑定超时，当前没有支持该模型的实例");
-          }
-          trace.workerId = actual.workerId;
-          if (simulation) {
-            trace.messageId = crypto.randomUUID();
-            trace.status = 200;
-            trace.inputTokens = sampleTokens.input;
-            await new Promise((resolve) => setTimeout(resolve, 180));
-            signal.throwIfAborted();
-            if (failure === "disconnect") return;
-            if (failure !== "unmetered") trace.outputTokens = sampleTokens.output;
-            trace.stopReason =
-              protocol === "openai_responses" ? "completed" : "end_turn";
-          } else await chat.source.stream(model, messages, signal, trace, text);
-          completed = true;
-        } finally {
-          const finishedAt = Date.now();
-          if (run === epoch) {
-            if (key) {
-              const left = (calls.get(key.keyId) ?? 1) - 1;
-              if (left) calls.set(key.keyId, left);
-              else calls.delete(key.keyId);
+          try {
+            if (rejected) {
+              trace.status = 403;
+              trace.messageId = crypto.randomUUID();
+              return;
             }
-            const outcome = rejected
-              ? "rejected"
-              : failure === "disconnect"
-                ? "interrupted"
-                : completed
-                  ? "completed"
-                  : signal.aborted
-                    ? "interrupted"
-                    : !actual
-                      ? "timeout"
-                      : scenario === "upstream"
-                        ? "upstream_error"
-                        : "execution_error";
-            trace.workerId = actual?.workerId;
-            trace.provider = observe ? actual?.provider : undefined;
-            trace.selection = actual ? "independent" : undefined;
-            if (actual && scenario !== "upstream")
-              trace.responseModel = actual.upstreamModel;
-            const row: PreviewCall = {
-              quote: quote && price ? { ...quote, price } : undefined,
-              nativeStop: completed,
-              ...actual,
-              ...(key
-                ? {
-                    consumptionKeyId: keyId,
-                    consumptionKeyName: keyName,
-                    requestedApiProvider: required,
-                    actualApiProvider: actual ? required : undefined,
-                    modelProvider: maker
+            if (!actual) {
+              trace.messageId = crypto.randomUUID();
+              trace.status = 504;
+              throw new Error("模拟请求等待绑定超时，当前没有支持该模型的实例");
+            }
+            trace.workerId = actual.workerId;
+            if (simulation) {
+              trace.messageId = crypto.randomUUID();
+              trace.status = 200;
+              trace.inputTokens = sampleTokens.input;
+              await new Promise((resolve) => setTimeout(resolve, 180));
+              signal.throwIfAborted();
+              if (failure === "disconnect") return;
+              if (failure !== "unmetered") trace.outputTokens = sampleTokens.output;
+              trace.stopReason =
+                protocol === "openai_responses" ? "completed" : "end_turn";
+            } else {
+              const result = mockResponse(
+                body,
+                protocol,
+                task.steps.length,
+                signal,
+                scenario,
+                trace,
+                (success) => {
+                  completed = success;
+                  if (success) {
+                    trace.status = 200;
+                    trace.inputTokens = 12;
+                    trace.outputTokens = 10;
+                    trace.stopReason =
+                      protocol === "openai_responses" ? "completed" : "end_turn";
                   }
-                : {}),
-              entrypoint: simulation?.entry ?? "playground",
-              sequence: ++sequence,
-              userId,
-              startedAt,
-              finishedAt,
-              durationMs: finishedAt - startedAt,
-              firstTextMs: trace.firstDataMs,
-              requestedModel: model,
-              model,
-              streaming: true,
-              messageId: trace.messageId,
-              taskId: observe ? "rpc-demo-current" : undefined,
-              submitted: !rejected,
-              selection: actual ? "independent" : undefined,
-              upstreamStatus: actual ? trace.status : undefined,
-              upstreamModel:
-                scenario === "upstream" ? undefined : actual?.upstreamModel,
-              stopReason: trace.stopReason,
-              gatewayStatus: trace.status ?? 502,
-              receiptVerified: completed,
-              terminalWritten: completed,
-              writeFailed: false,
-              outcome,
-              reason: rejected ? "denied" : !actual ? "binding" : undefined,
-              tokens: {
-                input: trace.inputTokens ?? null,
-                output: trace.outputTokens ?? null,
-                cacheCreation: fixedGroups ? 0 : null,
-                cacheRead: simulation ? sampleTokens.cacheRead : fixedGroups ? 0 : null
-              }
-            };
-            finish?.(row);
-            if (fixedGroups) {
-              const charge = estimate(row);
-              if ("debitStatus" in charge)
-                trace.settlement =
-                  charge.debitStatus === "charged"
-                    ? "扣款 " + charge.debitedPoints + " 积分"
-                    : charge.debitStatus === "free"
-                      ? "免费"
-                      : charge.debitStatus === "observation_only"
-                        ? "仅统计"
-                        : "未扣款";
+                  settle();
+                }
+              );
+              streaming = true;
+              return result;
             }
-            records.value = [row, ...records.value].slice(0, 1000);
+            completed = true;
+          } finally {
+            if (!streaming) settle();
+          }
+          function settle() {
+            const finishedAt = Date.now();
+            if (run === epoch) {
+              if (key) {
+                const left = (calls.get(key.keyId) ?? 1) - 1;
+                if (left) calls.set(key.keyId, left);
+                else calls.delete(key.keyId);
+              }
+              const outcome = rejected
+                ? "rejected"
+                : failure === "disconnect"
+                  ? "interrupted"
+                  : completed
+                    ? "completed"
+                    : signal.aborted
+                      ? "interrupted"
+                      : !actual
+                        ? "timeout"
+                        : scenario === "upstream"
+                          ? "upstream_error"
+                          : "execution_error";
+              trace.workerId = actual?.workerId;
+              trace.provider = observe ? actual?.provider : undefined;
+              trace.selection = actual ? "independent" : undefined;
+              if (actual && scenario !== "upstream")
+                trace.responseModel = actual.upstreamModel;
+              const row: PreviewCall = {
+                quote: quote && price ? { ...quote, price } : undefined,
+                nativeStop: completed,
+                ...actual,
+                ...(key
+                  ? {
+                      consumptionKeyId: keyId,
+                      consumptionKeyName: keyName,
+                      requestedApiProvider: required,
+                      actualApiProvider: actual ? required : undefined,
+                      modelProvider: maker
+                    }
+                  : {}),
+                entrypoint:
+                  simulation?.entry ??
+                  (protocol === "openai_responses" ? "responses" : "native"),
+                sequence: ++sequence,
+                userId,
+                startedAt,
+                finishedAt,
+                durationMs: finishedAt - startedAt,
+                firstTextMs: trace.firstDataMs,
+                requestedModel: model,
+                model,
+                streaming: true,
+                messageId: trace.messageId,
+                taskId: observe ? "rpc-demo-current" : undefined,
+                submitted: !rejected,
+                selection: actual ? "independent" : undefined,
+                upstreamStatus: actual ? trace.status : undefined,
+                upstreamModel:
+                  scenario === "upstream" ? undefined : actual?.upstreamModel,
+                stopReason: trace.stopReason,
+                gatewayStatus: trace.status ?? 502,
+                receiptVerified: completed,
+                terminalWritten: completed,
+                writeFailed: false,
+                outcome,
+                reason: rejected ? "denied" : !actual ? "binding" : undefined,
+                tokens: {
+                  input: trace.inputTokens ?? null,
+                  output: trace.outputTokens ?? null,
+                  cacheCreation: fixedGroups ? 0 : null,
+                  cacheRead: simulation
+                    ? sampleTokens.cacheRead
+                    : fixedGroups
+                      ? 0
+                      : null
+                }
+              };
+              finish?.(row);
+              if (fixedGroups) {
+                const charge = estimate(row);
+                if ("debitedPoints" in charge) trace.debited = charge.debitedPoints;
+                trace.verified = completed;
+                if ("debitStatus" in charge)
+                  trace.settlement =
+                    charge.debitStatus === "charged"
+                      ? "扣款 " + charge.debitedPoints + " 积分"
+                      : charge.debitStatus === "free"
+                        ? "免费"
+                        : charge.debitStatus === "observation_only"
+                          ? "仅统计"
+                          : "未扣款";
+              }
+              records.value = [row, ...records.value].slice(0, 1000);
+            }
           }
         }
       }
@@ -1828,6 +1895,7 @@ export function createDemo({
       },
       schema: fixedGroups ? 2 : 1,
       meter: meter.snapshot(),
+      videos: videos.snapshot(),
       used: [...used],
       groups: groups.snapshot(),
       personal: [...personal],
@@ -1861,6 +1929,7 @@ export function createDemo({
     calls.clear();
     used.clear();
     meter.restore(previous.meter);
+    videos.restore(previous.videos);
     for (const [id, t] of previous.used ?? []) used.set(id, t);
     for (const [user, keys] of previous.personal) personal.set(user, keys);
     records.value = previous.records;
@@ -1881,6 +1950,7 @@ export function createDemo({
     discoverMagpie,
     fixedGroups,
     meter,
+    videos,
     quotaDemo,
     groups,
     get keyGroups() {

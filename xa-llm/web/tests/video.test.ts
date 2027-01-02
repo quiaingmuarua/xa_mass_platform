@@ -4,7 +4,7 @@ import { createDemo } from "@/llm/preview/data";
 import { directorySchema } from "@/llm/supply/definitions";
 import { videoAddress, messagesAddress } from "@/llm/supply/draft";
 import { canRemoveAccount, managementSchema } from "@/llm/supply/managed";
-import { quoteSchema } from "@/llm/usage/video";
+import { quoteSchema, videoPresets } from "@/llm/shared/video";
 import { loadPolicy } from "@/llm/consumption/policy";
 import { destination } from "@/llm/router";
 import { asManager } from "./preview-manager";
@@ -14,6 +14,21 @@ const id = "doubao-seedance-2-0-fast-260128";
 const signal = new AbortController().signal;
 
 describe("Seedance consumer and operator surfaces", () => {
+  it("limits the video form to the intersection of catalog and quote presets", () => {
+    expect(
+      videoPresets({
+        specifications: {
+          resolutions: ["720p", "1080p"],
+          aspectRatios: ["9:16"],
+          minDurationSeconds: 5,
+          maxDurationSeconds: 13
+        }
+      })
+    ).toEqual({ resolutions: ["720p"], ratios: ["9:16"], durations: [8] });
+    expect(
+      videoPresets({ specifications: { resolutions: ["1080p"] } }).resolutions
+    ).toEqual([]);
+  });
   it("keeps the fixed bearer endpoint and the model protocol together", () => {
     const base = "https://video.example.com/api/v3";
     const endpoint = base + "/contents/generations/tasks";
@@ -148,20 +163,15 @@ describe("Seedance consumer and operator surfaces", () => {
       total: number;
       items: { id: string }[];
     };
-    expect(data.total).toBe(1);
+    expect(data).toMatchObject({ total: 0, items: [] });
     expect(JSON.stringify(data)).not.toContain("https://");
-    const media = "/usage/videos/" + data.items[0].id + "/media";
-    expect(await request(base, signal, media)).toEqual({});
+    const sampleId = "cgt-" + "a".repeat(32);
+    const media = "/usage/videos/" + sampleId + "/media";
     const tasks = base + "/ark/v3/contents/generations/tasks";
-    for (const path of [
-      base + suffix,
-      base + media,
-      tasks,
-      tasks + "/" + data.items[0].id
-    ])
+    for (const path of [base + suffix, base + media, tasks, tasks + "/" + sampleId])
       expect(operation(path)).toContain("GET ");
     expect(operation(tasks, { method: "POST" })).toContain("POST ");
-    expect(operation(tasks + "/" + data.items[0].id, { method: "DELETE" })).toContain(
+    expect(operation(tasks + "/" + sampleId, { method: "DELETE" })).toContain(
       "DELETE "
     );
   });

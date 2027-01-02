@@ -21,6 +21,7 @@ const group = ref<keyof typeof dimensions>("group"),
 const recent = shallowRef<Line[]>([]),
   report = shallowRef<Report>(),
   balance = ref(""),
+  video = ref<{ count: number; debitedPoints: string }>(),
   busy = ref(false),
   failed = ref(false);
 const stats = computed(() => report.value?.totals);
@@ -37,12 +38,14 @@ async function refresh() {
   failed.value = false;
   report.value = undefined;
   try {
-    const [stats, rows, credits] = await Promise.all([
+    const [stats, rows, credits, videos] = await Promise.all([
       get("/usage/statistics" + suffix + "&view=analysis&groupBy=" + group.value),
       get("/usage/history" + suffix + "&limit=5"),
-      get("/credits")
+      get("/credits"),
+      get("/usage/videos/summary" + suffix)
     ]);
     if (signal.aborted) return;
+    video.value = videos as typeof video.value;
     recent.value = historySchema.parse(rows).rows;
     balance.value = (
       credits as { balance: { availablePoints: string } }
@@ -88,7 +91,7 @@ function label(id?: string | null) {
           <small>可用余额 · 全部消费组</small><b>{{ points(balance, true) }}</b>
         </div>
         <div>
-          <small>实际扣款 · {{ stats.debitCount }} 笔</small
+          <small>文本扣款 · {{ stats.debitCount }} 笔</small
           ><b>{{ points(stats.debitedPoints, true) }}</b>
         </div>
         <div>
@@ -96,9 +99,15 @@ function label(id?: string | null) {
           ><b>{{ number(stats.completed) }} / {{ number(stats.requests) }}</b>
         </div>
         <div>
-          <small>Token · 已报告</small><b>{{ number(totalTokens(stats)) }}</b>
+          <small>文本 Token · 已报告</small><b>{{ number(totalTokens(stats)) }}</b>
         </div>
       </section>
+      <router-link
+        v-if="video?.count"
+        :to="{ path: '/llm/usage', query: { kind: 'video' } }"
+        >视频任务 {{ video.count }} 笔 · 已扣款 {{ video.debitedPoints }} 积分
+        →</router-link
+      >
       <div class="panels">
         <section class="llm-panel trend">
           <header>

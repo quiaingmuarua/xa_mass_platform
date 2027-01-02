@@ -89,21 +89,21 @@ describe("document-local resource declarations", () => {
     expect(
       (await owner.catalog(new AbortController().signal))?.playgroundModels
     ).toContain("studio");
-    vi.useFakeTimers();
-    try {
+    {
+      const trace: { messageId?: string } = {};
       const stream = owner.stream(
         "studio",
         [],
         new AbortController().signal,
-        {},
+        trace,
         vi.fn()
       );
+      await vi.waitFor(() => expect(trace.messageId).toBeTruthy());
       demo.data.value = changeChannel(
         demo.data.value,
         { ...route, mapping: { studio: "vendor/new", extra: "extra" } },
         { type: "channels", host: route.host, id: route.id }
       );
-      await vi.runAllTimersAsync();
       await stream;
       const first = demo.records.value[0];
       expect(first).toMatchObject({
@@ -127,7 +127,6 @@ describe("document-local resource declarations", () => {
         {},
         vi.fn()
       );
-      await vi.runAllTimersAsync();
       await next;
       expect(demo.records.value[0].upstreamRequestModel).toBe("vendor/new");
       const old = changeListing(
@@ -151,8 +150,6 @@ describe("document-local resource declarations", () => {
         expect.objectContaining({ defaultModel: data.defaultModel })
       );
       expect(demo.records.value).not.toContain(first);
-    } finally {
-      vi.useRealTimers();
     }
   });
   it("prevents invalid references and cross-account edits", () => {
@@ -269,6 +266,9 @@ describe("document-local resource declarations", () => {
     session.current.value.model = id;
     session.current.value.draft = "hello";
     const pending = session.send();
+    await vi.waitFor(() =>
+      expect(session.current.value.turns[0]?.trace.messageId).toBeTruthy()
+    );
     session.remove(session.current.value.id);
     await pending;
     expect(demo.records.value[0]).toMatchObject({

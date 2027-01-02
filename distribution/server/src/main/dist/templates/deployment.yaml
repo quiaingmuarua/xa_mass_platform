@@ -100,8 +100,8 @@ acceptance:
   #   create-if-missing: false
   # llm:
   #   channel: remote-a
-  #   native-model: flash
-  #   playground-model: pro
+  #   json-model: flash
+  #   sse-model: pro
   # worker-groups:
   #   persistent-workers: 1000
   #   staging-java-workers: 200

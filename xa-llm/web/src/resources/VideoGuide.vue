@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { chatSessionKey } from "../chat/session";
-import { inject, computed, ref, watch, onBeforeUnmount } from "vue";
+import { computed, ref, watch, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useJourney } from "../shared/journey";
 import CopyValue from "../shared/CopyValue.vue";
 import { eligible, useKeys, resolution as resolveKey } from "../consumption/keys";
 import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
-import { quoteSchema, type VideoQuote } from "../usage/video";
+import { quoteSchema, type VideoQuote } from "../shared/video";
 import type { ChatCatalog } from "../chat/source";
 
 const props = defineProps<{ catalog: ChatCatalog; base: string; model: string }>();
@@ -83,12 +82,8 @@ const quote = ref<VideoQuote>(),
   quoteError = ref(""),
   quoting = ref(false);
 let request: AbortController | undefined;
-const wallet = inject(chatSessionKey, null),
-  holding = ref(false);
 function clearQuote() {
   request?.abort();
-  if (holding.value && wallet) wallet.creditEpoch.value++;
-  holding.value = false;
   quoting.value = false;
   quote.value = undefined;
   quoteError.value = "";
@@ -98,9 +93,8 @@ watch(
   clearQuote
 );
 onBeforeUnmount(clearQuote);
-async function estimate(hold = false) {
+async function estimate() {
   if (!selected.value || quoting.value) return;
-  const version = quote.value?.version;
   clearQuote();
   const controller = (request = new AbortController());
   quoting.value = true;
@@ -108,10 +102,9 @@ async function estimate(hold = false) {
     const data = await api.request(
       props.base,
       controller.signal,
-      hold && fixed ? fixed.reserve : "/usage/videos/quote",
+      "/usage/videos/quote",
       {
         model: props.model,
-        ...(hold ? { version } : {}),
         resolution: draftExample.value ? "480p" : resolution.value,
         ratio: ratio.value,
         duration: duration.value,
@@ -131,8 +124,6 @@ async function estimate(hold = false) {
     );
     if (!controller.signal.aborted) {
       quote.value = quoteSchema.parse(data);
-      holding.value = hold;
-      if (hold && wallet) wallet.creditEpoch.value++;
     }
   } catch (e) {
     if (!controller.signal.aborted)
@@ -335,7 +326,7 @@ function changeKey(event: Event) {
         <button
           type="button"
           class="llm-button"
-          :disabled="quoting || holding"
+          :disabled="quoting"
           @click="estimate()"
         >
           查询预留
@@ -346,10 +337,7 @@ function changeKey(event: Event) {
       >
       <p v-if="quoteError" role="alert">{{ quoteError }}</p>
       <p v-if="quote" role="status">
-        <strong
-          >{{ holding ? "模拟预留" : "预计占用" }}
-          {{ quote.reservedPoints }} 积分</strong
-        >
+        <strong>预计占用 {{ quote.reservedPoints }} 积分</strong>
         ·
         {{ quote.mode === "paid" ? "付费" : quote.mode === "free" ? "免费" : "仅统计" }}
         <template v-if="quote.estimatedTokens != null">
@@ -364,17 +352,6 @@ function changeKey(event: Event) {
         </template>
         <span v-else> · 缺少标准价</span>
       </p>
-      <div v-if="fixed && quote?.mode === 'paid'" class="settings">
-        <button v-if="holding" class="llm-button" @click="clearQuote">
-          释放模拟预留
-        </button>
-        <button v-else class="llm-button" :disabled="quoting" @click="estimate(true)">
-          模拟预留积分
-        </button>
-        <small
-          >只临时占用模拟钱包余额。切换参数或离开页面会释放预留，不创建任务。</small
-        >
-      </div>
     </details>
     <p v-if="provider?.videoDeleteSupported === false" class="llm-hint">
       当前渠道暂不支持取消或删除。提交前请核对参数，提交后可用原 Key

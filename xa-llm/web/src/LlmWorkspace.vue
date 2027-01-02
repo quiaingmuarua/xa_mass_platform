@@ -303,7 +303,7 @@ watchEffect(() => {
     void router.replace(pagePaths.models);
 });
 function warnExit(event: BeforeUnloadEvent) {
-  if (session.conversations.value.some((c) => c.draft || c.turns.length)) {
+  if (session.conversations.value.some((c) => c.turns.at(-1)?.status === "streaming")) {
     event.preventDefault();
     event.returnValue = true;
   }
@@ -317,12 +317,8 @@ function switchApp(target = consoleTarget) {
     c.turns.some((t) => t.status === "streaming")
   );
   if (
-    conversations.some((c) => c.draft || c.turns.length) &&
-    !window.confirm(
-      streaming
-        ? "切换会停止正在生成的回复并清空本页对话和草稿。继续切换？"
-        : "切换会清空本页对话和草稿。继续切换？"
-    )
+    streaming &&
+    !window.confirm("切换应用将停止当前任务。已显示的内容留在此标签页，继续切换？")
   )
     return;
   window.removeEventListener("beforeunload", warnExit);

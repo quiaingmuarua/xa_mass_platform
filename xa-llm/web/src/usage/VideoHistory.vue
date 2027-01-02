@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { inject, computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { z } from "zod";
 import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
 import { ElDialog } from "element-plus";
-import { billing, quoteSchema, receiptSchema } from "./video";
+import { billing, statuses, video } from "../shared/video";
+import { consumptionGroupsKey } from "../shared/context";
 import { useJourney } from "../shared/journey";
 import CopyValue from "../shared/CopyValue.vue";
 import { usageSelection } from "./selection";
 
+const groups = inject(consumptionGroupsKey, false);
+const journey = useJourney();
 const props = defineProps<{
   base: string;
   keys: readonly { keyId: string; name: string }[];
@@ -16,17 +19,6 @@ const props = defineProps<{
   admin: boolean;
   personal: boolean;
 }>();
-const statuses = {
-  submitting: "提交中",
-  uncertain: "待核对",
-  rejected: "已拒绝",
-  queued: "排队中",
-  running: "生成中",
-  succeeded: "已完成",
-  expired: "已过期",
-  failed: "失败",
-  cancelled: "已取消"
-};
 const explanations: Record<string, string> = {
   video_submission_unknown: "上游受理结果待核对，请保留任务 ID，避免重复提交。",
   video_content_rejected: "上游未通过内容检查。",
@@ -42,34 +34,8 @@ const explanations: Record<string, string> = {
   video_upstream_rejected: "上游未接受创建请求。",
   video_not_dispatched: "未能交付至供给账号。"
 };
-const count = z.number().int().nonnegative();
-const video = z.strictObject({
-  id: z.string().regex(/^cgt-[a-f0-9]{32}$/),
-  keyId: z.string().uuid(),
-  model: z.string(),
-  channel: z.string(),
-  status: z.enum(Object.keys(statuses) as (keyof typeof statuses)[]),
-  submittedAt: count,
-  createdAt: count,
-  updatedAt: count,
-  details: z.record(z.string(), z.union([z.string(), z.boolean(), z.number()])),
-  completionTokens: count.nullish(),
-  totalTokens: count.nullish(),
-  error: z.string().nullish(),
-  userId: z.string().nullish(),
-  host: z.string().nullish(),
-  instance: z.string().nullish(),
-  billing: z.enum(Object.keys(billing) as (keyof typeof billing)[]),
-  quote: quoteSchema.nullish(),
-  receipt: receiptSchema.nullish(),
-  review: z.string().nullish(),
-  checkedAt: count.nullish(),
-  finishedAt: count.nullish(),
-  lateEvidence: z.boolean(),
-  deleted: z.boolean()
-});
 const page = z.strictObject({
-  total: count,
+  total: z.number().int().nonnegative(),
   items: z.array(video),
   canWaive: z.boolean()
 });
@@ -156,7 +122,7 @@ const links = z.strictObject({
 const route = useRoute(),
   router = useRouter(),
   api = useWorkspaceApi();
-const target = ref(useJourney()?.takeVideo?.());
+const target = ref(journey?.takeVideo?.());
 const global = ref(props.admin && (!!target.value || !props.personal));
 const selected = computed(() => usageSelection(route.query));
 const index = ref(1);
@@ -443,6 +409,21 @@ function date(seconds: number) {
               </td>
               <td>
                 <span v-if="row.deleted">已删除 · 保留凭证</span>
+                <button
+                  v-else-if="!global && groups && groups.video"
+                  type="button"
+                  class="llm-text"
+                  @click="
+                    journey.play({
+                      video: true,
+                      videoTask: row.id,
+                      model: row.model,
+                      keyId: row.keyId
+                    })
+                  "
+                >
+                  在 Playground 查看
+                </button>
                 <template v-else-if="!global && row.status === 'succeeded'">
                   <button type="button" class="llm-text" @click="downloadLinks(row.id)">
                     获取下载链接

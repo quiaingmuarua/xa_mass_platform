@@ -20,7 +20,8 @@ const session = createChatSession(
           can(captureTaskCaller(), "runtime.view"),
           can(captureTaskCaller(), "chat.members.create")
         )
-      : undefined
+      : undefined,
+  captureTaskCaller().userId
 );
 provide(chatSessionKey, session);
 onBeforeUnmount(session.dispose);

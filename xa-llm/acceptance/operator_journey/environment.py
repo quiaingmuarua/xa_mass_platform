@@ -22,6 +22,7 @@ def proxy(sim):
     # The browser can add supply under a real, outstanding call without timing the UI.
     sim.deliver = threading.Event()
     sim.deliver.set()
+    sim.agent_task = None
     class Origin(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -29,7 +30,18 @@ def proxy(sim):
         def do_POST(self):
             # Claude Code selects the existing Messages beta variant. Forward
             # only the two exact targets understood by the simulator.
-            if self.path not in ("/v1/messages", "/v1/messages?beta=true") or self.headers.get("Host") != ORIGIN:
+            if self.headers.get("Host") != ORIGIN:
+                self.send_error(404)
+                return
+            task = sim.agent_task
+            if task is not None:
+                try:
+                    task.reply(self,self.headers.get("Authorization"))
+                except Exception:
+                    # Do not log prompts, tool results, authorization headers or customer IDs.
+                    self.send_error(400)
+                return
+            if self.path not in ("/v1/messages", "/v1/messages?beta=true"):
                 self.send_error(404)
                 return
             # Never forward consumer credentials or session headers.

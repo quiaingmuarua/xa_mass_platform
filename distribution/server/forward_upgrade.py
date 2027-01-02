@@ -32,7 +32,7 @@ def identity(archive, expected):
     return dict(version=manifest["version"], commit=manifest["gitCommit"], sha256=sha)
 
 
-def interrupt_after_native(d, pg, pid, cmd, env):
+def interrupt_after_json(d, pg, pid, cmd, env):
     """Delay ONLY the proof database's Usage insert, then kill our own installer after HTTPS delivery."""
     path = d / "etc/deployment-operation.json"
     with subprocess.Popen(
@@ -85,10 +85,10 @@ def interrupt_after_native(d, pg, pid, cmd, env):
             lock.stdin.flush()
             assert lock.stdout.readline().strip() == "1"
             record = until(
-                lambda r: r.get("memberJourney", {}).get("calls", {}).get("native", {}).get("messageId")
+                lambda r: r.get("memberJourney", {}).get("calls", {}).get("json", {}).get("messageId")
             )
             calls = record["memberJourney"]["calls"]
-            assert list(calls) == ["native"] and calls["native"]["status"] == "sent_or_unknown"
+            assert list(calls) == ["json"] and calls["json"]["status"] == "sent_or_unknown"
             worker = int(pid("xa-mass-deploy"))
             assert worker > 1
             argv = Path(f"/proc/{worker}/cmdline").read_bytes().split(b"\0")
@@ -129,8 +129,8 @@ def handoff(args, d, package, conf, record):
         assert record["operationId"] == installed["operationId"]
         assert record["recoveryPoint"] == installed["recoveryPoint"]
         assert (
-            record["memberJourney"]["calls"]["native"]["messageId"]
-            == installed["memberJourney"]["calls"]["native"]["messageId"]
+            record["memberJourney"]["calls"]["json"]["messageId"]
+            == installed["memberJourney"]["calls"]["json"]["messageId"]
         )
     return installed
 
@@ -210,8 +210,8 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
                 *flags,
             ]
             env = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": cwd, "LC_ALL": "C.UTF-8"}
-            if args.cut_after_native and "--inputs" in flags:
-                return interrupt_after_native(d, pg, pid, cmd, env)
+            if args.cut_after_json and "--inputs" in flags:
+                return interrupt_after_json(d, pg, pid, cmd, env)
             r = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=300, env=env)
         result = json.loads(r.stdout)
         assert admin.encode() not in r.stdout + r.stderr
@@ -291,7 +291,19 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     write(initial_file, json.dumps(seed))
     first, _ = cli(code=2)
     assert first["stage"] == "Verify", first["code"]
-    approve_and_exercise(d, host, stack, http, admin, browser_check=False)
+    # The verified source ZIP owns its own onboarding contract. Never apply the
+    # target format to an in-progress installation by the historical deployer.
+    def previous_calls(read, login, opts, authorization):
+        from inspect import signature
+        import runpy
+        sender = runpy.run_path(str(old / "tools" / "member_calls.py"))["send"]
+        if "entry" in signature(sender).parameters:
+            return [sender(read, entry, "flash", login=login, stream=True, **opts)
+                    for entry in ("native", "playground")]
+        return [sender(read, "flash", authorization=authorization, stream=mode, **opts)
+                for mode in (False, True)]
+
+    approve_and_exercise(d, host, stack, http, admin, browser_check=False, source_client=previous_calls)
     proposed, _ = cli(code=2)
     assert proposed["code"] == "CONFIRM_CALLS", proposed["code"]
     accepted, _ = cli("--accept-calls", proposed["actual"]["confirmation"])
@@ -590,7 +602,7 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     config["acceptance"].update(
         {
             "member": {"user-id": "smoke", "group": "lab"},
-            "llm": {"channel": "remote-a", "native-model": "flash", "playground-model": "pro"},
+            "llm": {"channel": "remote-a", "json-model": "flash", "sse-model": "pro"},
         }
     )
     write(conf, json.dumps(config))
@@ -620,7 +632,7 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     assert run(code=3)["code"] == "DECISIONS_REQUIRED" and old_pid == pid()
     assert http("me", login, source="127.0.0.2")["userId"] == "customer"
     interrupted = None
-    if not args.handoff or args.cut_after_native:
+    if not args.handoff or args.cut_after_json:
         inputs = plan["inputTemplate"]
         inputs["acceptance"]["authorized"] = True
         decisions = write(d / "inputs.json", json.dumps(inputs))
@@ -630,7 +642,7 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
             print("Candidate coverage at failure", pool(), flush=True)
             raise
         Path(decisions).unlink()
-        if args.cut_after_native:
+        if args.cut_after_json:
             interrupted = result
             http("me", login, source="127.0.0.2", expected=503)
             if not args.handoff:
@@ -650,11 +662,13 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     assert result["acceptance"]["cleanup"] == "done" and len(result["acceptance"]["callIds"]) == 2
     # The installed CLI checks actual HTTP delivery and the committed receipt.
     # Parity of both Usage views is a distribution regression, exercised only here.
+    assert set(result["acceptance"]["calls"]) == {"json", "sse"}
     for entry, receipt in result["acceptance"]["calls"].items():
         page = http("llm/usage?scope=global&messageId=" + receipt["messageId"])
         live, = [row for row in page["recent"] if row["messageId"] == receipt["messageId"]]
         stored, = http("llm/usage/history?scope=global&callId=" + receipt["callId"])["rows"]
-        assert page["enabled"] and page["scope"] == "global" and live["entrypoint"] == entry
+        assert page["enabled"] and page["scope"] == "global" and live["entrypoint"] == "native"
+        assert live["streaming"] is (entry == "sse")
         verify_history(live, stored)
         assert stored["debitStatus"]=="observation_only" and Decimal(stored.get("debitedPoints") or "0") == 0
         assert stored["finalOutput"] is True
@@ -790,7 +804,7 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         "managers": hosts["verifiedManagers"],
         "operationPhaseMs": result["operationPhaseMs"],
         "repeatMs": repeat_ms,
-        "interrupted": args.cut_after_native,
+        "interrupted": args.cut_after_json,
         "operatorHandoff": bool(args.handoff),
     }
 
@@ -805,7 +819,7 @@ def main():
         "--handoff", type=Path, help="Pause the proof for a separate operator in this namespace"
     )
     parser.add_argument(
-        "--cut-after-native", action="store_true", help="Interrupt the test deployer after first delivery"
+        "--cut-after-json", action="store_true", help="Interrupt the test deployer after first delivery"
     )
     parser.add_argument("--source-release", type=Path)
     parser.add_argument("--target-commit")
@@ -816,7 +830,7 @@ def main():
     args.origin = identity(args.source, args.source_sha256)
     args.destination = identity(args.target, args.target_sha256)
     if args.legacy_prices:
-        assert not args.handoff and not args.cut_after_native
+        assert not args.handoff and not args.cut_after_json
         assert args.origin["version"] == "5.3.0"
     if args.source_release:
         locked = json.loads(args.source_release.read_bytes())

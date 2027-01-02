@@ -2,7 +2,7 @@ import { createApp } from "vue";
 import { expect, it, vi } from "vitest";
 import SettlementHealth from "@/llm/usage/SettlementHealth.vue";
 import { healthSchema } from "@/llm/usage/history";
-import { readReply } from "@/llm/chat/source";
+import { requestFailure } from "@/llm/chat/gateway";
 
 const traceFor = vi.hoisted(() => vi.fn());
 vi.mock("@/llm/shared/journey", () => ({ useJourney: () => ({ traceFor }) }));
@@ -73,7 +73,6 @@ it("distinguishes a local SSE pause from a healthy writer and passes only scoped
 });
 
 it("shows a bounded retry hint without initiating a retry", async () => {
-  const client = vi.fn();
   const response = new Response(null, {
     status: 503,
     headers: {
@@ -81,6 +80,5 @@ it("shows a bounded retry hint without initiating a retry", async () => {
       "X-XA-Metering-Retry-After": "38"
     }
   });
-  await expect(readReply(response, {}, client)).rejects.toThrow("38 秒后恢复准入");
-  expect(client).not.toHaveBeenCalled();
+  expect(requestFailure(response).message).toContain("38 秒后恢复准入");
 });

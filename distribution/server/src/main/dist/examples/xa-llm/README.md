@@ -240,15 +240,15 @@ and retain certificate verification.
 2. Check 接入指南 and model discovery at `GET /api/v1/llm/v1/models` on
    the console origin. A missing model or 403 calls for checking group grants,
    Key selection and model restrictions before inspecting Worker connectivity.
-3. **Only with authorization**, submit one Native request using the example
-   from 接入指南 at `POST /api/v1/llm/v1/messages` and one streaming Playground
-   request in a fresh conversation. Use the same personal Key and the authorized
+3. **Only with authorization**, submit two requests to
+   `POST /api/v1/llm/v1/messages`. Use `stream: false` for JSON, then
+   `stream: true` for SSE. Playground in text mode can supply the SSE call. Use the same personal Key and the authorized
    channels. After an interruption inspect 使用情况 first. Never resend an
    uncertain request. Manual verification only reads existing calls.
 4. Rerun the original deploy command. For `CONFIRM_CALLS` compare the two
-   entrypoints, models and UTC start times against 使用情况. Append
+   response formats, models and UTC start times against 使用情况. Append
    `--accept-calls CODE` using the returned confirmation only for the intended
-   pair. If several calls match, use `--accept-calls NATIVE_ID PLAYGROUND_ID`
+   pair. If several calls match, use `--accept-calls JSON_ID SSE_ID`
    with the two Message IDs from call details. A call ID is a different identifier.
    The final check requires both live receipts and committed history.
 5. Follow [acceptance and restart instructions](../../DEPLOY.md#accept).

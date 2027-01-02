@@ -505,7 +505,7 @@ a client-supplied HTTPS declaration. The same key must work through the TLS port
 
 The Runtime archive checker resolves local operator links against the unpacked
 file names and Markdown headings. The optional two-Host exercise verifies a
-pending pair of Native and Playground receipts before approval, compares both
+pending pair of public Messages JSON and SSE receipts before approval, compares both
 Message ID digests, confirms the activation without a hand-written evidence
 file, and verifies committed history across restart without repeating inference.
 
@@ -577,6 +577,10 @@ The member starts on a model card. Issuance returns to Playground with
 the same target and Key. Check the agent's first completed order against
 the browser and recorded delivery. A second agent has a zero-usage customer.
 Reject cross-agent reads and delegated assignment. Verify the roster on restart.
+[Browser Agent](../../xa-llm/acceptance/operator_journey/agent_task.py) uses
+one personal Key on both public text protocols. Require Chromium to compute
+the results on random data, return parallel and dependent tool IDs and answer
+a follow-up. Reconcile every inference with its actual Worker and Usage.
 A second account is added through the browser during an open SDK stream.
 The original account must retain its Workers and finish that delivery.
 The official SDK, member Usage, administrative receipts,
@@ -793,7 +797,7 @@ attempts, commit, SDK dependencies and gateway digests. See
 and [upgrade tests](../../distribution/server/src/test/python/test_chat_upgrade_host.py)
 cover their own failure boundaries. The [Release Preview verification tests](../../distribution/server/src/test/python/test_verify_upgrade.py)
 reject disabled personal consumption, wrong group routes and stale or incomplete
-Native and Playground receipts. Check remote approvals and Manager registration
+public Messages JSON and SSE receipts. Check remote approvals and Manager registration
 independently when required by the retained deployment.
 [Live acceptance](../../distribution/server/README.md#external-host-handoff) additionally
 requires operator checks of the installed workspace, key revocation, active Workers
@@ -871,7 +875,8 @@ the actual SDK request, Worker binding and verified receipt.
 
 The [Preview HTTP journey](../../integrations/scenario-coexistence/README.md#preview-http)
 uses the same archive to prove that Console login, Key issuance and Playground
-work at the direct loopback origin. Check the browser's actual requests and the
+work at the direct loopback origin. Verify that a personal Bearer goes to the public
+Messages route without platform credentials. Check the browser's actual requests and the
 matching persisted receipt. Use the same administrator role in two disjoint
 Projects. Check scoped configuration and observation, cross-Project list,
 detail, statistics and export denial, and immediate withdrawal of the last

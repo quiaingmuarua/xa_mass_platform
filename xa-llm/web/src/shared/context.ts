@@ -10,9 +10,9 @@ export const consumptionGroupsKey: InjectionKey<
   | {
       editor: Component;
       overview: Component;
+      video?: Component;
       confirm: string;
       simulate: string;
-      reserve: string;
       restore: (id: string) => string;
     }
 > = Symbol("consumption-groups");

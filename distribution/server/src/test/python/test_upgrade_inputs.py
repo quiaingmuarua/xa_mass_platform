@@ -29,7 +29,7 @@ class Decisions(unittest.TestCase):
         self.cfg = SimpleNamespace(
             id="preview",
             identity={"tag": "v5.5.0", "payload": "d" * 64},
-            models={"native-model": "flash", "playground-model": "pro", "channel": "remote-a"},
+            models={"json-model": "flash", "sse-model": "pro", "channel": "remote-a"},
             member={"user-id": "smoke", "group": "lab"},
             standing={},
         )
@@ -140,7 +140,7 @@ class Decisions(unittest.TestCase):
         )
         with self.assertRaises(KeyboardInterrupt):
             acceptance.call(*args)
-        self.assertEqual(state["calls"]["native"]["status"], "sent_or_unknown")
+        self.assertEqual(state["calls"]["json"]["status"], "sent_or_unknown")
         with (
             patch.object(acceptance, "wait_for", lambda fn, _: fn()),
             patch.object(acceptance, "api", return_value={"rows": []}),
@@ -152,7 +152,7 @@ class Decisions(unittest.TestCase):
         with (
             patch.object(acceptance, "wait_for", lambda fn, _: fn()),
             patch.object(
-                acceptance, "api", return_value={"rows": [dict(call=dict(entrypoint="native"))] * 2}
+                acceptance, "api", return_value={"rows": [dict(call=dict(entrypoint="native",streaming=False))] * 2}
             ),
         ):
             with self.assertRaisesRegex(Problem, "CALL_AMBIGUOUS"):
@@ -163,7 +163,7 @@ class Decisions(unittest.TestCase):
         selection = self.inputs["acceptance"]
         state = dict(
             keyId="id",
-            calls={"native": dict(status="sent_or_unknown")},
+            calls={"json": dict(status="sent_or_unknown")},
             upstream={"flash": "out"},
             makers={"flash": "general"},
             definitionRevision=1,
@@ -212,6 +212,8 @@ class Decisions(unittest.TestCase):
             dict(consumptionKeyId="replaced"),
             dict(actualApiProvider="remote-b"),
             dict(terminalWritten=False),
+            dict(streaming=True),
+            dict(entrypoint="playground"),
         ):
             with self.assertRaisesRegex(Problem, "CALL_MISMATCH"):
                 acceptance.verify_row(dict(line, call=dict(row, **change)), request, selection, state, since)
@@ -243,7 +245,7 @@ class Decisions(unittest.TestCase):
             )
         query.assert_called_once_with(svc, "llm/usage/history?scope=global&limit=10&messageId=mid")
         self.assertEqual(received, {line["callId"]: line})
-        self.assertEqual(state["calls"]["native"]["evidence"], "live_and_committed")
+        self.assertEqual(state["calls"]["json"]["evidence"], "live_and_committed")
 
     def test_recovery_point_checks_only_original_binding_and_applied_migration_prefix(self):
         old = dict(deployment="preview", scope="test_trial", validatedRank=2, history=[[1, "a"], [2, "b"]])
@@ -288,7 +290,7 @@ class Decisions(unittest.TestCase):
             inputs=self.inputs,
             activatedAt="unused",
             memberJourney=dict(
-                keyId="id", cleanup="required", calls={"native": {"status": "sent_or_unknown"}}
+                keyId="id", cleanup="required", calls={"json": {"status": "sent_or_unknown"}}
             ),
         )
         journey = acceptance.MemberJourney(Mock(), op, Mock())
@@ -302,7 +304,7 @@ class Decisions(unittest.TestCase):
         journey.svc.request.assert_not_called()
 
     def test_first_success_and_pending_second_keep_the_ability_to_resume(self):
-        state = dict(cleanup="required", calls={"native": dict(status="verified", callId="first")})
+        state = dict(cleanup="required", calls={"json": dict(status="verified", callId="first")})
         op = dict(operationId=uuid4().hex, inputs=self.inputs, activatedAt="unused", memberJourney=state)
         journey = acceptance.MemberJourney(Mock(), op, Mock())
         with (
@@ -312,7 +314,7 @@ class Decisions(unittest.TestCase):
             with self.assertRaisesRegex(Problem, "BUSINESS_EVIDENCE"):
                 journey.run(None, {})
         cleanup.assert_not_called()
-        self.assertEqual(list(state["calls"]), ["native"])
+        self.assertEqual(list(state["calls"]), ["json"])
         journey.svc.request.assert_not_called()
 
     def test_only_prior_process_receipts_need_a_fresh_read(self):
@@ -339,7 +341,7 @@ class Decisions(unittest.TestCase):
             with self.assertRaisesRegex(Problem, "CALL_RESPONSE"):
                 journey.run(None, {})
             cleanup.assert_called_once()
-        self.assertEqual(journey.state["calls"]["native"]["status"], "failed")
+        self.assertEqual(journey.state["calls"]["json"]["status"], "failed")
         self.assertEqual(1, svc.request.call_count)
 
     def test_only_confirm_existing_pair_after_clean_http_failure(self):
@@ -367,7 +369,7 @@ class Decisions(unittest.TestCase):
             )
             for entry, model, stream, mid in (
                 ("native", "flash", False, mids[0]),
-                ("playground", "pro", True, mids[1]),
+                ("native", "pro", True, mids[1]),
             )
         ]
         read = Mock(side_effect=lambda route: {"rows": [rows[mids.index(route.split("=")[-1])]]})
@@ -377,11 +379,11 @@ class Decisions(unittest.TestCase):
             with self.assertRaisesRegex(Problem, "INPUT_CONFLICT"):
                 journey.confirm_existing(read, {}, mids)
             read.assert_not_called()
-            state["calls"]["native"].update(status="failed", httpStatus=504)
+            state["calls"]["json"].update(status="failed", httpStatus=504)
             self.assertFalse(acceptance.can_confirm(dict(state, cleanup="pending")))
             self.assertFalse(
                 acceptance.can_confirm(
-                    dict(state, calls=dict(state["calls"], playground={"status": "sent_or_unknown"}))
+                    dict(state, calls=dict(state["calls"], sse={"status": "sent_or_unknown"}))
                 )
             )
             for change in (
@@ -396,7 +398,7 @@ class Decisions(unittest.TestCase):
             proof = journey.confirm_existing(read, {}, mids)
             self.assertEqual([r["callId"] for r in rows], proof["callIds"])
             self.assertEqual(mids, proof["confirmedMessages"])
-            self.assertEqual(504, state["calls"]["native"]["httpStatus"])
+            self.assertEqual(504, state["calls"]["json"]["httpStatus"])
             self.assertFalse(acceptance.can_confirm(state))
             journey.svc.request.assert_not_called()
 

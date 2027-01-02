@@ -96,7 +96,7 @@ def verify_invitations(fixture, ui, run, http, policy, ready, *, fixed=False):
         click(page,"签发并显示一次")
         click(page,"我已保存，开始对话")
         page.get_by_label("消息", exact=True).fill("isolated first-use proof")
-        with page.expect_response(lambda r:r.url.endswith("/playground/messages")) as sent:
+        with page.expect_response(lambda r:r.url.endswith("/v1/messages")) as sent:
             click(page,"发送")
         require(sent.value.status==200,"First Playground call was rejected")
         page.get_by_role("link",name="查看本次调用").first.wait_for()

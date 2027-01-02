@@ -73,7 +73,7 @@ describe("Protocol belongs to the selected channel", () => {
     }
   });
 
-  it("keeps both Keys usable but limits Playground and the Anthropic guide to Messages", () => {
+  it("offers both protocols in Playground and keeps the Anthropic guide scoped to Messages", () => {
     const offer = {
       displayName: "Channel",
       multiplier: "1.0000",
@@ -93,20 +93,18 @@ describe("Protocol belongs to the selected channel", () => {
     const code = key("code", "00000000-0000-4000-a000-000000000001");
     const messages = key("messages", "00000000-0000-4000-a000-000000000002");
     expect(eligible(code, channels, "flash")).toBe("code");
-    expect(playgroundChannel(code, channels, "flash")).toBeUndefined();
+    expect(playgroundChannel(code, channels, "flash")).toBe("code");
     expect(forKey(guideModels(catalog), channels, code)).toEqual([]);
     expect(decide(catalog, "flash", [code, messages], channels)).toEqual({
-      state: "ready",
-      keyId: messages.keyId,
-      channel: "messages"
+      state: "choose-key",
+      keyIds: [code.keyId, messages.keyId]
     });
-    expect(decide(catalog, "flash", [code, messages], channels, code.keyId).state).toBe(
-      "unavailable"
-    );
-    expect(decide(catalog, "flash", [code], channels)).toEqual({
-      state: "create-key",
-      channels: ["messages"]
-    });
+    expect(
+      decide(catalog, "flash", [code, messages], channels, code.keyId)
+    ).toMatchObject({ state: "ready", channel: "code" });
+    expect(
+      decide(catalog, "flash", [code], channels, code.keyId, "anthropic_messages").state
+    ).toBe("unavailable");
     expect(usageSelection({ entrypoint: "responses" })).toEqual({
       entrypoint: "responses"
     });

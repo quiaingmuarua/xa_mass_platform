@@ -516,43 +516,97 @@ describe("lifetime and recovery", () => {
   });
 });
 
-it("holds only an explicit video reservation against the shared wallet and original Key", async () => {
+it("persists only accepted videos and settles once on the original Key, independently of text", async () => {
   const f = fixture(),
     key = await f.use("media");
+  const who = { userId: "alice", role: "member" };
   const body = {
     model: "doubao-seedance-2-0-fast-260128",
     resolution: "480p",
     ratio: "16:9",
     duration: 4,
-    content: [{ type: "text" }]
+    content: [{ type: "text", text: "do-not-save-prompt" }]
   };
-  const controller = new AbortController(),
-    send = createPreviewTransport(f.demo);
-  const quote = async (hold?: string) =>
-    send(
+  const call = (path: string, body?: Record<string, unknown>, demo = f.demo) =>
+    createPreviewTransport(demo)(
       "",
-      controller.signal,
-      "/usage/videos/" + (hold ? "reservation-preview" : "quote"),
-      { ...body, version: hold },
-      { userId: "alice", role: "member" },
+      new AbortController().signal,
+      "/usage/videos" + path,
+      body,
+      who,
       key.keyId
-    ) as Promise<{ version: string; reservedPoints: string }>;
-  const offer = await quote();
-  expect(offer.reservedPoints).toBe("1.502015");
-  const balance = () => f.demo.meter.balance("alice");
-  expect(balance().availablePoints).toBe("100");
-  await quote(offer.version);
-  await expect(quote(offer.version)).rejects.toThrow();
-  expect(balance()).toMatchObject({
+    );
+  const quote = (await call("/quote", body)) as {
+    version: string;
+    reservedPoints: string;
+  };
+  expect(quote.reservedPoints).toBe("1.502015");
+  const req = { ...body, version: quote.version, requestId: crypto.randomUUID() };
+  expect(await call("")).toMatchObject({ total: 0 });
+  expect(f.demo.meter.balance("alice").availablePoints).toBe("100");
+  await expect(call("/submit", { ...req, version: "stale" })).rejects.toMatchObject({
+    status: 409
+  });
+  const first = (await call("/submit", req)) as { id: string };
+  expect(await call("/submit", req)).toEqual(first);
+  await expect(
+    call("/submit", { ...req, content: [{ type: "text", text: "different" }] })
+  ).rejects.toMatchObject({ status: 409 });
+  const id = "/" + first.id;
+  expect(await call("")).toMatchObject({ total: 1, items: [{ status: "queued" }] });
+  expect(f.demo.meter.balance("alice")).toMatchObject({
     heldPoints: "1.502015",
     availablePoints: "98.497985",
     settledPoints: "100"
   });
   expect((await f.keys())[0].spend?.reservedPoints).toBe("1.502015");
   expect(f.demo.meter.active("alice", key.groupIdentity)).toBe(0);
-  controller.abort();
-  expect(balance().availablePoints).toBe("100");
-  expect(await f.history()).toHaveLength(0);
+  const saved = JSON.stringify(f.demo.snapshot());
+  expect(saved).not.toContain("do-not-save-prompt");
+  const demo = createDemo({ fixedGroups: true });
+  demo.restore(JSON.parse(saved));
+  const now = Date.now();
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(now + 2600);
+    expect(await call(id, undefined, demo)).toMatchObject({ status: "running" });
+    await expect(call(id + "/cancel", {}, demo)).rejects.toMatchObject({ status: 409 });
+    vi.setSystemTime(now + 6500);
+    for (let i = 0; i < 2; i++) {
+      expect(await call(id, undefined, demo)).toMatchObject({
+        status: "succeeded",
+        totalTokens: 40000,
+        billing: "settled",
+        receipt: { debitedPoints: "1.48" }
+      });
+      expect(demo.meter.balance("alice")).toMatchObject({
+        heldPoints: "0",
+        availablePoints: "98.52"
+      });
+      expect(demo.meter.spend(key.keyId).totalPoints).toBe("1.48");
+    }
+    expect(await call("/summary", undefined, demo)).toMatchObject({
+      count: 1,
+      debitedPoints: "1.48"
+    });
+    for (const scenario of ["cancelled", "expired", "failed"]) {
+      const item = (await call(
+        "/submit",
+        { ...req, requestId: crypto.randomUUID(), scenario },
+        demo
+      )) as { id: string };
+      if (scenario === "cancelled") await call("/" + item.id + "/cancel", {}, demo);
+      vi.setSystemTime(Date.now() + 6500);
+      expect(await call("/" + item.id, undefined, demo)).toMatchObject({
+        status: scenario,
+        billing: "released"
+      });
+      expect(demo.meter.balance("alice").availablePoints).toBe("98.52");
+    }
+    expect(demo.records.value).toHaveLength(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 it("does not require a second approval when rolling back an unconfirmed route; prices have independent revisions", async () => {
   const f = fixture(),

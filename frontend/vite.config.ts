@@ -198,6 +198,9 @@ export default defineConfig(({ mode, command }) => {
         "pinia",
         "vue-router",
         "zod",
+        "ai",
+        "@ai-sdk/anthropic",
+        "@ai-sdk/openai",
         "element-plus",
         "@element-plus/icons-vue",
         "vitest"
@@ -207,7 +210,19 @@ export default defineConfig(({ mode, command }) => {
       host: "127.0.0.1",
       port: 5173,
       strictPort: true,
-      fs: { allow: [fileURLToPath(new URL(".", import.meta.url)), chatWeb] },
+      fs: {
+        allow: [
+          fileURLToPath(new URL(".", import.meta.url)),
+          chatWeb,
+          ...(demo
+            ? [
+                fileURLToPath(
+                  new URL("../xa-llm/provider-simulator/web/demo.mp4", import.meta.url)
+                )
+              ]
+            : [])
+        ]
+      },
       watch: { ignored: developmentWatchExcludes() },
       proxy: mode === "chat-mock" || demo ? undefined : proxyFor(proxyTarget, true)
     },

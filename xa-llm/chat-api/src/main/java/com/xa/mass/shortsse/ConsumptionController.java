@@ -42,16 +42,16 @@ public final class ConsumptionController {
         this.reference = reference;
     }
 
-    static Scope resolve(Consumption consumption, TaskCaller caller, HttpServletRequest request, boolean playground, MessageObservation call) {
+    static Scope resolve(Consumption consumption, TaskCaller caller, HttpServletRequest request, boolean quoteById, MessageObservation call) {
         var selectors = Collections.list(request.getHeaders(SELECTOR));
         String id = (String) request.getAttribute(AccessKeyFilter.APPLICATION_KEY);
-        if (playground) {
+        if (quoteById) {
             if (consumption == null || id != null || selectors.size() != 1) throw new Failure(403, "key_required");
             id = selectors.getFirst();
         } else if (!selectors.isEmpty()) throw new Failure(403, "unexpected_selector");
         if (consumption == null) throw new Failure(403, "key_required");
         if (id == null || request.getHeader("x-api-key") != null) throw new Failure(403, "key_required");
-        var revision = playground ? null : (Long) request.getAttribute(AccessKeyFilter.APPLICATION_KEY_REVISION);
+        var revision = quoteById ? null : (Long) request.getAttribute(AccessKeyFilter.APPLICATION_KEY_REVISION);
         return consumption.scope(caller.userId(), id, revision, call == null ? null : key -> {
             call.keyId = key.keyId();
             call.keyName = key.name();

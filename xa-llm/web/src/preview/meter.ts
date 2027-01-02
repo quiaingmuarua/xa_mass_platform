@@ -133,26 +133,29 @@ export function createMeter() {
         throw new WorkspaceApiError("preview_low_balance", 409);
     }
   }
-  // Only a wallet preview. Closing its owning view releases it without admitting a task.
+  function post(user: string, id: string, debit: string) {
+    const prior = spend(id);
+    usage.set(id, {
+      day: today(),
+      daily: sumPoints([prior.dailyPoints, debit]),
+      total: sumPoints([prior.totalPoints, debit])
+    });
+    wallets.set(user, sumPoints([wallets.get(user) ?? "0", debit]));
+  }
   function reserveVideo(
+    ticket: string,
     user: string,
     key: PersonalKey,
-    amount: string,
-    signal: AbortSignal
+    amount: string
   ) {
-    signal.throwIfAborted();
-    const ticket = "video/" + key.keyId;
-    if (holds.has(ticket)) throw new WorkspaceApiError("revision_conflict", 409);
     checkBalance(user, key, amount);
-    const hold = { user, keyId: key.keyId, amount, video: true };
-    holds.set(ticket, hold);
-    signal.addEventListener(
-      "abort",
-      () => {
-        if (holds.get(ticket) === hold) holds.delete(ticket);
-      },
-      { once: true }
-    );
+    holds.set(ticket, { user, keyId: key.keyId, amount, video: true });
+  }
+  function settleVideo(ticket: string, debit: string) {
+    const hold = holds.get(ticket);
+    if (!hold?.video) return;
+    if (units(debit) > 0n) post(hold.user, hold.keyId, debit);
+    holds.delete(ticket);
   }
   function enter(
     user: string,
@@ -180,14 +183,7 @@ export function createMeter() {
       else active.delete(bucket);
       const result = estimate(row);
       if (!("debitedPoints" in result) || !result.debitedPoints) return;
-      const debit = result.debitedPoints;
-      const prior = spend(key.keyId);
-      usage.set(key.keyId, {
-        day: today(),
-        daily: sumPoints([prior.dailyPoints, debit]),
-        total: sumPoints([prior.totalPoints, debit])
-      });
-      wallets.set(user, sumPoints([wallets.get(user) ?? "0", debit]));
+      post(user, key.keyId, result.debitedPoints);
     };
   }
   function reset() {
@@ -197,16 +193,22 @@ export function createMeter() {
     holds.clear();
   }
   function snapshot() {
-    return { usage: [...usage], wallets: [...wallets] };
+    return {
+      usage: [...usage],
+      wallets: [...wallets],
+      videoHolds: [...holds].filter(([, h]) => h.video)
+    };
   }
   function restore(value?: ReturnType<typeof snapshot>) {
     reset();
+    for (const [id, h] of value?.videoHolds ?? []) holds.set(id, h);
     for (const [id, v] of value?.wallets ?? []) wallets.set(id, v);
     for (const [id, v] of value?.usage ?? []) usage.set(id, v);
   }
   return {
     enter,
     reserveVideo,
+    settleVideo,
     reserved: (user: string, id: string) => pending(user, id, true),
     balance,
     spend,

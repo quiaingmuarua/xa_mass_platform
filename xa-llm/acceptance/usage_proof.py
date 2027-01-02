@@ -570,13 +570,17 @@ def verify(args, root):
         require(desktop["call"]["model"] == "flash", "Desktop alias")
         amount += verify_value(desktop, 1, "0.5")
         request.update(model="flash",stream=True)
-        status, _, _ = gate.request("localhost","POST", API+"/playground/messages",alice,
-            headers={"Content-Type":"application/json","X-XA-Expected-Channel":"remote-a",
-                     "X-XA-Consumption-Key-Id":personal["call"]["consumptionKeyId"]},
+        def reviewed(key_id, channel):
+            return {"X-XA-Expected-Channel":channel, "X-XA-Expected-Key-Id":key_id,
+                    "X-XA-Expected-Authorization":after_mapping}
+        status, _, headers = gate.request("localhost","POST", API+"/v1/messages",secret,
+            headers={"Content-Type":"application/json",**reviewed(personal["call"]["consumptionKeyId"],"remote-a")},
             body=json.dumps(request))
-        require(status == 200, f"Playground returned {status}")
-        run.wait_for(lambda: history(alice,entrypoint="playground"), 5, "playground record")
-        (play,) = history(alice, entrypoint="playground")
+        require(status == 200, f"Reviewed Messages returned {status}")
+        reviewed_id = {k.lower():v for k,v in headers.items()}["x-xa-message-id"]
+        run.wait_for(lambda: history(alice,messageId=reviewed_id), 5, "reviewed personal record")
+        (play,) = history(alice,messageId=reviewed_id)
+        require(play["call"]["entrypoint"]=="native" and play["call"]["streaming"],"Wrong public entrypoint")
         amount += verify_value(play, 1, "0.5")
         run.wait_for(lambda: http(STATS, key=alice)["totals"]["completed"]==6, 8, "member day projection")
         require(Decimal(http(STATS, key=alice)["totals"]["valuePoints"]) == amount, "Member totals")
@@ -636,7 +640,7 @@ def verify(args, root):
         page.locator(".rank").get_by_text("华东团队",exact=True).click()
         run.wait_for(lambda: page.locator(".calls tbody tr").count()==6, 8, "agency drilldown")
         require(page.get_by_label("代理商 ID", exact=True).input_value()=="agenta", "Agent filter lost")
-        print("PASS Native, Desktop, Playground, browser drilldown and historical detail", flush=True)
+        print("PASS Native, Desktop, reviewed Messages, browser drilldown and historical detail", flush=True)
 
         def totals():
             return http(STATS+"?scope=global")["totals"]
@@ -656,7 +660,7 @@ def verify(args, root):
                 and Decimal(totals()["debitedPoints"])==debit and totals()["debitCount"]==6,
                 "Posted and available balances do not reconcile")
         require(free["debitStatus"]=="free" and free["debitedPoints"]=="0","Accidental debit")
-        print("PASS Console topup, two personal keys, native, desktop and playground debits",flush=True)
+        print("PASS Console topup, two personal keys, native, desktop and reviewed Messages debits",flush=True)
         east_active = verify_scope(ui, gate, witness, api.key, east, west, persisted)
         upstream = sim.control()["recent"]
         require(len(upstream) == 9 and Counter((r["input"], r["output"]) for r in upstream)
@@ -777,7 +781,7 @@ def verify(args, root):
                     and "x-xa-message-id" not in lowered, f"Missing personal limit refusal at {path} (HTTP {response})")
         denied("/v1/messages",alt["token"],"flash")
         denied("/desktop/general/v1/messages",alt["token"],"desktop-flash")
-        denied("/playground/messages",alice,"flash",{"X-XA-Expected-Channel":"remote-b","X-XA-Consumption-Key-Id":alt_id})
+        denied("/v1/messages",alt["token"],"flash",reviewed(alt_id,"remote-b"))
         require(sent==sim.control()["recent"],"A denied call reached the upstream simulator")
         signed.goto(run.url+"/llm/keys")
         card = signed.locator(".consumer article").filter(has_text="Alternate")
@@ -810,9 +814,11 @@ def verify(args, root):
         # Keep the earlier fixed receipt set intact. All calls below use the controlled simulator.
         run.wait_for(ready,60,"both supply Hosts after restart")
         def send(token, *, stream=True, path="/v1/messages", model="flash", extra=None):
+            payload = (dict(input="xa-usage-private-marker", store=False)
+                       if path == "/v1/responses" else request)
             status, _, headers = gate.request("localhost","POST",API+path,token,
                     headers={"Content-Type":"application/json", **(extra or {})},
-                    body=json.dumps({**request,"model":model,"stream":stream}))
+                    body=json.dumps({**payload,"model":model,"stream":stream}))
             return status,{k.lower():v for k,v in headers.items()}
 
         def expect_denied(token, code, reason, **kwargs):
@@ -836,8 +842,10 @@ def verify(args, root):
         def all_paths(token, kid, channel, status, reason):
             expect_denied(token,status,reason)
             expect_denied(token,status,reason,path="/desktop/general/v1/messages",model="desktop-flash")
-            expect_denied(alice,status,reason,path="/playground/messages",
-                          extra={"X-XA-Consumption-Key-Id":kid,"X-XA-Expected-Channel":channel})
+            # These Hosts only offer Messages. Paused/expired credentials also fail before routing.
+            expect_denied(token,status,reason,extra=reviewed(kid,channel))
+            if reason in ("key_paused", "key_expired"):
+                expect_denied(token,status,reason,path="/v1/responses",extra=reviewed(kid,channel))
         all_paths(token_b,secondary,"remote-b",403,"key_paused")
         stale=http(pause_path+"/configure",dict(revision=paused["revision"],expiresAt="2000-01-01T00:00:00Z"),key=alice)
         enabled=http(pause_path+"/enabled",dict(revision=stale["revision"],enabled=True),key=alice)
@@ -849,7 +857,7 @@ def verify(args, root):
             return Counter((r["call"].get("reason"),r["call"]["entrypoint"]) for r in rows
                            if r["call"]["outcome"]=="rejected" and not r["call"]["submitted"])
         run.wait_for(lambda:key_denials()==Counter((cause,entry) for cause in ("key_paused","key_expired")
-                     for entry in ("native","desktop","playground")),6,"verified Key denial ownership")
+                     for entry in ("native","native","desktop","responses")),6,"verified Key denial ownership")
         print("PASS paused and expired Key refusals in own history on all three paths",flush=True)
 
         def delivered(token, stream=True):

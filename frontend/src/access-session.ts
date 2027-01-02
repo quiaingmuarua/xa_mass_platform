@@ -43,7 +43,24 @@ function saved(key: string, value?: string | null) {
   }
 }
 
-export function setSessionAccessKey(value: Login | null) {
+// Tab-private application data belongs to one verified login. Keep the nonce
+// independent of platform secrets, including during Console ↔ workspace navigation.
+const owner = accessKeyStorageKey + ".instance";
+export const playgroundStorage = accessKeyStorageKey + ".playground.v1";
+function clearPrivateSession() {
+  saved(owner, null);
+  saved(playgroundStorage, null);
+}
+export function loginInstance() {
+  return saved(owner);
+}
+export function setSessionAccessKey(value: Login | null, reference?: string | null) {
+  const previous = typeof value === "string" ? saved(accessKeyStorageKey) : saved(mode);
+  const next = typeof value === "string" ? (reference ?? value) : value?.instance;
+  if (!value || previous !== next || !saved(owner)) {
+    clearPrivateSession();
+    if (value) saved(owner, crypto.randomUUID());
+  }
   current = value;
   if (!value) {
     saved(binding, null);
@@ -77,6 +94,7 @@ async function checkBrowser() {
 let channel: BroadcastChannel | undefined;
 function changed() {
   if (!current || typeof current === "string") return;
+  clearPrivateSession();
   saved(mode, "out");
   saved(binding, null);
   location.replace(location.pathname.startsWith("/llm/") ? "/llm/login" : "/");
@@ -138,6 +156,7 @@ export async function invitedSession(user: string) {
   const login = await checkBrowser();
   if (!login || login.userId !== user) throw new Error("请重新登录");
   available = login;
+  clearPrivateSession();
   saved(accessKeyStorageKey, null);
   saved(mode, login.instance);
   finishLink();
@@ -163,6 +182,7 @@ export async function prepareBrowser() {
       (saved(binding) === "login" ||
         (location.pathname === "/llm/invite" && saved(inviteReturn)))
     ) {
+      clearPrivateSession();
       saved(accessKeyStorageKey, null);
       saved(mode, available.instance);
       if (location.pathname === "/llm/invite") saved(binding, null);
@@ -181,6 +201,7 @@ export function restoreBrowser() {
 }
 export function continueBrowser() {
   if (available) {
+    clearPrivateSession();
     saved(accessKeyStorageKey, null);
     saved(mode, available.instance);
     location.reload();

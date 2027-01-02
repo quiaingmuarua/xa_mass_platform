@@ -87,7 +87,8 @@
         "inputModalities": ["text", "image"],
         "outputModalities": ["video", "audio"],
         "specifications": {
-          "resolutions": ["1080p"],
+          "resolutions": ["480p", "720p", "1080p"],
+          "aspectRatios": ["16:9", "9:16", "1:1"],
           "minDurationSeconds": 4,
           "maxDurationSeconds": 15
         },

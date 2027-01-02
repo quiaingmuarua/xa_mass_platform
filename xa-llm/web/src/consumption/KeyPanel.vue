@@ -184,6 +184,14 @@ const requiredModels = computed(() =>
 );
 function resume(key?: PersonalKey) {
   if (!goal) return;
+  if (
+    goal.destination === "playground" &&
+    requestedProtocol.value !== "seedance" &&
+    key &&
+    secret.value &&
+    delivered.value?.keyId === key.keyId
+  )
+    session.provideSecret(key.keyId, secret.value);
   clear();
   const keyId = key?.keyId ?? goal.keyId;
   if (goal.destination === "guide") {
@@ -203,6 +211,11 @@ function resume(key?: PersonalKey) {
   } else if (key) {
     journey.play({
       model: goal.model,
+      video: requestedProtocol.value === "seedance",
+      protocol:
+        requestedProtocol.value === "openai_responses"
+          ? "openai_responses"
+          : "anthropic_messages",
       keyId: key.keyId,
       channel: key.assignments[targetMaker.value!]
     });
@@ -428,14 +441,23 @@ function chatModel(key: PersonalKey) {
   return offered(key).find(
     (m) =>
       session.catalog.value?.playgroundModels.includes(m) &&
-      Object.values(channels).some((c) => supports(c, m))
+      Object.values(channels).some(
+        (c) => supports(c, m) || supports(c, m, "openai_responses")
+      )
   );
 }
 function configuration(key: PersonalKey) {
   const text = offered(key).filter(
     (m) => !session.catalog.value?.videoModels?.includes(m)
   );
-  const responseOnly = text.length > 0 && !chatModel(key);
+  const responseOnly =
+    text.length > 0 &&
+    !text.some((m) =>
+      supports(
+        forKey(key)[key.assignments[session.catalog.value?.modelProviders?.[m] ?? ""]],
+        m
+      )
+    );
   const model = text.length === 1 ? text[0] : text.length ? undefined : videoModel(key);
   return {
     path: "/llm/guide",
@@ -455,6 +477,8 @@ function configure(key: PersonalKey) {
 function play(key: PersonalKey) {
   const m = chatModel(key);
   if (!m) return;
+  if (secret.value && delivered.value?.keyId === key.keyId)
+    session.provideSecret(key.keyId, secret.value);
   clear();
   journey.play({
     model: m,
@@ -515,6 +539,7 @@ function publish(saved: PersonalKey, original?: PersonalKey, rerouted = false) {
 }
 const removedKeyId = ref("");
 function removeKey(key: PersonalKey) {
+  session.provideSecret(key.keyId);
   publishKeys(keys.value.filter((k) => k.keyId !== key.keyId));
   removedKeyId.value = key.keyId;
   editing.value = false;
@@ -714,6 +739,10 @@ function lifecycle(key: PersonalKey, reset = false) {
     if (reset) {
       const result = await writeKey(key, "reset", {}, issued.parse);
       if (!result) return;
+      session.provideSecret(key.keyId);
+      session.checkSecrets(
+        keys.value.map((k) => (k.keyId === key.keyId ? result.key : k))
+      );
       secret.value = result.token;
       visible.value = false;
       delivered.value = result.key;
@@ -726,7 +755,10 @@ function lifecycle(key: PersonalKey, reset = false) {
         { enabled: key.enabled === false },
         personal.parse
       );
-      if (saved) publish(saved, key);
+      if (saved) {
+        if (!saved.enabled) session.provideSecret(key.keyId);
+        publish(saved, key);
+      }
       if (fixed) await load();
     }
   });
@@ -947,7 +979,11 @@ function revoke(key: PersonalKey) {
         >
         <button class="primary" @click="resume(delivered)">
           我已保存，{{
-            goal.destination === "playground" ? "开始对话" : "继续配置客户端"
+            goal.destination === "playground"
+              ? requestedProtocol === "seedance"
+                ? "生成视频"
+                : "开始对话"
+              : "继续配置客户端"
           }}
         </button>
       </footer>
@@ -956,7 +992,7 @@ function revoke(key: PersonalKey) {
           我已保存，配置客户端
         </button>
         <button v-if="chatModel(delivered)" @click="play(delivered)">
-          我已保存，进入 Playground
+          我已保存，使用此 Key 进入 Playground
         </button>
       </footer>
     </section>
