@@ -69,9 +69,12 @@ const address = defineModel<string>("address", { required: true });
 const auth = defineModel<string>("auth", { required: true });
 const id = defineModel<string>("channelId", { required: true });
 const mode = defineModel<string>("mode", { default: "fixed" });
-const protocol = defineModel<"seedance" | "anthropic_messages">("protocol", {
-  default: "anthropic_messages"
-});
+const protocol = defineModel<"seedance" | "anthropic_messages" | "openai_responses">(
+  "protocol",
+  {
+    default: "anthropic_messages"
+  }
+);
 const video = computed(() => protocol.value === "seedance");
 function changeProtocol() {
   mode.value = "fixed";
@@ -202,7 +205,8 @@ const existing = computed(() =>
             placeholder="例如 My Gateway"
             autocomplete="off"
         /></label>
-        <label v-if="(supportsVideo && !preset) || video"
+        <label
+          v-if="(supportsVideo && !preset) || video || protocol === 'openai_responses'"
           >接口协议
           <select
             v-model="protocol"
@@ -211,6 +215,9 @@ const existing = computed(() =>
             @change="changeProtocol"
           >
             <option value="anthropic_messages">对话 · Anthropic Messages</option>
+            <option v-if="protocol === 'openai_responses'" value="openai_responses">
+              对话 · OpenAI Responses
+            </option>
             <option value="seedance">视频 · Seedance Native</option>
           </select>
         </label>
@@ -307,7 +314,7 @@ const existing = computed(() =>
           }}」。可取消并复用已有渠道。
         </p>
       </div>
-      <ProtocolField v-if="!video" show-options />
+      <ProtocolField v-if="!video" :responses="protocol === 'openai_responses'" />
       <p v-else>
         Seedance Native · 方舟和 Krill 使用 /api/v3，CheAPI 主站使用
         /doubao/api/v3。保存后需在用户组确认开放和倍率。生成可能消耗上游额度。

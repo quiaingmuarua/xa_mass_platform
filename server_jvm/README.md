@@ -500,7 +500,7 @@ inclusive `from` and `to` (1–62 dates through today). The root returns full to
 and a page of users filtered by optional `userId` and `filter` (all, difference or
 incomplete). Append `/{userId}` for daily figures and a separate live balance.
 Append `/{userId}/receipts?day=YYYY-MM-DD` to inspect original receipt IDs.
-`source=llm` selects posted Messages, `source=video` selects posted videos
+`source=llm` selects posted Messages and Responses, `source=video` selects posted videos
 and `source=finished` selects both by completion date. Only Messages have a
 derived daily debit projection to compare with raw calls. Videos use original
 receipts through `platform.credit_videos`. A cursor is scoped to the caller and selection. Every read uses

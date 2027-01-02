@@ -129,13 +129,22 @@ function open(target: "self" | "create" | "extend" | "grant", id?: string) {
       <div v-for="k in matches" :key="k.keyId" class="detail-actions">
         <b>{{ k.name }}</b>
         <button
-          v-if="directory.actualModels[model]?.kind !== 'video'"
+          v-if="
+            directory.actualModels[model]?.kind !== 'video' &&
+            choices[service.channel]?.protocol !== 'openai_responses'
+          "
           class="solid-action"
           @click="journey.play({ model, keyId: k.keyId, channel: service.channel })"
         >
           开始对话
         </button>
         <router-link
+          v-if="choices[service.channel]?.protocol === 'openai_responses'"
+          :to="{ path: '/llm/', query: { model, keyId: k.keyId } }"
+          >OpenAI Responses</router-link
+        >
+        <router-link
+          v-else
           :to="{
             path: '/llm/guide',
             query: { model, keyId: k.keyId }

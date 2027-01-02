@@ -613,7 +613,11 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
             String body = new Gson().toJson(Map.of("model", model, "messages",
                     List.of(Map.of("role", "user", "content", "Reply OK")), "max_tokens", 8));
             boolean video = p.upstream().channel.video();
+            boolean responses = ApiProviderConfig.RESPONSES.equals(p.upstream().channel.protocol());
             var request = video ? SeedanceHandler.probe(p.upstream(), model)
+                    : responses ? p.upstream().request(Map.of("protocol", ApiProviderConfig.RESPONSES,
+                            "responsesBody", new Gson().toJson(Map.of("model", model, "input", "Reply OK",
+                                    "stream", true, "store", false, "max_output_tokens", 128))), "")
                     : p.upstream().request(Map.of("messagesBody", body, "headers",
                     Map.of("anthropic-version", "2023-06-01")), "");
             upstream = request.tag(String.class);
@@ -623,7 +627,14 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                 status = response.code();
                 if (status == 200) {
                     var source = response.body().source();
-                    if (!source.request(65537)) {
+                    if (responses && !source.request(65537)
+                            && "text/event-stream".equalsIgnoreCase(response.header("content-type", "").split(";")[0].trim())) {
+                        String value = com.xa.mass.shortsse.ResponsesEvents.verifyProbe(response.body().string());
+                        if (MessagesModelToken.validName(value) && !("Bearer " + value).equals(request.header("Authorization"))) {
+                            reported = value;
+                            result = "verified";
+                        }
+                    } else if (!responses && !source.request(65537)) {
                         var message = object(response.body().string());
                         if (video) {
                             if (response.header("content-type", "").split(";")[0].trim().equalsIgnoreCase("application/json")) {

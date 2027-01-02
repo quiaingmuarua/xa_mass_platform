@@ -10,11 +10,15 @@ import static org.mockito.Mockito.mock;
 @TestConfiguration(proxyBeanMethods = false)
 @org.springframework.context.annotation.Import(ModelController.SupplySchema.class)
 public class ChatApiExportConfiguration {
-    @Bean MessagesController messagesApiDocumentation(ObjectMapper mapper) {
+    @Bean ResponsesController responsesDocumentation(InferenceGateway gateway) { return new ResponsesController(gateway); }
+
+    @Bean MessagesController messagesApiDocumentation(InferenceGateway gateway) { return new MessagesController(gateway); }
+
+    @Bean InferenceGateway documentationGateway(ObjectMapper mapper) {
         var resources = ChatResources.declare("example",
                 java.util.List.of(new ChatResources.Declaration("example", null)), 32, 64, 60000);
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
-        return new MessagesController(channel, mock(TaskRpcStreamService.class), mapper, CallObserver.NOOP);
+        return new InferenceGateway(channel, mock(TaskRpcStreamService.class), mapper, CallObserver.NOOP);
     }
 
     @Bean VideoController videoDocumentation() { return new VideoController(null); }

@@ -337,7 +337,7 @@ onBeforeUnmount(() => current?.abort());
     <header class="line">
       <div>
         <h2>业务对账</h2>
-        <small>Messages · 按服务完成日统计，视频任务单独记录</small>
+        <small>Messages 和 Responses · 按服务完成日统计，视频任务单独记录</small>
       </div>
       <form @submit.prevent="refresh">
         <label>开始日期<input v-model="from" type="date" required /></label>

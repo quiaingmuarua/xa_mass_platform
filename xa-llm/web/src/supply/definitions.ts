@@ -1,7 +1,12 @@
 import { z } from "zod";
 import { profileSchema } from "../shared/modelProfile";
 import { validId, validModel, validMapping, type Declaration } from "./summary";
-import { validEndpoint, videoAddress, type ChannelDraft } from "./draft";
+import {
+  responsesAddress,
+  validEndpoint,
+  videoAddress,
+  type ChannelDraft
+} from "./draft";
 import {
   managementSchema,
   supplyRequest,
@@ -28,7 +33,7 @@ const label = z
 const channel = z
   .strictObject({
     displayName: label,
-    protocol: z.enum(["anthropic_messages", "seedance"]).optional(),
+    protocol: z.enum(["anthropic_messages", "openai_responses", "seedance"]).optional(),
     addressMode: z.enum(["host", "fixed"]),
     authentication: z.enum(["none", "bearer", "x-api-key"]),
     endpoint: z.string().nullish(),
@@ -41,11 +46,16 @@ const channel = z
         c.authentication === "bearer" &&
         !!c.endpoint &&
         videoAddress(c.endpoint) === c.endpoint
-      : c.addressMode === "host"
-        ? c.endpoint == null
-        : !!c.endpoint?.startsWith("https:") &&
-          validEndpoint(c.endpoint) &&
-          c.authentication !== "none"
+      : c.protocol === "openai_responses"
+        ? c.authentication === "bearer" &&
+          (c.addressMode === "host"
+            ? c.endpoint == null
+            : !!c.endpoint && !!responsesAddress(c.endpoint))
+        : c.addressMode === "host"
+          ? c.endpoint == null
+          : !!c.endpoint?.startsWith("https:") &&
+            validEndpoint(c.endpoint) &&
+            c.authentication !== "none"
   );
 const desktop = z.strictObject({
   enabled: z.boolean(),

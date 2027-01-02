@@ -24,6 +24,7 @@ final class GatewayProof {
     private final HttpClient observer;
     private final String base, model, marker, deployment;
     private String worker;
+    private final CodexTask task;
 
     static void run(Path dir, JsonObject report) throws Exception {
         try (var observer = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
@@ -41,6 +42,7 @@ final class GatewayProof {
         model = value("model");
         marker = value("input");
         deployment = value("deployment");
+        task = new CodexTask(dir, input, this::stage, this::cool);
         if (!List.of("independent", "repair").contains(deployment))
             throw new Main.Unavailable("deployment");
         evidence.addProperty("deployment", deployment);
@@ -80,6 +82,7 @@ final class GatewayProof {
         admission();
         stage("registration");
         try (var origin = new Origin(dir.resolve("origin.p12"), model, value("messagesCredential"), marker)) {
+            origin.responses(this.task);
             var ready = signal();
             ready.addProperty("port", origin.port());
             Main.write(dir.resolve("ready.json"), ready);
@@ -105,6 +108,7 @@ final class GatewayProof {
                 report.addProperty("platformInferenceDenied", true);
                 require(connected(), "lost_worker");
                 require(!origin.invalid && origin.requests.size() == 9, "upstream_count");
+                responses();
                 stage("cleanup");
                 Main.write(dir.resolve("done.json"), signal());
                 var seal = await("sealed", 60);
@@ -122,6 +126,7 @@ final class GatewayProof {
     private void repair() throws Exception {
         stage("registration");
         try (var origin = new RepairOrigin(dir, input)) {
+            origin.responses(this.task);
             var ready = signal();
             ready.addProperty("port", origin.port());
             Main.write(dir.resolve("ready.json"), ready);
@@ -141,6 +146,7 @@ final class GatewayProof {
             stage("instance-cooldown");
             cooldown(seats);
             require(Evidence.baseline(usage(), false) == before + 7, "cooldown_submitted_inference");
+            responses();
             stage("cleanup");
             Main.write(dir.resolve("done.json"), signal());
             var seal = await("sealed", 60);
@@ -150,6 +156,76 @@ final class GatewayProof {
             report.addProperty("cleanup", true);
             stage("complete");
         }
+    }
+
+    private void responses() throws Exception {
+        stage("responses-supply");
+        Main.write(dir.resolve("responses.json"), signal());
+        var routes = await("routes", 75);
+        input.add("routes", routes);
+        String token = routes.get("token").getAsString();
+        stage("responses-protocol");
+        var request = new JsonObject();
+        request.addProperty("model", model);
+        request.addProperty("stream", true);
+        request.addProperty("store", false);
+        request.addProperty("input", marker);
+        long baseline = Evidence.baseline(usage(), false);
+        endpoint("/llm/v1/responses", value("consumer"), request.toString(), 403);
+        endpoint("/llm/v1/messages", token,
+                new com.google.gson.Gson().toJson(java.util.Map.of("model", model, "messages", List.of(), "max_tokens", 1)), 403);
+        for (var denied : settled(baseline, 2)) {
+            var row = denied.getAsJsonObject();
+            require(!row.get("submitted").getAsBoolean() && "protocol_mismatch".equals(row.get("reason").getAsString()),
+                    "wrong_protocol_admitted");
+        }
+        var discovered = JsonParser.parseString(endpoint("/llm/v1/models", token, null, 200)).getAsJsonObject();
+        require(discovered.getAsJsonArray("data").isEmpty(), "responses_messages_discovery");
+        long before = Evidence.baseline(usage(), false);
+        if (deployment.equals("repair")) task.exercise(routes);
+        else {
+            task.routes(routes);
+            // The origin withholds the terminal until the user can read text through HTTPS.
+            var post = HttpRequest.newBuilder(URI.create(base + "/v1/responses")).timeout(Duration.ofSeconds(15))
+                    .header("Content-Type", "application/json").header("Authorization", "Bearer " + token)
+                    .POST(HttpRequest.BodyPublishers.ofString(request.toString())).build();
+            var reply = observer.send(post, HttpResponse.BodyHandlers.ofLines());
+            try (var lines = reply.body()) {
+                require(reply.statusCode() == 200, "release_responses");
+                boolean completed = false;
+                for (var it = lines.iterator(); it.hasNext();) {
+                    String line = it.next();
+                    if (!line.startsWith("data:")) continue;
+                    var event = JsonParser.parseString(line.substring(5)).getAsJsonObject();
+                    switch (event.get("type").getAsString()) {
+                        case "response.output_text.delta" -> {
+                            require("Responses ready.".equals(event.get("delta").getAsString()), "release_text");
+                            task.textReceived.countDown();
+                        }
+                        case "response.completed" -> completed = true;
+                    }
+                }
+                require(completed && task.textReceived.getCount() == 0, "release_responses");
+            }
+        }
+        stage("responses-usage");
+        var receipt = new JsonObject();
+        report.add("responses", receipt);
+        task.verify(settled(before, task.count()), receipt);
+    }
+
+    private void cool(String host, boolean stop) throws Exception {
+        String path = "/llm/supply/cooldowns";
+        var target = new JsonObject();
+        target.addProperty("hostKey", host);
+        target.addProperty("providerId", "p3");
+        target.addProperty("builtIn", false);
+        var current = observe(path + "/observe", target.toString());
+        require(current.get("complete").getAsBoolean() && current.get("matched").getAsInt() == 1, "codex_selection");
+        target.add("selection", current.get("selection"));
+        if (stop) target.addProperty("cooldownUntil", System.currentTimeMillis() + 60_000);
+        else target.add("cooldownUntil", com.google.gson.JsonNull.INSTANCE);
+        require(observe(path, target.toString()).get("applied").getAsInt() == 1, "codex_cooldown");
     }
 
     private JsonObject await(String name, int seconds) throws Exception {
@@ -258,7 +334,7 @@ final class GatewayProof {
 
     private boolean connected() throws Exception {
         var rows = workers();
-        if (rows.size() != 1) return false;
+        if (rows.size() != 2) return false;
         JsonObject row = null;
         for (var element : rows) {
             var candidate = element.getAsJsonObject();
@@ -285,10 +361,12 @@ final class GatewayProof {
         var status = dir.resolve("installed-host/messages-status.json");
         while (elapsed(start) < 35_000) {
             if (Files.isRegularFile(status)) {
-                var row = Main.read(status).getAsJsonArray("replicas").get(0).getAsJsonObject();
-                if ("socket_open".equals(row.get("state").getAsString())) {
-                    worker = row.get("workerId").getAsString();
-                    if (!worker.isBlank() && connected()) return;
+                for (var replica : Main.read(status).getAsJsonArray("replicas")) {
+                    var row = replica.getAsJsonObject();
+                    if ("messages".equals(row.get("provider").getAsString()) && "socket_open".equals(row.get("state").getAsString())) {
+                        worker = row.get("workerId").getAsString();
+                        if (!worker.isBlank() && connected()) return;
+                    }
                 }
             }
             Thread.sleep(150);

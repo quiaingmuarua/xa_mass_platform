@@ -73,7 +73,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     public record Issued(PersonalKey key, String token) {
         @Override public String toString() { return "Issued[redacted]"; }
     }
-    public record EligibleChannel(String displayName, Map<String, String> models, String multiplier,
+    public record EligibleChannel(String displayName, Map<String, String> models, String multiplier, String protocol,
                                   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                                   Boolean videoDeleteSupported,
                                   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
@@ -324,7 +324,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         if (path.equals(VIDEO_TASKS)) return method.equals("GET") || method.equals("POST");
         if (VIDEO_ID.matcher(path).matches()) return method.equals("GET") || method.equals("DELETE");
         if (method.equals("GET") && path.equals("/api/v1/llm/v1/models")
-                || method.equals("POST") && path.equals("/api/v1/llm/v1/messages")) return true;
+                || method.equals("POST") && (path.equals("/api/v1/llm/v1/messages") || path.equals("/api/v1/llm/v1/responses"))) return true;
         var match = DESKTOP.matcher(path);
         return match.matches() && method.equals(match.group(1).equals("models") ? "GET" : "POST");
     }
@@ -392,6 +392,15 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     public Set<String> allowedModels(String owner, SupplyDefinitions.Directory d) {
         var group = snapshot().state.policy.forUser(owner);
         return group == null || !group.enabled() ? Set.of() : modelIds(group.choices(d));
+    }
+
+    public Set<String> playgroundModels(String owner, SupplyDefinitions.Directory directory) {
+        var group = snapshot().state.policy.forUser(owner);
+        if (group == null || !group.enabled()) return Set.of();
+        var models = new HashSet<String>();
+        for (var offer : group.choices(directory).values())
+            if (ApiProviderConfig.MESSAGES.equals(offer.protocol())) models.addAll(offer.models().keySet());
+        return models;
     }
 
     private static Set<String> modelIds(Map<String,EligibleChannel> channels) {
@@ -963,7 +972,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
                 || !r.addressMode().equals(target.addressMode()) || !r.authentication().equals(target.authentication())
                 || target.endpoint() != null && !r.endpointDigest().equals(ChannelReview.endpointDigest(java.net.URI.create(target.endpoint())))
                 || !compatible(target, r.definitionRevision(), r.modelMapping())
-                || !ChannelReview.fingerprint(id, r.definitionRevision(), r.addressMode(), r.endpointDigest(),
+                || !ChannelReview.fingerprint(target.protocol(), id, r.definitionRevision(), r.addressMode(), r.endpointDigest(),
                         r.authentication(), r.modelMapping()).equals(r.fingerprint()))
             throw new Failure(409, "invalid_review");
     }
@@ -1050,7 +1059,8 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         SupplyDefinitions.ApiProvider target;
         try { target = definitions.routing().apiProviders().get(c.definitionId); }
         catch (Failure unavailable) { return false; }
-        return target != null && target.authentication().equals(upstream.authenticationMode())
+        return target != null && target.protocol().equals(c.protocol())
+                && target.authentication().equals(upstream.authenticationMode())
                 && (target.addressMode().equals("host") || c.endpoint.toASCIIString().equals(target.endpoint()))
                 && c.review.addressMode().equals(target.addressMode())
                 && compatible(target, c.definitionRevision, c.modelMapping);
@@ -1080,7 +1090,8 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             }
             var models = MessagesProvider.advertisedModels(facts);
             String fingerprint = facts.get(ChannelReview.PROPERTY);
-            if (fingerprint == null || !target.modelMapping().keySet().containsAll(models)) return null;
+            if (fingerprint == null || !target.modelMapping().keySet().containsAll(models)
+                    || fingerprint.startsWith("v2:") != ApiProviderConfig.RESPONSES.equals(target.protocol())) return null;
             if (!local && (approval.review == null || version != approval.review.definitionRevision()
                     || !fingerprint.equals(approval.review.fingerprint())
                     || !approval.review.modelMapping().keySet().containsAll(models))) return null;

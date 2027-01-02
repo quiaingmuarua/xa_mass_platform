@@ -1,19 +1,12 @@
 <script setup lang="ts">
-defineProps<{ showOptions?: boolean }>();
+defineProps<{ responses?: boolean }>();
 </script>
 <template>
   <div class="protocol" role="group" aria-label="API 协议">
     <strong>API 协议</strong>
     <div class="options">
-      <span>Anthropic Messages</span>
-      <button
-        v-for="label in showOptions ? ['Chat Completions', 'Responses'] : []"
-        :key="label"
-        type="button"
-        disabled
-      >
-        {{ label }} <small>暂未支持</small>
-      </button>
+      <span>{{ responses ? "OpenAI Responses" : "Anthropic Messages" }}</span>
+      <small v-if="!responses">Responses 渠道请通过管理 API 登记。</small>
     </div>
   </div>
 </template>
@@ -49,13 +42,6 @@ defineProps<{ showOptions?: boolean }>();
 }
 .options span::before {
   content: "✓";
-}
-.options button {
-  font-family: inherit;
-  color: var(--rv-text-secondary);
-  background: var(--rv-bg);
-  border: 1px dashed var(--rv-border);
-  cursor: not-allowed;
 }
 .options small {
   font-size: 11px;

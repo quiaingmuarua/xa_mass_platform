@@ -32,7 +32,7 @@ public record ChatResources(String projectId, String workerGroupId, String event
     }
     public record Model(String modelId, String queryFunction, Map<String, List<String>> target,
                         List<String> aliases, String modelProvider) {
-        // Every Messages request uses ready stock. A session can only add a preference.
+        // Every inference request uses ready stock. A session can only add a preference.
         WorkerQuery selector(ProviderAffinity.Provider preferred) {
             return selector(preferred, null);
         }

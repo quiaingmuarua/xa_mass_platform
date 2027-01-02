@@ -19,6 +19,7 @@ export const choices = {
 };
 export const entryNames = {
   native: "原生 API",
+  responses: "OpenAI Responses",
   desktop: "客户端兼容",
   playground: "Playground"
 } as const;
@@ -64,7 +65,7 @@ export interface Call {
   upstreamStatus?: number;
   upstreamModel?: string;
   upstreamRequestModel?: string;
-  entrypoint?: "native" | "desktop" | "playground";
+  entrypoint?: "native" | "desktop" | "playground" | "responses";
   desktopModelProvider?: string;
   consumptionKeyId?: string;
   consumptionKeyName?: string;

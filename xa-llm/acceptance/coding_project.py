@@ -6,6 +6,12 @@ import json
 import hashlib
 from pathlib import Path
 import re
+import platform
+import socket
+import socketserver
+import shutil
+import threading
+import sys
 import secrets
 import subprocess
 import time
@@ -150,7 +156,7 @@ def deepseek(base, consumer, failure, marker, pause, proof):
 
 
 # TCP is confined to the container's loopback. The sole route out is the run's admission socket.
-RELAY = """import socket,socketserver,shutil,threading
+RELAY = """import os,socket,socketserver,shutil,threading
 class Bridge(socketserver.BaseRequestHandler):
  def handle(self):
   with socket.socket(socket.AF_UNIX) as peer:
@@ -160,8 +166,56 @@ class Bridge(socketserver.BaseRequestHandler):
     except OSError:pass
    threading.Thread(target=upload,daemon=True).start()
    shutil.copyfileobj(peer.makefile('rb',buffering=0),self.request.makefile('wb',buffering=0))
-with socketserver.ThreadingTCPServer(('127.0.0.1', 8127),Bridge) as srv:srv.serve_forever()
+port = int(os.getenv('GATEWAY_PORT', '8127'))
+with socketserver.ThreadingTCPServer(('127.0.0.1', port),Bridge) as srv:srv.serve_forever()
 """
+
+
+@contextmanager
+def codex_session(cli, work, gate):
+    """On Linux use the existing offline coding container. The relay carries opaque TLS only."""
+    if sys.platform != "linux":
+        yield dict(codex=str(cli.absolute()))
+        return
+
+    arch = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
+    package = cli.absolute().parent.parent / "@openai" / ("codex-linux-" + arch)
+    binary, = (package / "vendor").glob("*/bin/codex")
+    version = json.loads((package / "package.json").read_text())["version"]
+    check(version == "0.180.0-linux-" + arch, "Unexpected Codex native package")
+    port = gate.config.https_port
+
+    class Route(socketserver.BaseRequestHandler):
+        def handle(self):
+            with socket.create_connection(("127.0.0.1", port), timeout=90) as upstream:
+                def copy(source, target):
+                    try:
+                        with source.makefile("rb", buffering=0) as reader, target.makefile("wb", buffering=0) as writer:
+                            shutil.copyfileobj(reader, writer)
+                        target.shutdown(socket.SHUT_WR)
+                    except OSError:
+                        pass
+                threading.Thread(target=copy, args=(self.request, upstream), daemon=True).start()
+                copy(upstream, self.request)
+
+    path = work / "codex-project"
+    bridge = work / "guard"
+    with socketserver.ThreadingUnixStreamServer(str(bridge), Route) as server:
+        server.daemon_threads = True
+        bridge.chmod(0o666)  # Its parent is private. Mount only the socket and the public test CA.
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with container("-v", f"{binary}:/codex:ro", "-v", f"{bridge}:/guard",
+                           "-v", f"{path}:/task", "-v", f"{path}/README.md:/task/README.md:ro",
+                           "-v", f"{path}/test_pagination.py:/task/test_pagination.py:ro",
+                           "-v", f"{gate.ca_file}:/ca.pem:ro", "-v", f"{work}/models.json:/models.json:ro",
+                           "--tmpfs=/state:rw,uid=65534,gid=65534,mode=0700,size=64m",
+                           "-e", "HOME=/state", "-e", "CODEX_CA_CERTIFICATE=/ca.pem",
+                           "-e", "SSL_CERT_FILE=/ca.pem", "-e", f"GATEWAY_PORT={port}",
+                           IMAGE, "python", "-B", "-c", RELAY) as name:
+                yield dict(codexContainer=name)
+        finally:
+            server.shutdown()
 
 
 @contextmanager

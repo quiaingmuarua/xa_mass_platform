@@ -137,6 +137,56 @@ final class MessageObservation {
         creation = token(usage.path("cache_creation_input_tokens"), creation);
     }
 
+    // Responses input includes both cache reads and separately reported writes.
+    // Reasoning is already counted in output. Only the terminal response supplies the final meter.
+    void responses(JsonNode response, boolean success) {
+        nativeStop = success;
+        stopReason = success ? "completed" : null;
+        var modelId = response.path("model");
+        if (modelId.isString() && ChatResources.validName(modelId.asString())) upstreamModel = modelId.asString();
+        var usage = response.path("usage");
+        if (!usage.isObject()) return;
+        var details = usage.path("input_tokens_details");
+        var generated = usage.path("output_tokens_details");
+        Long totalIn = measured(usage, "input_tokens");
+        output = measured(usage, "output_tokens");
+        read = measured(details, "cached_tokens");
+        creation = measured(details, "cache_write_tokens");
+        Long reasoning = measured(generated, "reasoning_tokens");
+        Long total = measured(usage, "total_tokens");
+        long cached = (read == null ? 0 : read) + (creation == null ? 0 : creation);
+        if (totalIn != null && totalIn >= cached) input = totalIn - cached;
+        finalOutput = success && output != null;
+        if (totalIn != null && totalIn < cached || reasoning != null && output != null && reasoning > output
+                || total != null && totalIn != null && output != null && total != totalIn + output
+                || usage.hasNonNull("input_tokens_details") && !details.isObject()
+                || usage.hasNonNull("output_tokens_details") && !generated.isObject()) {
+            reason = "invalid_usage";
+        } else if (details.hasNonNull("cache_write_tokens_details") && reason == null) {
+            // A single cache write rate cannot price tiered writes. Do not trust a zero
+            // aggregate if the detailed counters are nonzero or invalid.
+            var tiers = details.get("cache_write_tokens_details");
+            if (!tiers.isObject()) reason = "invalid_usage";
+            else if (creation == null || creation > 0) reason = "unsupported_cache_tariff";
+            else for (var tier : tiers) {
+                if (!Long.valueOf(0).equals(token(tier, null))) {
+                    reason = "invalid_usage";
+                    break;
+                }
+            }
+        }
+    }
+
+    private Long measured(JsonNode node, String name) {
+        var value = token(node.path(name), null);
+        if (value == null && node.hasNonNull(name)) reason = "invalid_usage";
+        return value;
+    }
+
+    void flushedText() {
+        if (firstText == null) firstText = System.nanoTime() - start;
+    }
+
     void flushedDelta(JsonNode delta) {
         if (firstText == null && "text_delta".equals(delta.path("type").asString(""))
                 && delta.path("text").isString() && !delta.path("text").asString().isEmpty())

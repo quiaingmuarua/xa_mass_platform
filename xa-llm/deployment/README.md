@@ -1,6 +1,6 @@
 # XA LLM on a shared XA Mass Runtime
 
-The platform serves the XA LLM workspace and Anthropic Messages Gateway
+The platform serves the XA LLM workspace, Anthropic Messages and OpenAI Responses
 alongside the Console. The independent Java Host connects to the Worker
 origin for HTTPS Prepare and WSS. A built-in Host calls upstreams from the
 Runtime itself. Both modes can serve the same model pool.
@@ -15,7 +15,9 @@ WSS or `upstream-access`.
 | --- | --- | --- |
 | Console or workspace | `https://<console>/llm` | Platform login for management and personal key issuance |
 | Messages client | `https://<console>/api/v1/llm` | Personal API Key selecting a channel granted to an enabled user group |
+| Codex client | `https://<console>/api/v1/llm/v1` | Personal API Key selecting a Responses channel |
 | Worker Host | `https://<workers>` | Supply user's Provider key |
+| Host's Responses Handler | Explicit URL ending in `/responses` | Bearer credential on the Host |
 | Host's Messages Handler | Full upstream URL ending in `/v1/messages` | Origin credential held on the resource machine, if required |
 
 Keep these credentials separate. A platform supply user authenticates Worker
@@ -299,6 +301,62 @@ For online supply changes use [Pool management](../../frontend/README.md#online-
 with a writable control plane. Keep the original candidate-count and logical
 channel ID stable across restarts. Verify policy adoption and actual readiness
 separately, including after a Task rotation.
+
+## Responses supply
+
+Use the same [qualified channels](#qualified-channels) as Messages. Register
+the maker and chat model in the model library. Read the current revision
+from `GET /api/v1/llm/supply/definitions`, then submit the channel via
+`POST /api/v1/llm/supply/definitions/channels` with the administrator
+credential. Replace revision 7 with the value just read.
+
+```json
+{
+  "operation": "create",
+  "revision": 7,
+  "id": "deepseek-responses",
+  "displayName": "DeepSeek Responses",
+  "protocol": "openai_responses",
+  "addressMode": "fixed",
+  "endpoint": "https://api.deepseek.com/responses",
+  "authentication": "bearer",
+  "modelMapping": {"deepseek-flash": "deepseek-flash"}
+}
+```
+
+Use the exact service URL. For OpenAI the endpoint is
+`https://api.openai.com/v1/responses`. For Host-selected addresses omit
+`endpoint` on the global definition and supply the full URL on each local
+reference. Confirm the actual upstream names and capabilities before mixing
+accounts. Separate subscriptions that cannot exchange reasoning history.
+The [DeepSeek compatibility guide](https://api-docs.deepseek.com/guides/responses_api/)
+documents its tool and reasoning subset. The local model profile belongs to
+the client. The gateway never translates a customer's protocol.
+
+Adopt the definition on a managed Host or in the standalone Host file.
+A fixed-address file reference under `apiProviders` looks like this.
+
+```json
+{
+  "deepseek-local": {
+    "definitionId": "deepseek-responses",
+    "definitionRevision": 1,
+    "endpoint": "https://api.deepseek.com/responses",
+    "authentication": "bearer",
+    "modelMapping": {"deepseek-flash": "deepseek-flash"}
+  }
+}
+```
+
+Set the instance's `apiProvider` to `deepseek-local` and keep the upstream
+credential in its private file. The Host derives the wire protocol from the
+exact endpoint. The Responses review uses a protocol-bound `v2:` fingerprint.
+Existing Messages approvals keep their `v1:` fingerprints. Approve remote
+supply, grant the channel and intended models to a group, and issue a
+[Codex Key](../README.md#codex-and-responses). No approval or configuration
+operation performs inference. The optional **验证上游** probe costs one real
+request. Review the combined limit if multiple instances share a subscription.
+Check actual selection and verified Usage separately from registration.
 
 ## Qualified channels
 

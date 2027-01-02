@@ -140,7 +140,9 @@ const routesByMaker = computed(() => {
 });
 const makerName = (maker: string) =>
   identityLabel(session.catalog.value?.providerDisplayNames?.[maker], maker);
-const channelName = (id: string) => identityLabel(choices.value[id]?.displayName, id);
+const channelName = (id: string) =>
+  identityLabel(choices.value[id]?.displayName, id) +
+  (choices.value[id]?.protocol === "openai_responses" ? " · Responses" : "");
 const groupTitle = computed(() =>
   liveGroup.value
     ? liveGroup.value.name + (liveGroup.value.enabled ? "" : " · 已停用")
@@ -238,7 +240,9 @@ function covered(assignments: Record<string, string>) {
 }
 function chatModel(key: PersonalKey) {
   if (key.enabled === false || key.expired) return;
-  const offered = covered(key.assignments);
+  const offered = Object.entries(key.effectiveAssignments ?? key.assignments)
+    .filter(([, id]) => choices.value[id]?.protocol !== "openai_responses")
+    .flatMap(([maker, id]) => models(maker, id));
   if (key.keyId === delivered.value?.keyId && preferred.value.length) {
     return preferred.value.find(
       (id) =>
@@ -251,6 +255,17 @@ function chatModel(key: PersonalKey) {
   return ordinary;
 }
 function configure(key: PersonalKey) {
+  const responses = Object.entries(key.effectiveAssignments ?? key.assignments)
+    .filter(([, id]) => choices.value[id]?.protocol === "openai_responses")
+    .flatMap(([maker, id]) => models(maker, id));
+  if (responses.length && !chatModel(key) && !videoModel(key)) {
+    clear();
+    void router.push({
+      path: "/llm/",
+      query: { keyId: key.keyId, model: responses[0] }
+    });
+    return;
+  }
   const model = preferred.value.length === 1 ? preferred.value[0] : videoModel(key);
   const makers = Object.keys(key.assignments);
   clear();
@@ -947,7 +962,7 @@ function revoke(key: PersonalKey) {
               <input v-model="selected[maker]" type="radio" :name="maker" :value="id" />
               <span
                 ><b
-                  >{{ choices[id].displayName }} ·
+                  >{{ channelName(id) }} ·
                   {{ multiplierLabel(choices[id].multiplier) }}</b
                 >
                 <small v-if="defaults[maker] === id"> · 默认</small>

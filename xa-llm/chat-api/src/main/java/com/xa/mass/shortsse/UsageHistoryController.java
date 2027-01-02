@@ -86,7 +86,7 @@ public final class UsageHistoryController {
 
     @GetMapping("/usage/reconciliation")
     @Capability({"chat.use","projects.manage"})
-    @Operation(summary="Reconcile all committed Messages activity by user, customer affiliation and actual instance",
+    @Operation(summary="Reconcile committed Messages and Responses activity by user, customer affiliation and actual instance",
             description="Requires chat.use and projects.manage for chat. From inclusive, to exclusive, at most 62 report days. "+
                     "Defaults to month to date. Search and issue filter the object list only. Use snapshot when changing views "+
                     "or cursor with the same selection. Wallet comparison needs full platform wallet management.",

@@ -97,7 +97,7 @@ supports raw RPC, the Batch Checks workflow and selected Task and Result reads.
 | [Java Runtime client](runtime_client_jvm/README.md) | Caller-side API for identity, resource provisioning, raw RPC and finite Batch Checks over HTTP |
 | [Server Boot](server_boot_jvm/README.md) | Sole production main, Boot JAR, production YAML and explicit profiles |
 | [Transport](transport/README.md) | Adapter routes/delivery; Worker-local Event Handlers and execution evidence; Java and Android SDKs |
-| [XA LLM](xa-llm/README.md) | Anthropic Messages Gateway, model access and scheduling, dedicated workspace, independently packaged Worker Host and application evaluation |
+| [XA LLM](xa-llm/README.md) | Native Messages and Responses, model access and scheduling, dedicated workspace, independently packaged Worker Host and application evaluation |
 | [XA Android](xa-android/README.md) | Android application, device capabilities and external Worker SDK consumption |
 | [Frontend](frontend/README.md) | Runtime observation, scenario pages, finite Task files, Direct Debug and public Mock demo |
 | Distribution | [Server Runtime and Preview](distribution/server/README.md), [Worker SDK](distribution/worker-sdk/README.md), [Worker Simulator kit](distribution/worker-simulator/README.md): packaging existing owners |
@@ -199,8 +199,9 @@ owns the shared-Worker business proof.
 
 Independent consumers own their business decisions, implementation and
 acceptance. [XA Android](xa-android/README.md) supplies device capabilities.
-[XA LLM](xa-llm/README.md) schedules shared model capacity behind an
-[Anthropic Messages Gateway](xa-llm/README.md#native-messages-gateway).
+[XA LLM](xa-llm/README.md) schedules shared model capacity for
+[Anthropic Messages](xa-llm/README.md#native-messages-gateway) and
+[OpenAI Responses](xa-llm/README.md#codex-and-responses).
 A standard client can call with a Base URL, Consumer key and model.
 [Provider affinity](xa-llm/README.md#session-provider-affinity) is optional.
 The API runs in Boot, the [workspace](xa-llm/README.md#console-workspace)

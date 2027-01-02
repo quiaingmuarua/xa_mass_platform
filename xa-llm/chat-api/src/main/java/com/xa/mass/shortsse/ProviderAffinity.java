@@ -58,15 +58,22 @@ final class ProviderAffinity {
     }
 
     Selection select(ChatResources.Model model, String caller, HttpServletRequest request) {
+        return select(model, caller, request, false);
+    }
+
+    Selection select(ChatResources.Model model, String caller, HttpServletRequest request, boolean responses) {
         if (!enabled) return new Selection(model, false, null, null);
-        String header = sessionHeader(request);
+        String header = responses
+                ? request.getHeader("thread-id") != null ? "thread-id"
+                : request.getHeader("session-id") != null ? "session-id" : "X-XA-Session-Id"
+                : sessionHeader(request);
         var values = Collections.list(request.getHeaders(header));
         if (values.isEmpty()) return new Selection(model, true, null, null);
         String id = values.getFirst();
         if (values.size() != 1 || id.isBlank() || id.length() > 512 || id.indexOf(',') >= 0
                 || id.chars().anyMatch(Character::isISOControl))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        var slot = access(digest(caller, ChatChannel.PROJECT, header, id, model.modelId()));
+        var slot = access(digest(caller, ChatChannel.PROJECT, (responses ? "responses:" : "messages:") + header, id, model.modelId()));
         return new Selection(model, true, slot, slot.provider.get());
     }
 

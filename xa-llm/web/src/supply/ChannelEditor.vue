@@ -24,7 +24,7 @@ import {
   type Directory
 } from "./definitions";
 import { validId, validMapping, validModel } from "./summary";
-import { validEndpoint, videoAddress } from "./draft";
+import { responsesAddress, validEndpoint, videoAddress } from "./draft";
 import type { Model } from "../shared/observations";
 import ChannelCatalog from "../reference/ChannelCatalog.vue";
 import { inspect, type Pair } from "./onboarding";
@@ -260,7 +260,9 @@ const problem = computed(() => {
     (!endpoint.value.startsWith("https://") ||
       (video.value
         ? videoAddress(endpoint.value) !== endpoint.value
-        : !validEndpoint(endpoint.value)) ||
+        : protocol.value === "openai_responses"
+          ? !responsesAddress(endpoint.value)
+          : !validEndpoint(endpoint.value)) ||
       new URL(endpoint.value).port)
   )
     return "请填写完整的公网 HTTPS 请求地址，使用 443 端口";
@@ -456,7 +458,9 @@ async function save(extraId?: string) {
           {
             displayName: name.value,
             addressMode: mode.value,
-            ...(video.value ? { protocol: "seedance" } : {}),
+            ...(protocol.value !== "anthropic_messages"
+              ? { protocol: protocol.value }
+              : {}),
             authentication: auth.value,
             ...(mode.value === "fixed" ? { endpoint: endpoint.value } : {}),
             modelMapping: Object.fromEntries(pairs.value)

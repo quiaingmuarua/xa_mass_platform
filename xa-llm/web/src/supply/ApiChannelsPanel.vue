@@ -174,6 +174,7 @@ watch(
       >
         <div>
           <b>{{ v.displayName || key }}</b>
+          <small v-if="v.protocol === 'openai_responses'">OpenAI Responses</small>
         </div>
         <span
           >{{ v.addressMode === "host" ? "由 Host 指定" : v.endpoint?.split("/")[2]
@@ -255,13 +256,18 @@ watch(
         <p v-if="hostNotice" role="status">{{ hostNotice }}</p>
         <h3>渠道配置 · v{{ current.definitionRevision }}</h3>
         <span
+          ><span v-if="current.protocol === 'openai_responses'"
+            >OpenAI Responses · </span
           >{{ current.endpoint || "由 Host 选择并确认本地目标" }} ·
           {{ authenticationLabel(current.authentication) }}</span
         >
         <div class="mapping-title">
           <h3>模型名称对照</h3>
           <router-link
-            v-if="mappingRows.some((r) => r.maker)"
+            v-if="
+              current.protocol !== 'openai_responses' &&
+              mappingRows.some((r) => r.maker)
+            "
             class="llm-button"
             replace
             :to="desktopLink(selected)"
@@ -311,7 +317,10 @@ watch(
             <div data-label="上游请求模型">{{ r.upstream }}</div>
           </div>
         </div>
-        <small
+        <small v-if="current.protocol === 'openai_responses'"
+          >Codex 使用个人 Key，Base URL 为平台地址加 /api/v1/llm/v1。</small
+        >
+        <small v-else
           >兼容入口按路径区分同名请求。每把个人 Key
           从用户组授权的渠道中选择去向，渠道决定上游请求名。原生 API
           别名独立配置。</small

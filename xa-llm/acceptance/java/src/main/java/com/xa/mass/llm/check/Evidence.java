@@ -168,6 +168,12 @@ final class Evidence {
     static void privateData(String text, JsonObject input) {
         for (var key : Set.of("admin", "input", "consumer", "messagesCredential"))
             require(!text.contains(input.get(key).getAsString()), "private_data");
+        if (input.has("routes")) {
+            var routes = input.getAsJsonObject("routes");
+            require(!text.contains(routes.get("token").getAsString()), "private_responses_key");
+            for (var marker : routes.getAsJsonObject("credentials").entrySet())
+                require(!text.contains(marker.getValue().getAsString()), "private_responses_credential");
+        }
         if (input.has("markers"))
             for (var marker : input.getAsJsonObject("markers").entrySet())
                 require(!text.contains(marker.getValue().getAsString()), "private_marker");
@@ -193,6 +199,7 @@ final class Evidence {
         } else {
             expected.addAll(Set.of("messagesCredential", "denied", "provider", "personal"));
         }
+        expected.addAll(Set.of("responsesKey", "a3"));
         if (!hits.keySet().equals(expected)) throw new Main.Unavailable("redis_categories");
         for (var hit : hits.entrySet()) require(hit.getValue().getAsLong() == 0, "redis_leak");
         var logs = deployment.equals("repair") ? Set.of("server.log", "installed-host/host.log", "second/installed-host/host.log")

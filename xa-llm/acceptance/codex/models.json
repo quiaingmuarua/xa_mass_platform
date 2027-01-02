@@ -1,0 +1,29 @@
+{
+  "models": [
+    {
+      "slug": "pagination-model",
+      "display_name": "Team Code",
+      "description": "Local coding profile",
+      "supported_in_api": true,
+      "supported_reasoning_levels": [],
+      "shell_type": "shell_command",
+      "visibility": "list",
+      "priority": 1,
+      "base_instructions": "Assist with code changes.",
+      "supports_reasoning_summaries": false,
+      "support_verbosity": false,
+      "truncation_policy": {
+        "mode": "tokens",
+        "limit": 10000
+      },
+      "supports_parallel_tool_calls": true,
+      "input_modalities": [
+        "text"
+      ],
+      "use_responses_lite": false,
+      "apply_patch_tool_type": "freeform",
+      "experimental_supported_tools": [],
+      "context_window": 65536
+    }
+  ]
+}

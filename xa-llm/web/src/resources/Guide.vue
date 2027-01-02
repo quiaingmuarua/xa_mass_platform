@@ -73,7 +73,9 @@ const suitable = (m: GuideModel) =>
   (!target.value || m.id === target.value);
 const grants = computed(() => {
   const result = new Map<string, Set<string>>();
-  for (const c of Object.values(choices.value))
+  for (const c of Object.values(choices.value).filter(
+    (c) => c.protocol !== "openai_responses"
+  ))
     for (const [id, maker] of Object.entries(c.models)) {
       if (!result.has(maker)) result.set(maker, new Set());
       result.get(maker)!.add(id);

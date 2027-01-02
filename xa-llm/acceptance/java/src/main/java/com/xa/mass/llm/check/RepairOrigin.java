@@ -45,6 +45,8 @@ final class RepairOrigin implements AutoCloseable {
         server.start();
     }
 
+    void responses(CodexTask task) { server.createContext("/v1/responses", task::handle); }
+
     int port() { return server.getAddress().getPort(); }
 
     String marker(String name) { return markers.get(name).getAsString(); }

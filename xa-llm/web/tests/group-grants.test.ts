@@ -89,6 +89,24 @@ function setup() {
       );
   return { demo, group, user, issue, mine, assign, stream };
 }
+it("grants the same model on an idle Codex channel without giving it Playground access", async () => {
+  const { demo, user, stream, assign } = setup();
+  const channel = "deepseek-responses";
+  expect(demo.choicesFor(user)[channel]).toBeUndefined();
+  assign("coding");
+  expect(demo.data.value.instances.some((i) => i.channel === channel)).toBe(false);
+  expect(demo.choicesFor(user)[channel]).toMatchObject({
+    protocol: "openai_responses",
+    models: { [flash]: "DeepSeek" }
+  });
+  const key = issued.parse(
+    demo.consumer(user, "/keys", {
+      name: "Codex",
+      assignments: { DeepSeek: channel }
+    })
+  ).key;
+  await expect(stream(key, flash, channel)).rejects.toThrow("该 Key 无法使用此模型");
+});
 it.each([
   { from: false, to: true, expected: "仅统计 → 从平台钱包扣款", limit: "未启用 → 2" },
   { from: true, to: false, expected: "从平台钱包扣款 → 仅统计", limit: "8 → 未启用" },

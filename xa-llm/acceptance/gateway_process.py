@@ -59,6 +59,7 @@ def native_origin(args, work, gate, deployment, marker, token, result, *, model=
     work = work.resolve()
     run_id = secrets.token_hex(16)
     private_json(work / "input.json", dict(runId=run_id, deployment=deployment, url=gate.admin_url,
+                 ca=str(gate.ca_file),
                  model=model, input=marker, messagesCredential=token, **credentials))
     subprocess.run(["openssl", "pkcs12", "-export", "-inkey", gate.directory / "server.key",
                     "-in", gate.certificate, "-out", work / "origin.p12", "-passout", "pass:changeit"],
@@ -77,13 +78,16 @@ def native_origin(args, work, gate, deployment, marker, token, result, *, model=
 
         done = False
 
-        def execute(*, host=None, workers=None):
+        def execute(*, workers=None, provision):
             nonlocal done
             if done:
                 raise RuntimeError("Duplicate Java Messages workload")
             if deployment == "repair":
                 private_json(work / "start.json", dict(runId=run_id, workers=workers))
-            wait_signal(process, work, "done.json", run_id, 180, host)
+            wait_signal(process, work, "responses.json", run_id, 180)
+            supply = provision()
+            private_json(work / "routes.json", dict(runId=run_id, **supply))
+            wait_signal(process, work, "done.json", run_id, 180)
             done = True
 
         yield f"https://127.0.0.1:{port}/v1/messages", execute
@@ -101,10 +105,30 @@ def native_origin(args, work, gate, deployment, marker, token, result, *, model=
         stop_process(process)
 
 
+def responses_supply(api, run, witness, model, login, existing, credentials, workers):
+    """Change only grants, preserving the consumer and all concurrent Host routes."""
+    root = "/api/v1/llm"
+    maker = api.http(run.url, root + "/supply/definitions")["actualModels"][model]["modelProvider"]
+    policy = root + "/consumption/groups"
+    channels = {c: dict(scope="selected", models=[model]) for c in ("responses", existing)}
+    for change in (dict(group=dict(id="responses", name="Responses", description="", revision=0,
+                                   enabled=True, recommended=False, channels=channels, defaults={})),
+                   dict(userId="consumer", groupId="responses")):
+        current = api.http(run.url, policy)
+        body = dict(revision=current["revision"], definitionRevision=current["definitionRevision"], **change)
+        review = api.http(run.url, policy + "/review", body)
+        api.http(run.url, policy, dict(body, confirmation=review["confirmation"]))
+    auth = api.http(run.url, root + "/consumption", key=login)["authorization"]
+    token = api.http(run.url, root + "/keys", dict(name="Responses", assignments={maker: "responses"},
+                     authorization=auth), key=login)["token"]
+    witness.add_credentials({"responsesKey": token})
+    return dict(token=token, credentials=credentials, workers={s: workers[s] for s in credentials})
+
+
 def run_gateway(args, work, result, runtime, create_user):
     work = work.resolve()
     work.mkdir(mode=0o700)
-    markers = {"input": secrets.token_hex(24), "messagesCredential": secrets.token_hex(28)}
+    markers = {"input": secrets.token_hex(24), "messagesCredential": secrets.token_hex(28), "a3": secrets.token_hex(24)}
     selected = Namespace(**vars(args), model_targets=[(FIXTURE_MODEL, 1)])
     result.update(stage="environment", passed=False)
     with ExitStack() as checks:
@@ -121,17 +145,29 @@ def run_gateway(args, work, result, runtime, create_user):
                         endpoint=endpoint, authentication="bearer", modelMapping={FIXTURE_MODEL: FIXTURE_MODEL})),
                     providers=dict(messages=dict(apiProvider="origin", models=[FIXTURE_MODEL], maxParallel=1,
                                                  apiKeyFile="upstream.key")))
-            key = host.dir / "upstream.key"
-            with os.fdopen(os.open(key, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as stream:
-                stream.write(markers["messagesCredential"])
+            root = "/api/v1/llm/supply/definitions"
+            mapping = {FIXTURE_MODEL: "upstream/" + FIXTURE_MODEL}
+            api.http(run.url, root + "/channels", dict(operation="create", revision=api.http(run.url, root)["revision"],
+                    id="responses", displayName="Responses", protocol="openai_responses", authentication="bearer",
+                    addressMode="host", modelMapping=mapping), expected=201)
+            host.config["apiProviders"]["responses"] = dict(definitionId="responses", definitionRevision=1,
+                    addressMode="host", endpoint=endpoint.removesuffix("/messages") + "/responses",
+                    authentication="bearer", modelMapping=mapping)
+            host.config["providers"]["p3"] = dict(apiProvider="responses", models=[FIXTURE_MODEL],
+                                                  maxParallel=1, apiKeyFile="responses.key")
+            host.aliases = {"messages": ("msg",), "p3": ("a3",)}
+            host.status = host.dir / "messages-status.json"
+            for file, key in (("upstream.key", "messagesCredential"), ("responses.key", "a3")):
+                with os.fdopen(os.open(host.dir / file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as stream:
+                    stream.write(markers[key])
             approve_host(host, "provider")
             result["stage"] = "running"
-            command = [*host.java, "-jar", host.jar, "--config", host.dir / "worker.json"]
-            with host.log.open("ab") as log, subprocess.Popen(command, cwd=host.dir, env=run.environment,
-                    stdout=log, stderr=subprocess.STDOUT) as child:
-                try:
-                    execute(host=child)
-                finally:
-                    stop_process(child)
+            host.start_host()
+            try:
+                workers = host.connected(("msg", "a3"))
+                execute(provision=lambda: responses_supply(api, run, witness, FIXTURE_MODEL,
+                        run.login_key, "metered", {"a3": markers["a3"]}, workers))
+            finally:
+                host.stop()
             run.check_businesses()
             result["stage"] = "cleanup"

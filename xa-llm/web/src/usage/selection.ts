@@ -27,7 +27,7 @@ export function usageSelection(query: LocationQuery) {
   );
   take("model", /^[a-zA-Z0-9_./-]{1,128}$/);
   take("requestedChannel", /^[a-zA-Z0-9_-]{1,64}$/);
-  take("entrypoint", /^(native|desktop|playground)$/);
+  take("entrypoint", /^(native|desktop|playground|responses)$/);
   take(
     "outcome",
     /^(completed|rejected|timeout|upstream_error|execution_error|interrupted|unknown)$/

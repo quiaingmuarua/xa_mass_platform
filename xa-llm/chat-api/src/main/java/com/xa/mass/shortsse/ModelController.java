@@ -143,7 +143,11 @@ public final class ModelController {
         var models = visible.stream().map(ChatResources.Model::modelId).toList();
         var videos = live == null ? List.<String>of() : models.stream().filter(id ->
                 live.directory().actualModels().get(id).video()).toList();
-        var playground = visible.stream().filter(m -> !videos.contains(m.modelId()))
+        var messages = live == null || live.directory().apiProviders().values().stream()
+                .noneMatch(c -> "openai_responses".equals(c.protocol())) ? null
+                : channel.consumption.playgroundModels(caller.userId(), live.directory());
+        var playground = visible.stream().filter(m -> !videos.contains(m.modelId())
+                        && (messages == null || messages.contains(m.modelId())))
                 .map(ChatResources.Model::modelId).toList();
         var preferred = live == null ? channel.resources.defaultModel() : live.directory().defaultModel();
         var aliases = new LinkedHashMap<String, List<String>>();

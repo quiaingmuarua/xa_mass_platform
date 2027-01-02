@@ -4,6 +4,8 @@ export const meteringReasons: Record<string, string> = {
   missing_final_usage: "流式响应缺少最终输出用量",
   missing_cache_read_price: "平台缺少缓存读取价格",
   missing_cache_write_price: "平台缺少缓存写入价格",
+  invalid_usage: "上游报告的 Token 数量不一致",
+  unsupported_cache_tariff: "当前价卡无法区分缓存写入时长",
   amount_overflow: "金额超出计价范围"
 };
 export const settlementReasons: Record<string, string> = {

@@ -369,7 +369,7 @@ def _verify_private(directory: Path, *, nginx="nginx", openssl="openssl") -> dic
         before = len(runtime.observations)
         for method, path in (("GET", "/"), ("GET", "/llm/login"), ("GET", "/api/v1/me"),
                              ("GET", "/api/v1/llm/keys"), ("POST", "/api/v1/llm/supply/instances"),
-                             ("POST", "/api/v1/llm/v1/messages")):
+                             ("POST", "/api/v1/llm/v1/messages"), ("POST", "/api/v1/llm/v1/responses")):
             plain = http.client.HTTPConnection("127.0.0.1", gate.config.http_port, timeout=5)
             try:
                 plain.request(method, path, headers={"Host": "localhost", "X-Forwarded-Proto": "https"})

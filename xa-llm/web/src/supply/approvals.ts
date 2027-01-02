@@ -9,7 +9,7 @@ const binding = channel.extend({
   definitionRevision: z.number().int().positive(),
   addressMode: z.enum(["fixed", "host"]),
   endpointDigest: z.string().regex(/^[a-f0-9]{64}$/),
-  fingerprint: z.string().regex(/^v1:[a-f0-9]{64}$/)
+  fingerprint: z.string().regex(/^v[12]:[a-f0-9]{64}$/)
 });
 
 export const channelReview = z

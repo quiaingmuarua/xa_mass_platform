@@ -685,7 +685,10 @@ async function submit(stop = false) {
             @create="previous('')"
           />
           <slot name="selection" />
-          <ProtocolField v-if="adding && demo" show-options />
+          <ProtocolField
+            v-if="adding && demo"
+            :responses="route?.endpoint?.endsWith('/responses')"
+          />
           <div v-if="route" class="target">
             <div v-if="adding && adding.definition === undefined" class="service-title">
               <strong>{{ adding.name }}</strong>
@@ -698,7 +701,8 @@ async function submit(stop = false) {
               只可选两版共同支持的模型。需要新型号时，请新建采用最新版的本机配置。</span
             >
             <small
-              >{{ adding?.description || "上游请求地址" }} · Messages ·
+              >{{ adding?.description || "上游请求地址" }} ·
+              {{ route.endpoint?.endsWith("/responses") ? "Responses" : "Messages" }} ·
               {{
                 route.authentication === "none"
                   ? "免认证"

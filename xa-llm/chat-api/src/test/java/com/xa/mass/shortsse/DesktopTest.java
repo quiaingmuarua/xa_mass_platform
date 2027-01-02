@@ -89,9 +89,9 @@ class DesktopTest {
         assigned();
         var executions = mock(TaskRpcStreamService.class);
         var calls = new ArrayList<CallObserver.Finished>();
-        var controller = new MessagesController(channel,executions,new ObjectMapper(),new CallObserver() {
+        var controller = new MessagesController(new InferenceGateway(channel,executions,new ObjectMapper(),new CallObserver() {
             @Override public void onFinished(Finished call) { calls.add(call); }
-        });
+        }));
         for (var name : List.of("native","flash","not-listed","private","no-route")) {
             var out = new MockHttpServletResponse();
             var input = new MockHttpServletRequest();

@@ -249,6 +249,16 @@ Wait for paid batches to settle before a planned cutover. Verify the restored ba
 against the applied adjustments and committed application debits before opening admission.
 An older binary cannot enforce charging and must not replace the upgraded Runtime.
 
+## Native Responses channels
+
+V24 requires Runtime contract 17. One offline Flyway transaction replaces
+the V16 protocol check with the same choices plus `openai_responses`. The
+targeted Squawk exception covers the old constraint removal in that transaction.
+Existing channel IDs, mappings, Host approvals, personal Keys and bills keep
+their original values. No model reimport is needed. Verify with the upgraded
+binary before reopening admission. Restore the matching database and release
+together if reverting across this contract boundary.
+
 ## Unified model access
 
 V23 requires Runtime contract 16. During the offline upgrade the migration

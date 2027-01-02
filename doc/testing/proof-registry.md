@@ -692,8 +692,18 @@ Before each idle reuse check require both X seats and the unoccupied Y
 seat ready in a single observation. During deliberate contention, check the
 specific required seat, including that spare Y seat before the isolation probe. Keep
 the seven submitted Messages, six origin requests, independent public and
-hidden test verdicts and sealed Redis privacy evidence. The scripted
-origin cannot establish the reasoning quality of an external model.
+hidden test verdicts and sealed Redis privacy evidence.
+
+[Codex](../../xa-llm/acceptance/README.md#consumer-repair) shares the candidate and both Hosts.
+With three channels per Host, five seats can be Ready during the held Y call.
+The pinned CLI must reject a truncated patch, read a separate checkout,
+borrow another Host to apply the patch, compress its history locally, run
+tests, answer a follow-up in a resumed process and return to its preferred
+Provider. Match the seven Responses requests
+with the actual origin credentials, Workers, Usage, cache counters and independent
+judge. Release consumption requires a separate native Responses receipt from
+the shipped Host. The scripted origin cannot establish the reasoning quality
+of an external model.
 
 The [Magpie onboarding proof](../../xa-llm/acceptance/README.md#magpie-onboarding)
 runs separately on a candidate ZIP in a private network namespace.

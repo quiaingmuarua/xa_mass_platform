@@ -114,7 +114,7 @@ public final class UsageController {
                 @Parameter(in = ParameterIn.QUERY, name = "messageId", description = "Exact retained Message ID"),
                 @Parameter(in = ParameterIn.QUERY, name = "consumptionKeyId", description = "Personal key ID"),
                 @Parameter(in = ParameterIn.QUERY, name = "apiProvider", description = "Requested global channel ID"),
-                @Parameter(in = ParameterIn.QUERY, name = "entrypoint", schema = @Schema(allowableValues = {"native", "desktop", "playground"})),
+                @Parameter(in = ParameterIn.QUERY, name = "entrypoint", schema = @Schema(allowableValues = {"native", "desktop", "playground", "responses"})),
                 @Parameter(in = ParameterIn.QUERY, name = "cursor", description = "Next page of this query on this Runtime"),
                 @Parameter(in = ParameterIn.QUERY, name = "limit", schema = @Schema(type = "integer", minimum = "1", maximum = "100", defaultValue = "50"))
             })
@@ -147,7 +147,7 @@ public final class UsageController {
         String personal = request.getParameter("consumptionKeyId");
         String channelId = request.getParameter("apiProvider");
         String entry = request.getParameter("entrypoint");
-        if (entry != null && !Set.of("native", "desktop", "playground").contains(entry)) throw invalid();
+        if (entry != null && !Set.of("native", "desktop", "playground", "responses").contains(entry)) throw invalid();
         if (personal != null && !personal.matches("[0-9a-f-]{36}")) throw invalid();
         if (channelId != null && !com.xa.mass.worker.javase.ApiProviderConfig.validId(channelId)) throw invalid();
         if (users && (entry != null || outcome != null || message != null || personal != null || channelId != null)) throw invalid();

@@ -52,8 +52,10 @@ public final class UsagePricing {
         boolean delivered = call.submitted() && call.outcome()==Outcome.completed && call.receiptVerified()
                 && call.terminalWritten() && !call.writeFailed() && (!Boolean.TRUE.equals(call.streaming()) || call.nativeStop());
         // A message_start output count is provisional for every streamed delivery.
-        var value=value(call.outcome(), call.tokens(), price, call.outcome()==Outcome.completed
-                && Boolean.TRUE.equals(call.streaming()) && !Boolean.TRUE.equals(call.finalOutput()));
+        var value = "invalid_usage".equals(call.reason()) || "unsupported_cache_tariff".equals(call.reason())
+                ? Value.incomplete(call.reason())
+                : value(call.outcome(), call.tokens(), price, call.outcome()==Outcome.completed
+                        && Boolean.TRUE.equals(call.streaming()) && !Boolean.TRUE.equals(call.finalOutput()));
         var cost=charge(value,terms);
         boolean needsMeter = delivered && admitted && terms!=null && terms.chargeCredits()
                 && terms.multiplierUnits()!=0 && !free(price);
