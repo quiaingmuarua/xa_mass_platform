@@ -48,9 +48,6 @@
             },
             "type" : "array"
           },
-          "codingOnly" : {
-            "type" : "boolean"
-          },
           "displayName" : {
             "type" : "string"
           },
@@ -59,6 +56,9 @@
           },
           "modelProvider" : {
             "type" : "string"
+          },
+          "profile" : {
+            "$ref" : "#/components/schemas/ModelProfile"
           }
         },
         "type" : "object"
@@ -245,6 +245,25 @@
           }
         },
         "required" : [ "displayName", "userId" ],
+        "type" : "object"
+      },
+      "ApplyLibrary" : {
+        "properties" : {
+          "confirmation" : {
+            "type" : "string"
+          },
+          "document" : {
+            "$ref" : "#/components/schemas/ModelDocument"
+          },
+          "profileRevision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
         "type" : "object"
       },
       "Approval" : {
@@ -481,6 +500,12 @@
           "modelDisplayNames" : {
             "additionalProperties" : {
               "type" : "string"
+            },
+            "type" : "object"
+          },
+          "modelProfiles" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/ModelProfile"
             },
             "type" : "object"
           },
@@ -1291,6 +1316,10 @@
           "operation" : {
             "type" : "string"
           },
+          "profileRevision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "revision" : {
             "format" : "int64",
             "type" : "integer"
@@ -1305,9 +1334,6 @@
               "type" : "string"
             },
             "type" : "array"
-          },
-          "codingOnly" : {
-            "type" : "boolean"
           },
           "defaultModel" : {
             "type" : "boolean"
@@ -1327,6 +1353,10 @@
           },
           "operation" : {
             "type" : "string"
+          },
+          "profileRevision" : {
+            "format" : "int64",
+            "type" : "integer"
           },
           "revision" : {
             "format" : "int64",
@@ -1576,6 +1606,10 @@
               "$ref" : "#/components/schemas/Maker"
             },
             "type" : "object"
+          },
+          "profileRevision" : {
+            "format" : "int64",
+            "type" : "integer"
           },
           "revision" : {
             "format" : "int64",
@@ -2564,6 +2598,106 @@
         },
         "type" : "object"
       },
+      "LibraryChange" : {
+        "properties" : {
+          "fields" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "operation" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "LibraryError" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "path" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "LibraryMaker" : {
+        "properties" : {
+          "displayName" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "LibraryModel" : {
+        "properties" : {
+          "displayName" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "modelProvider" : {
+            "type" : "string"
+          },
+          "profile" : {
+            "$ref" : "#/components/schemas/ModelProfile"
+          }
+        },
+        "type" : "object"
+      },
+      "LibraryReview" : {
+        "properties" : {
+          "changes" : {
+            "items" : {
+              "$ref" : "#/components/schemas/LibraryChange"
+            },
+            "type" : "array"
+          },
+          "confirmation" : {
+            "type" : "string"
+          },
+          "profileRevision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "LibrarySnapshot" : {
+        "properties" : {
+          "document" : {
+            "$ref" : "#/components/schemas/ModelDocument"
+          },
+          "profileRevision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "Lifecycle" : {
         "properties" : {
           "channelId" : {
@@ -3305,6 +3439,27 @@
         },
         "type" : "object"
       },
+      "ModelDocument" : {
+        "properties" : {
+          "modelProviders" : {
+            "items" : {
+              "$ref" : "#/components/schemas/LibraryMaker"
+            },
+            "type" : "array"
+          },
+          "models" : {
+            "items" : {
+              "$ref" : "#/components/schemas/LibraryModel"
+            },
+            "type" : "array"
+          },
+          "schemaVersion" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "ModelInfo" : {
         "properties" : {
           "created_at" : {
@@ -3345,6 +3500,38 @@
         },
         "type" : "object"
       },
+      "ModelProfile" : {
+        "properties" : {
+          "capabilities" : {
+            "$ref" : "#/components/schemas/ProfileCapabilities"
+          },
+          "family" : {
+            "type" : "string"
+          },
+          "inputModalities" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "outputModalities" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "releasedAt" : {
+            "type" : "string"
+          },
+          "source" : {
+            "$ref" : "#/components/schemas/ProfileSource"
+          },
+          "specifications" : {
+            "$ref" : "#/components/schemas/ProfileSpecifications"
+          }
+        },
+        "type" : "object"
+      },
       "ModelView" : {
         "properties" : {
           "aliases" : {
@@ -3354,9 +3541,6 @@
             "type" : "array"
           },
           "allowed" : {
-            "type" : "boolean"
-          },
-          "codingOnly" : {
             "type" : "boolean"
           },
           "configuredModelProvider" : {
@@ -4208,6 +4392,71 @@
         },
         "type" : "object"
       },
+      "ProfileCapabilities" : {
+        "properties" : {
+          "audioGeneration" : {
+            "type" : "boolean"
+          },
+          "reasoning" : {
+            "type" : "boolean"
+          },
+          "structuredOutput" : {
+            "type" : "boolean"
+          },
+          "toolCalling" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ProfileSource" : {
+        "properties" : {
+          "asOf" : {
+            "type" : "string"
+          },
+          "url" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ProfileSpecifications" : {
+        "properties" : {
+          "aspectRatios" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "contextWindow" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "maxDurationSeconds" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "maxInputTokens" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "maxOutputTokens" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "minDurationSeconds" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "resolutions" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "Project" : {
         "properties" : {
           "projectId" : {
@@ -4892,6 +5141,22 @@
               "type" : "string"
             },
             "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "ReviewLibrary" : {
+        "properties" : {
+          "document" : {
+            "$ref" : "#/components/schemas/ModelDocument"
+          },
+          "profileRevision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -9333,7 +9598,7 @@
     },
     "/api/v1/llm/catalog" : {
       "get" : {
-        "description" : "Available when XA LLM is enabled and the caller has chat.use and access to the chat Project.",
+        "description" : "modelProfiles contains only visible model specifications, with maintained fields overriding the local reference. Display metadata never grants access. Available when XA LLM is enabled and the caller has chat.use and access to the chat Project.",
         "operationId" : "catalog",
         "responses" : {
           "200" : {
@@ -12757,6 +13022,367 @@
           "browserSession" : [ ]
         } ],
         "summary" : "Replace the ordered Desktop mappings for one model provider",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/supply/definitions/model-library" : {
+      "get" : {
+        "description" : "Independent XA LLM definitions. Requires projects.manage and chat.use for chat. Only document is portable. Submit it alongside both revisions for review. Excludes inferred reference data.",
+        "operationId" : "library",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LibrarySnapshot"
+                }
+              }
+            },
+            "description" : "Maintained model library"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LibraryError"
+                }
+              }
+            },
+            "description" : "Invalid document or row"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Definitions disabled"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LibraryError"
+                }
+              }
+            },
+            "description" : "Conflict or stale review"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Storage unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Export maintained model profiles",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/supply/definitions/model-library/apply" : {
+      "post" : {
+        "description" : "Independent XA LLM definitions. Requires projects.manage and chat.use for chat. At most 100 models and 100 makers per request, 128 KiB total. Use the portable document schema at GET /api/v1/llm/supply/definitions/model-library/schema. Invalid rows include a zero-based path in the error. Omissions preserve existing values. Null clears optional profile fields. No deletion or channel, pricing, alias or permission changes. Submit the review confirmation with the same document and both revisions. Re-read after conflicts or uncertain delivery.",
+        "operationId" : "applyLibrary",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ApplyLibrary"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Directory"
+                }
+              }
+            },
+            "description" : "Updated global definitions"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LibraryError"
+                }
+              }
+            },
+            "description" : "Invalid document or row"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Definitions disabled"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LibraryError"
+                }
+              }
+            },
+            "description" : "Conflict or stale review"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Storage unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Apply a reviewed model document in one transaction",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/supply/definitions/model-library/review" : {
+      "post" : {
+        "description" : "Independent XA LLM definitions. Requires projects.manage and chat.use for chat. At most 100 models and 100 makers per request, 128 KiB total. Use the portable document schema at GET /api/v1/llm/supply/definitions/model-library/schema. Invalid rows include a zero-based path in the error. Omissions preserve existing values. Null clears optional profile fields. No deletion or channel, pricing, alias or permission changes.",
+        "operationId" : "reviewLibrary",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReviewLibrary"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LibraryReview"
+                }
+              }
+            },
+            "description" : "Reviewed model document and confirmation"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LibraryError"
+                }
+              }
+            },
+            "description" : "Invalid document or row"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Definitions disabled"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LibraryError"
+                }
+              }
+            },
+            "description" : "Conflict or stale review"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Storage unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Review a model document without writes",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/supply/definitions/model-library/schema" : {
+      "get" : {
+        "description" : "Independent XA LLM definitions. Requires projects.manage and chat.use for chat.",
+        "operationId" : "librarySchema",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Version 1 document schema"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LibraryError"
+                }
+              }
+            },
+            "description" : "Invalid document or row"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Definitions disabled"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LibraryError"
+                }
+              }
+            },
+            "description" : "Conflict or stale review"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Storage unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        }, {
+          "browserSession" : [ ]
+        } ],
+        "summary" : "Get the portable model document JSON Schema",
         "tags" : [ "Tasks" ]
       }
     },

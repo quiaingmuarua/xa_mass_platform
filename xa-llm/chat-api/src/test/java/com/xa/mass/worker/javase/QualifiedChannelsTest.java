@@ -25,8 +25,8 @@ class QualifiedChannelsTest {
     }
     @org.junit.jupiter.api.AfterEach void closeDatabase() { if (fixture!=null) fixture.close(); }
     final ChatResources resources = ChatResources.declare("flash", List.of(
-            new ChatResources.Declaration("flash", false, null),
-            new ChatResources.Declaration("pro", false, null)), 32, 64, 60000);
+            new ChatResources.Declaration("flash", null),
+            new ChatResources.Declaration("pro", null)), 32, 64, 60000);
     final UserDirectory users = mock(UserDirectory.class);
     static final String ADDRESS = "https://private.example.org/v1/messages";
     static final String KEY = "synthetic-provider-key";

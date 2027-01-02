@@ -15,6 +15,10 @@ The API Reference uses
 [`@scalar/api-reference`](https://github.com/scalar/scalar), distributed under
 the MIT License.
 
+XA LLM uses selected SVG brand marks from [Lobe Icons](https://github.com/lobehub/lobe-icons)
+`@lobehub/icons-static-svg` 1.107.0 (copyright 2023 LobeHub), distributed under
+the [MIT License](../xa-llm/web/src/reference/marks/LICENSE.lobehub).
+
 The documentation site uses [VitePress](https://github.com/vuejs/vitepress)
 `1.6.4` (copyright 2019-present, Yuxi (Evan) You) and
 [Mermaid](https://github.com/mermaid-js/mermaid) `12.2.0`

@@ -21,17 +21,17 @@ public record ChatResources(String projectId, String workerGroupId, String event
     public record Rotation(@org.springframework.boot.context.properties.bind.DefaultValue("false") boolean enabled,
                            @org.springframework.boot.context.properties.bind.DefaultValue("6h") java.time.Duration interval) {}
 
-    public record Declaration(String id, boolean codingOnly, List<String> aliases,
+    public record Declaration(String id, List<String> aliases,
                               String modelProvider) {
         @org.springframework.boot.context.properties.bind.ConstructorBinding
         public Declaration {}
 
-        public Declaration(String id, boolean codingOnly, List<String> aliases) {
-            this(id, codingOnly, aliases, null);
+        public Declaration(String id, List<String> aliases) {
+            this(id, aliases, null);
         }
     }
     public record Model(String modelId, String queryFunction, Map<String, List<String>> target,
-                        boolean codingOnly, List<String> aliases, String modelProvider) {
+                        List<String> aliases, String modelProvider) {
         // Every Messages request uses ready stock. A session can only add a preference.
         WorkerQuery selector(ProviderAffinity.Provider preferred) {
             return selector(preferred, null);
@@ -87,7 +87,7 @@ public record ChatResources(String projectId, String workerGroupId, String event
                 if (!validName(alias) || !ids.add(alias))
                     throw new IllegalArgumentException("Invalid or duplicate model alias");
             }
-            return new Model(d.id(), QUERY_FUNCTION, Map.of("model", List.of(d.id())), d.codingOnly(),
+            return new Model(d.id(), QUERY_FUNCTION, Map.of("model", List.of(d.id())),
                     List.copyOf(aliases), d.modelProvider());
         }).toList();
         if (!models.isEmpty() && models.stream().noneMatch(m -> m.modelId().equals(defaultModel)))

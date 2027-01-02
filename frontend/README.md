@@ -531,15 +531,26 @@ the local preview to set and clear a simulated deadline without a network call.
 
 The brand switcher and **Scenarios → XA LLM** navigate to `/llm/`.
 One Vite build emits `index.html` and `llm/index.html`. The [site](../xa-llm/README.md#console-workspace)
-owns login, routing and Playground lifetime. The catalog shows declared model
-makers. Provider management groups built-in accounts by service and remote
+owns login, routing and Playground lifetime. **模型广场** at `/llm/` shows
+the user's group or selected personal Key in card and list views. Open a model
+to inspect its specifications, aliases and applicable channels. **模型库**
+uses the same presentation for registered models. Text prices show the official
+input and output reference per million tokens. A selected Key's channel quote
+is separate. Video models have their own specifications and guide.
+The member view never reads the administrator's full reference. Missing
+specifications stay unknown. Cards show structured facts and capability tags.
+The demo uses the same model documents and visible-model projection. Its default group grants Local Qwen with
+a zero multiplier. **本组免费** appears when all eligible channels for the model
+have a zero multiplier. **开始对话** opens Playground or the personal Key flow.
+All authorized chat models are available to Playground. Video stays separate.
+Provider management groups built-in accounts by service and remote
 instances by Host. Usage shows each model spelling, response time and token
 consumption. The site shares the current tab key
 and theme. A site page change preserves drafts and streams. Switching apps
 leaves the document and discards the conversation after confirmation.
 
 The maker view accepts namespaced IDs. Filter the channel mapping suggestions by
-maker and check the catalog purpose before reusing a model. In the preview,
+maker and check the outgoing model name before reusing a model. In the preview,
 the default group explicitly offers `claude-haiku-4.5` via `aggregator`.
 Pi uses that ID. Usage shows the outbound `copilot/claude-haiku-4.5` separately.
 Follow the [model identity rules](../xa-llm/README.md#actual-model-identity)
@@ -564,16 +575,16 @@ fallback. Development-only fixtures include `?preview=empty`,
 Open `/llm/providers?tab=api-providers&preview=admin` for [global definitions](../xa-llm/deployment/README.md#global-definitions).
 Administrators use **模型库** (`tab=actual-models`) to maintain deployed
 models by maker. Registration immediately makes the model available for channel mapping.
-Use the [model picker or JSON examples](../xa-llm/README.md#standard-model-reference)
-to prepare a batch. Only confirmed registrations write data.
-Choose **添加模型** to select one existing or new maker. Combine suggested
-models with pasted IDs separated by commas or newlines, then review the
-list and choose **确认登记**. Duplicate IDs count once. Existing definitions
-for this maker are skipped. Resolve aliases and conflicting ownership first.
-The workspace registers a missing maker and each pending model in sequence,
-using the revision returned by each save. If a response is uncertain, choose
-**重新核对** to read the directory again. Only explicit confirmation resumes
-pending writes. On a live Gateway, registration preserves existing supply and access settings.
+Use **导入 JSON** to paste or upload a [v1 document](../xa-llm/README.md#model-library-json).
+**导出 JSON** saves the maintained entries. Open one model and choose **编辑 JSON**
+for a focused patch. **添加模型** combines the reference picker with pasted
+IDs for one maker. This quick list skips duplicates and existing registrations.
+The v1 document accepts several makers and rejects duplicate IDs.
+Both paths show **核对变更** before one atomic save. **重新核对** reads the
+directory and recomputes the changes after a conflict or lost response.
+Only explicit confirmation writes remaining changes. Channel, Provider and
+Magpie setup use this batch API for missing models and makers. They preserve
+existing entries and commit registration before provisioning the channel.
 
 **添加账号** opens channel setup directly when no fixed service exists.
 Otherwise select a saved channel, or use **为此渠道添加账号** on a fixed
@@ -658,8 +669,7 @@ Per-Worker connection and scheduling observations belong to **调度观测**.
 
 The preview starts with shared maker and model definitions and the fixed
 OpenCode Go, DeepSeek Official and Anthropic Official channels. These
-fixtures grant no channels and install no accounts. The general Haiku 5.5
-fixture has a separate ID from the existing coding-only entry.
+fixtures grant no channels and install no accounts. The Haiku 5.5 fixture shares one actual ID across channels.
 
 Under **用户与授权 → 用户组**, grant a whole channel or restrict it to a subset.
 Members can select among multiple channels for a maker. Defaults preselect
@@ -667,7 +677,7 @@ new keys only. Use **成员管理** to create and assign a member in one operati
 Review every key's coverage separately under **个人 API Key**. A provider
 removed from the grant requires a new selection even if authorized again.
 A channel may serve several makers and a model may appear on several channels.
-Group totals count distinct actual IDs. Playground excludes coding-only models.
+Group totals count distinct actual IDs.
 
 For a first-run walkthrough open `/llm/providers?tab=services&preview=empty`
 or choose **空受管 Host** at login. Choose **DeepSeek Official**, select Flash,

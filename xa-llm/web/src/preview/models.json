@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "models": [
+    {
+      "id": "deepseek-flash",
+      "modelProvider": "DeepSeek",
+      "kind": "chat",
+      "displayName": "DeepSeek Flash"
+    },
+    {
+      "id": "deepseek-pro",
+      "modelProvider": "DeepSeek",
+      "kind": "chat",
+      "displayName": "DeepSeek Pro",
+      "profile": {
+        "specifications": { "contextWindow": 1000000, "maxOutputTokens": 384000 },
+        "capabilities": { "reasoning": true, "toolCalling": true }
+      }
+    },
+    {
+      "id": "qwen3-1.7b",
+      "modelProvider": "Qwen",
+      "kind": "chat",
+      "displayName": "Qwen3 1.7B",
+      "profile": {
+        "family": "Qwen3",
+        "inputModalities": ["text"],
+        "outputModalities": ["text"],
+        "specifications": { "contextWindow": 32768 },
+        "capabilities": { "reasoning": true, "toolCalling": true },
+        "source": { "url": "https://huggingface.co/Qwen/Qwen3-1.7B" }
+      }
+    },
+    {
+      "id": "qwen3-0.6b",
+      "modelProvider": "Qwen",
+      "kind": "chat",
+      "displayName": "Qwen3 0.6B",
+      "profile": {
+        "family": "Qwen3",
+        "inputModalities": ["text"],
+        "outputModalities": ["text"],
+        "specifications": { "contextWindow": 32768 },
+        "capabilities": { "reasoning": true, "toolCalling": true },
+        "source": { "url": "https://huggingface.co/Qwen/Qwen3-0.6B" }
+      }
+    },
+    {
+      "id": "qwen-coder",
+      "modelProvider": "Qwen",
+      "kind": "chat",
+      "displayName": "Qwen Coder",
+      "profile": {
+        "specifications": { "contextWindow": 131072 },
+        "capabilities": { "toolCalling": true }
+      }
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "modelProvider": "Anthropic",
+      "kind": "chat",
+      "displayName": "Claude Haiku 5.5"
+    },
+    {
+      "id": "claude-haiku-4.5",
+      "modelProvider": "Anthropic",
+      "kind": "chat",
+      "displayName": "Claude Haiku 4.5",
+      "profile": {
+        "inputModalities": ["text", "image"],
+        "specifications": { "contextWindow": 200000, "maxOutputTokens": 64000 },
+        "capabilities": { "toolCalling": true }
+      }
+    },
+    {
+      "id": "gemini-3.1-flash-lite",
+      "modelProvider": "Google",
+      "kind": "chat",
+      "displayName": "Gemini 3.1 Flash Lite"
+    },
+    {
+      "id": "doubao-seedance-2-0-fast-260128",
+      "modelProvider": "ByteDance",
+      "kind": "video",
+      "displayName": "Seedance 2.0 Fast",
+      "profile": {
+        "inputModalities": ["text", "image"],
+        "outputModalities": ["video", "audio"],
+        "specifications": {
+          "resolutions": ["1080p"],
+          "minDurationSeconds": 4,
+          "maxDurationSeconds": 15
+        },
+        "capabilities": { "audioGeneration": true }
+      }
+    }
+  ]
+}

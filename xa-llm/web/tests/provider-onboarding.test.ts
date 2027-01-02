@@ -3,7 +3,11 @@ import { createDemo } from "@/llm/preview/data";
 import { asManager } from "./preview-manager";
 import { presets } from "@/llm/supply/references";
 import { inspect, suggestId, label } from "@/llm/supply/onboarding";
-import { applyReference, definitionWriter } from "@/llm/supply/definitions";
+import {
+  applyReference,
+  definitionWriter,
+  modelLibrary
+} from "@/llm/supply/definitions";
 import {
   requestedAssignments,
   eligible,
@@ -14,7 +18,7 @@ import {
 const catalog = [
   {
     modelId: "coding",
-    codingOnly: true,
+
     allowed: true,
     restricted: false,
     queryFunction: "turn",
@@ -23,7 +27,8 @@ const catalog = [
   },
   {
     modelId: "other",
-    codingOnly: false,
+    modelProvider: "otherMaker",
+
     allowed: true,
     restricted: false,
     queryFunction: "turn",
@@ -33,25 +38,23 @@ const catalog = [
 const row = { actual: "coding", upstream: "flash", maker: "maker", makerName: "Maker" };
 describe("Provider onboarding", () => {
   it("keeps fixed Messages destinations explicit and local to the preset", () => {
-    expect(presets.map((p) => [p.endpoint, p.auth, p.coding])).toEqual([
-      ["https://opencode.ai/inference/go/anthropic/v1/messages", "bearer", true],
-      ["https://api.deepseek.com/anthropic/v1/messages", "bearer", false],
-      ["https://api.anthropic.com/v1/messages", "x-api-key", false]
+    expect(presets.map((p) => [p.endpoint, p.auth])).toEqual([
+      ["https://opencode.ai/inference/go/anthropic/v1/messages", "bearer"],
+      ["https://api.deepseek.com/anthropic/v1/messages", "bearer"],
+      ["https://api.anthropic.com/v1/messages", "x-api-key"]
     ]);
     expect(label("direct", "direct")).toBe("direct");
   });
-  it("validates only explicit model identities, separates unpublished supply and reuses makers", () => {
+  it("validates explicit model identities and reuses makers", () => {
     const d = createDemo().data.value.directory;
     const proposed = inspect(
       [row, { ...row, actual: "future", upstream: "future" }],
       d,
       catalog,
-      true,
       true
     );
     expect(proposed.problems).toEqual([]);
     expect(proposed.makers.size).toBe(1);
-    expect([...proposed.unpublished]).toEqual(["future"]);
     expect([...proposed.models.keys()]).toEqual(["coding", "future"]);
     for (const rows of [
       [row, row],
@@ -60,17 +63,47 @@ describe("Provider onboarding", () => {
       [{ ...row, maker: "" }],
       [{ ...row, upstream: "*" }]
     ]) {
-      expect(inspect(rows, d, catalog, true, true).problems.length).toBeGreaterThan(0);
+      expect(inspect(rows, d, catalog, true).problems.length).toBeGreaterThan(0);
     }
     expect(
-      inspect(
-        [{ ...row, actual: "deepseek-flash", maker: "" }],
-        d,
-        catalog,
-        false,
-        true
-      ).models.size
+      inspect([{ ...row, actual: "deepseek-flash", maker: "" }], d, catalog, true)
+        .models.size
     ).toBe(0);
+  });
+  it("registers all new makers and models with one reviewed write and rejects a stale draft", async () => {
+    const demo = createDemo(),
+      transport = vi.fn(asManager(demo));
+    const library = modelLibrary(
+      "/api/v1/llm",
+      new AbortController().signal,
+      transport
+    );
+    const before = demo.data.value.directory;
+    const makers = new Map([
+      ["Studio", "Studio"],
+      ["TestLab", "Test Lab"]
+    ]);
+    const models = [
+      { id: "studio-text", maker: "Studio" },
+      { id: "lab-text", maker: "TestLab" }
+    ];
+    const next = await library.register(before, makers, models);
+    expect(transport.mock.calls.map((c) => c[2])).toEqual([
+      "/supply/definitions/model-library/review",
+      "/supply/definitions/model-library/apply"
+    ]);
+    expect(next.revision).toBe(before.revision + 1);
+    expect(next.apiProviders).toEqual(before.apiProviders);
+    expect(next.actualModels["studio-text"].modelProvider).toBe("Studio");
+    expect(next.actualModels["lab-text"].modelProvider).toBe("TestLab");
+    await expect(library.register(before, makers, models)).rejects.toMatchObject({
+      code: "revision_conflict"
+    });
+    await expect(
+      library.register(next, new Map(), [{ ...models[0], displayName: "overwritten" }])
+    ).rejects.toMatchObject({ code: "revision_conflict" });
+    expect(transport.mock.calls.filter((c) => c[2].endsWith("/apply"))).toHaveLength(1);
+    expect(demo.data.value.directory).toEqual(next);
   });
   it("issues a bounded local ID without merging accounts", () => {
     const id = "a".repeat(64),

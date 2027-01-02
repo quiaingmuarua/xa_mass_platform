@@ -25,21 +25,17 @@ export type GuideModel = {
   id: string;
   maker: string;
   name: string;
-  coding: boolean;
   aliases: string[];
   desktop: string[];
 };
 
-export function guideModels(catalog: ChatCatalog, client: Client | "playground") {
-  const ordinary = new Set(catalog.playgroundModels);
+export function guideModels(catalog: ChatCatalog) {
   const models: GuideModel[] = [];
   for (const id of new Set(catalog.models)) {
     if (catalog.videoModels?.includes(id)) continue;
-    const coding = !ordinary.has(id);
-    if (coding && client !== "claude") continue;
     models.push({
       id,
-      coding,
+
       maker: catalog.modelProviders?.[id] ?? "",
       name: catalog.modelDisplayNames?.[id] || id,
       aliases: catalog.aliases?.[id] ?? [],
@@ -83,7 +79,6 @@ export function requestedModels(catalog: ChatCatalog, goal: ConnectionIntent) {
         id,
         maker: catalog.modelProviders?.[id] ?? "",
         name: catalog.modelDisplayNames?.[id] || id,
-        coding: false,
         aliases: catalog.aliases?.[id] ?? [],
         desktop: []
       }
@@ -91,7 +86,7 @@ export function requestedModels(catalog: ChatCatalog, goal: ConnectionIntent) {
   }
   const client = goal.destination === "guide" ? goal.client : "playground";
   const mapped = goal.destination === "guide" && client === "desktop" && !goal.native;
-  return guideModels(catalog, client).filter(
+  return guideModels(catalog).filter(
     (m) =>
       (!goal.model || m.id === goal.model) &&
       (goal.destination !== "guide" || !goal.maker || m.maker === goal.maker) &&
@@ -109,7 +104,6 @@ export type AccessDecision =
   | { state: "ready"; keyId?: string; channel?: string }
   | { state: "choose-key"; keyIds: string[] }
   | { state: "create-key"; channels: string[] }
-  | { state: "coding-only" }
   | { state: "unavailable"; reason: string };
 export function decide(
   catalog: ChatCatalog,
@@ -124,7 +118,8 @@ export function decide(
   });
   if (!catalog.models.includes(model))
     return unavailable("当前模型不在可用范围，请核对用户组和个人 Key 的渠道选择。");
-  if (!catalog.playgroundModels.includes(model)) return { state: "coding-only" };
+  if (!catalog.playgroundModels.includes(model) || catalog.videoModels?.includes(model))
+    return unavailable("当前模型不支持 Playground 对话。");
   if (!catalog.consumptionEnabled) return { state: "ready" };
   const maker = catalog.modelProviders?.[model];
   if (!maker) return unavailable("模型缺少厂商归属，请联系管理员。");
@@ -175,7 +170,5 @@ export function explanation(result: AccessDecision) {
       return "有 " + result.keyIds.length + " 把可用 Key，请选择本次输入去向。";
     case "create-key":
       return "有 " + result.channels.length + " 个渠道支持此模型，请先创建个人 Key。";
-    case "coding-only":
-      return "仅限编码用途，请在接入指南中选择支持的编码客户端。";
   }
 }

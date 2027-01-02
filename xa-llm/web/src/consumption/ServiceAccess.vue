@@ -30,7 +30,6 @@ const suitable = computed(() =>
 );
 const chosen = computed(() => groups.value.find((g) => g.id === group.value));
 const covered = computed(() => chosen.value && suitable.value.includes(chosen.value));
-const coding = computed(() => props.directory.actualModels[model.value]?.codingOnly);
 let optionsLoaded = false;
 async function loadOptions() {
   if (!journey.openGroups || optionsLoaded) return;
@@ -130,19 +129,19 @@ function open(target: "self" | "create" | "extend" | "grant", id?: string) {
       <div v-for="k in matches" :key="k.keyId" class="detail-actions">
         <b>{{ k.name }}</b>
         <button
-          v-if="!coding"
+          v-if="directory.actualModels[model]?.kind !== 'video'"
           class="solid-action"
           @click="journey.play({ model, keyId: k.keyId, channel: service.channel })"
         >
-          立即试用
+          开始对话
         </button>
         <router-link
           :to="{
             path: '/llm/guide',
-            query: { model, keyId: k.keyId, client: coding ? 'claude' : undefined }
+            query: { model, keyId: k.keyId }
           }"
         >
-          {{ coding ? "使用 Claude Code" : "接入应用" }}
+          接入应用
         </router-link>
       </div>
       <button

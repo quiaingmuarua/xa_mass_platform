@@ -22,7 +22,7 @@ import { useJourney } from "../shared/journey";
 import { decide, explanation } from "../consumption/access";
 import { useKeys, eligible } from "../consumption/keys";
 import PriceTable from "../shared/PriceTable.vue";
-import { multiplierLabel, priceSummary } from "../shared/pricing";
+import { multiplierLabel, priceSummary, trim } from "../shared/pricing";
 const props = defineProps<{ mock?: ChatMockControls; base?: string }>();
 const journey = useJourney();
 const {
@@ -90,7 +90,7 @@ const access = computed(() => {
       return groupGap.value + (journey.joinFor ? "" : "请联系管理员核对分组。");
   }
   if (!catalog.value || !options.value.includes(c.model))
-    return "此模型已不支持试用，请选择其他模型。";
+    return "当前模型无法在 Playground 中对话，请选择其他模型。";
   if (c.keyRevoked) return "原 Key 已撤销，请选择其他 Key 或创建新 Key。";
   if (!requiresKey.value && !c.keyId) return "";
   if (error.value) return error.value;
@@ -273,7 +273,7 @@ const selectionLabels: Record<string, string> = {
     v-else
     class="chat-workspace"
     :class="{ collapsed }"
-    aria-label="模型试用 Playground"
+    aria-label="模型对话 Playground"
   >
     <component
       :is="historyDrawer ? ElDrawer : 'aside'"
@@ -409,7 +409,10 @@ const selectionLabels: Record<string, string> = {
       >
         <summary>
           {{ priceSummary(prices[current.model]?.rates, choices[routed].multiplier) }}
-          · {{ multiplierLabel(choices[routed].multiplier) }} · 按请求准入时定价
+          <template v-if="trim(choices[routed].multiplier) !== '0'">
+            · {{ multiplierLabel(choices[routed].multiplier) }}
+          </template>
+          · 按请求准入时定价
         </summary>
         <PriceTable
           :rates="prices[current.model]?.rates"
@@ -496,7 +499,7 @@ const selectionLabels: Record<string, string> = {
             {{
               current.model
                 ? "使用 " + modelName(current.model) + " 进行流式对话"
-                : "暂无可试用的模型"
+                : "暂无可对话的模型"
             }}
           </p>
         </div>

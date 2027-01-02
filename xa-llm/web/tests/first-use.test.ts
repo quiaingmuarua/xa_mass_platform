@@ -16,7 +16,7 @@ import raw from "@/llm/reference/models.catalog?raw";
 import { validEndpoint } from "@/llm/supply/draft";
 const catalog = {
   models: ["flash", "pro", "coder"],
-  playgroundModels: ["flash", "pro"],
+  playgroundModels: ["flash", "pro", "coder"],
   defaultModel: "flash",
   modelProviders: { pro: "maker", flash: "maker", coder: "maker" },
   consumptionEnabled: true
@@ -57,7 +57,7 @@ describe("targeted access", () => {
     expect(pro([key("a"), key("b", "gateway")], "b").state).toBe("unavailable");
     expect(decide(catalog, "pro", [], {}).state).toBe("unavailable");
     expect(decide(catalog, "removed", [], choices).state).toBe("unavailable");
-    expect(decide(catalog, "coder", [], choices).state).toBe("coding-only");
+    expect(decide(catalog, "coder", [], choices).state).toBe("create-key");
     expect(decide({ ...catalog, consumptionEnabled: false }, "pro", [], {}).state).toBe(
       "ready"
     );
@@ -99,15 +99,19 @@ describe("client configuration from a model set", () => {
   const data = {
     ...catalog,
     models: ["pro", "flash", "flash", "coder", "other"],
-    playgroundModels: ["pro", "flash", "other"],
+    playgroundModels: ["pro", "flash", "coder", "other"],
     aliases: { flash: ["claude-sonnet-5"] },
     modelProviders: { ...catalog.modelProviders, other: "otherMaker" },
     modelDisplayNames: { flash: "Flash" },
     desktopAliases: { pro: ["claude-opus-5"] }
   };
   it("limits the assigned models to the exact maker, channel and usage and de-duplicates IDs", () => {
-    const pi = guideModels(data, "pi");
-    expect(forKey(pi, choices, key("a")).map((m) => m.id)).toEqual(["pro", "flash"]);
+    const pi = guideModels(data);
+    expect(forKey(pi, choices, key("a")).map((m) => m.id)).toEqual([
+      "pro",
+      "flash",
+      "coder"
+    ]);
     expect(forKey(pi, choices, key("a", "gateway")).map((m) => m.id)).toEqual([
       "flash"
     ]);
@@ -125,11 +129,6 @@ describe("client configuration from a model set", () => {
         key("a")
       )
     ).toEqual([]);
-    expect(
-      forKey(guideModels(data, "claude"), choices, key("a")).map((m) => m.id)
-    ).toContain("coder");
-    for (const client of ["sdk", "desktop", "http", "pi"] as const)
-      expect(guideModels(data, client).some((m) => m.coding)).toBe(false);
     const full = JSON.parse(piConfig(base, env, pi));
     expect(full.providers["xa-llm"]).toEqual({
       baseUrl: base,
@@ -139,6 +138,7 @@ describe("client configuration from a model set", () => {
       models: [
         { id: "pro", name: "pro" },
         { id: "flash", name: "Flash" },
+        { id: "coder", name: "coder" },
         { id: "other", name: "other" }
       ]
     });
@@ -252,12 +252,11 @@ describe("service reference data", () => {
       "anthropic/claude-haiku-5-5"
     )!;
     const prepare = (actualModels: typeof directory.actualModels) =>
-      localIndex({ ...directory, actualModels }, []).prepare(model, model.id, false);
+      localIndex({ ...directory, actualModels }, []).prepare(model, model.id);
     const actual = { [model.id]: { modelProvider: model.maker } };
     expect(prepare(actual).row.actual).toBe(model.id);
     expect(
-      prepare({ ...actual, [model.id + "-coding"]: { modelProvider: model.maker } })
-        .issue
+      prepare({ ...actual, [model.canonical]: { modelProvider: model.maker } }).issue
     ).toContain("核对");
     expect(prepare({ [model.id]: { modelProvider: "Qwen" } }).issue).toContain("厂商");
   });

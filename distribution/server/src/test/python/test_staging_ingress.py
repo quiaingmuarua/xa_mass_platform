@@ -336,6 +336,10 @@ class StagingIngressTest(unittest.TestCase):
             return any(re.fullmatch(operation_pattern(m, p), method + ":" + path)
                        for m, p in ADMIN_OPERATIONS)
         self.assertTrue(allowed("POST", "/api/v1/worker-delivery/endpoint-managers/a/direct-calls"))
+        library = "/api/v1/llm/supply/definitions/model-library"
+        for method, suffix in (("POST", ""), ("POST", "/schema"), ("GET", "/review"),
+                               ("GET", "/apply"), ("POST", "/apply/extra")):
+            self.assertFalse(allowed(method, library + suffix))
         self.assertTrue(allowed("POST", "/api/v1/tasks/a/items"))
         self.assertFalse(allowed("GET", "/api/v1/tasks/a/items"))
         self.assertFalse(allowed("POST", "/api/v1/tasks/a/items/extra"))

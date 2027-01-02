@@ -5,6 +5,7 @@ jvm_contracts:
   - 'xa-llm/worker-host/settings.gradle'
   - 'xa-llm/build.gradle'
   - 'xa-llm/chat-api/src/**'
+  - 'xa-llm/web/src/reference/model-library.schema.json'
   - 'xa-llm/video-api/src/**'
   - 'xa-llm/worker-host/src/**'
   - 'distribution/server/src/stagingCanary/**'

@@ -56,7 +56,6 @@ type Group = {
   name: string;
   models: Choice[];
   selected: number;
-  excluded: number;
 };
 const groups = computed(() => {
   const map = new Map<string, Group>(),
@@ -79,27 +78,16 @@ const groups = computed(() => {
         maker ||
         "未指定厂商",
       models: [] as Choice[],
-      selected: 0,
-      excluded: 0
+      selected: 0
     };
     map.set(maker, group);
     const local = published.value.get(model);
-    if (!selected && props.preset?.coding && local && !local.codingOnly) {
-      group.excluded++;
-      return;
-    }
     const name = known?.displayName || row.displayName || model;
     const detail = [
       model,
       row.upstream !== model ? "→ " + row.upstream : "",
       !known ? "待登记" : "",
-      known?.kind === "video"
-        ? "视频"
-        : !local
-          ? "未登记"
-          : local.codingOnly
-            ? "仅编码"
-            : "通用"
+      known?.kind === "video" ? "视频" : !local ? "未登记" : "对话"
     ]
       .filter(Boolean)
       .join(" · ");
@@ -203,7 +191,7 @@ function update(items: Choice[], include: boolean) {
               ? g.selected
                 ? '移除该厂商的模型'
                 : '加入该厂商全部可选模型'
-              : '没有符合编码用途的模型'
+              : '没有可添加的模型'
           "
           :aria-pressed="!!g.selected"
           @click="update(g.models, !g.selected)"
@@ -233,7 +221,6 @@ function update(items: Choice[], include: boolean) {
       <section v-for="g in selectedGroups" :key="g.id">
         <div class="family">
           <b>{{ g.name }}</b>
-          <small v-if="g.excluded">已排除 {{ g.excluded }} 个通用型号</small>
           <button
             v-if="g.selected < g.models.length"
             type="button"
@@ -272,9 +259,6 @@ function update(items: Choice[], include: boolean) {
     </div>
     <small v-if="active.size > 100" class="over" role="alert"
       >超过渠道上限，请至少移除 {{ active.size - 100 }} 个模型。</small
-    >
-    <small v-else-if="preset?.coding" class="condition"
-      >仅限编码代理，请核对订阅范围和用途。</small
     >
     <small v-else-if="active.size"
       >仅保存选中的模型。厂商后续新增型号不会自动加入。</small
@@ -434,9 +418,7 @@ function update(items: Choice[], include: boolean) {
   font-size: 13px;
   color: var(--rv-text-secondary);
 }
-.condition {
-  line-height: 1.65;
-}
+
 @media (min-width: 940px) {
   .makers {
     grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -17,10 +17,10 @@ import tools.jackson.databind.ObjectMapper;
 
 class DesktopTest {
     private final ChatResources resources = ChatResources.declare("flash", List.of(
-            new ChatResources.Declaration("flash", false, List.of("native","retired")),
-            new ChatResources.Declaration("hidden", false, null),
-            new ChatResources.Declaration("unsupported", false, null),
-            new ChatResources.Declaration("coding", true, null)),32,64,60000);
+            new ChatResources.Declaration("flash", List.of("native","retired")),
+            new ChatResources.Declaration("hidden", null),
+            new ChatResources.Declaration("unsupported", null),
+            new ChatResources.Declaration("coding", null)),32,64,60000);
     private final TaskCaller caller = TaskCaller.fromDirectory(
             new UserDirectory.User("alice","Test","llm-member",List.of("chat")),
             new UserDirectory.Role("llm-member","Test",List.of("chat.use"),"own","assigned","/llm"));
@@ -43,11 +43,11 @@ class DesktopTest {
         mappings.put("a","flash");
         var registered = new HashMap<String,SupplyDefinitions.ActualModel>();
         for (String target : mappings.values())
-            registered.put(target,new SupplyDefinitions.ActualModel(null,"maker",target.equals("coding"),List.of()));
+            registered.put(target,new SupplyDefinitions.ActualModel(null,"maker",List.of()));
         var directory = new SupplyDefinitions.Directory(3,1L,Map.of("maker",new SupplyDefinitions.Maker("Maker")),
                 registered,Map.of("global",new SupplyDefinitions.ApiProvider("G","host",null,"none",
                 Map.of("flash","a","coding","b","hidden","c","retired","d"),1L)),true,
-                Map.of("maker",new SupplyDefinitions.DesktopMapping(true,mappings)), "flash");
+                Map.of("maker",new SupplyDefinitions.DesktopMapping(true,mappings)), "flash", 0);
         var names = new HashMap<String,ChatResources.Model>();
         resources.models().forEach(m -> {names.put(m.modelId(),m);m.aliases().forEach(a -> names.put(a,m));});
         var dynamic = new SupplyDefinitions.Catalog(directory,names,resources.models());
@@ -70,10 +70,12 @@ class DesktopTest {
         assigned();
         var first = catalog.desktopModels("maker",caller,request,response,1,null,null);
         assertThat(first.data()).extracting(ModelController.ModelInfo::id).containsExactly("z");
-        var last = catalog.desktopModels("maker",caller,request,response,1,"z",null);
+        var second = catalog.desktopModels("maker",caller,request,response,1,"z",null);
+        assertThat(second.data()).extracting(ModelController.ModelInfo::id).containsExactly("dev");
+        var last = catalog.desktopModels("maker",caller,request,response,1,"dev",null);
         assertThat(last.data()).extracting(ModelController.ModelInfo::id).containsExactly("a");
         assertThat(catalog.models(caller,request,response,100,null,null).data())
-                .extracting(ModelController.ModelInfo::id).containsExactly("flash","native","retired");
+                .extracting(ModelController.ModelInfo::id).containsExactly("flash","native","retired","coding");
         assertThat(catalog.catalog(caller).desktopAliases()).doesNotContainKeys("hidden","retired");
         request.addHeader("User-Agent","claude-cli/1.0");
         request.addHeader("x-claude-code-session-id","session");
@@ -83,14 +85,14 @@ class DesktopTest {
                 .isInstanceOfSatisfying(Failure.class,failure -> assertThat(failure.status).isEqualTo(404));
     }
 
-    @Test void rawNamesUnauthorizedAndCodingOnlyFailBeforeSubmission() throws Exception {
+    @Test void rawNamesAndUnauthorizedModelsFailBeforeSubmission() throws Exception {
         assigned();
         var executions = mock(TaskRpcStreamService.class);
         var calls = new ArrayList<CallObserver.Finished>();
         var controller = new MessagesController(channel,executions,new ObjectMapper(),new CallObserver() {
             @Override public void onFinished(Finished call) { calls.add(call); }
         });
-        for (var name : List.of("native","flash","not-listed","dev","private","no-route")) {
+        for (var name : List.of("native","flash","not-listed","private","no-route")) {
             var out = new MockHttpServletResponse();
             var input = new MockHttpServletRequest();
             input.setAttribute(AccessKeyFilter.APPLICATION_KEY,"key");
@@ -101,7 +103,7 @@ class DesktopTest {
             assertThat(call.workerId()).isNull();
             assertThat(call.model()).isNull();
             if (out.getStatus() == 403) {
-                var reason = name.equals("dev") ? "coding_only" : "model_not_granted";
+                var reason = "model_not_granted";
                 assertThat(out.getHeader("X-XA-Access-Reason")).isEqualTo(reason);
                 assertThat(call.reason()).isEqualTo(reason);
                 assertThat(call.requestedModel()).isEqualTo(name);

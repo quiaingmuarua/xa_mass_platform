@@ -789,7 +789,7 @@ async function save() {
           未确认的操作可能已经生效。关闭后先刷新并核对渠道、引用和实例，已完成的步骤会保留。
         </p>
         <p v-else-if="!busy">
-          在实例详情中确认后启用。需要发布模型或调整分组的，请另行核对用户范围和用途。
+          在实例详情中确认后启用。需要调整分组时，请另行核对授权范围。
         </p>
       </template>
       <p v-if="problem" role="alert" class="llm-warning">{{ problem }}</p>

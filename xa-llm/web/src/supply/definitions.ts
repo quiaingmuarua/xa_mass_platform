@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { profileSchema } from "../shared/modelProfile";
 import { validId, validModel, validMapping, type Declaration } from "./summary";
 import { validEndpoint, videoAddress, type ChannelDraft } from "./draft";
 import {
@@ -10,6 +11,12 @@ import {
 import type { WorkspaceTransport } from "../shared/api";
 import type { DefinitionTab } from "../pages";
 import type { Registration } from "./onboarding";
+import {
+  libraryPath,
+  reviewSchema,
+  type ModelDocument,
+  type Review
+} from "../reference/library";
 
 const id = z.string().refine(validId),
   model = z.string().refine(validModel);
@@ -53,14 +60,15 @@ export const directorySchema = z
     desktopMappings: z.record(id, desktop).optional(),
     makersLocked: z.boolean().optional(),
     revision: z.number().int().nonnegative(),
+    profileRevision: z.int().nonnegative().optional(),
     modelProviders: z.record(id, z.strictObject({ displayName: label })),
     actualModels: z.record(
       model,
       z.strictObject({
         displayName: label.nullish(),
+        profile: profileSchema.optional(),
         modelProvider: id.nullish(),
         kind: z.enum(["chat", "video"]).optional(),
-        codingOnly: z.boolean().optional(),
         aliases: z.array(model).optional()
       })
     ),
@@ -210,22 +218,9 @@ export function definitionWriter(
     id: string,
     data: Record<string, unknown>,
     revision: number,
-    create: boolean,
-    codingOnly?: boolean
+    create: boolean
   ) => {
-    const key =
-      tab === "model-providers"
-        ? "modelProviders"
-        : tab === "actual-models"
-          ? "actualModels"
-          : "apiProviders";
-    if (
-      tab === "actual-models" &&
-      codingOnly !== undefined &&
-      !Object.hasOwn(data, "codingOnly")
-    )
-      data = { ...data, codingOnly };
-    if (!create && key === "apiProviders") {
+    if (!create && tab === "api-providers") {
       const impact = z
         .object({
           groups: z.array(z.string()),
@@ -284,48 +279,99 @@ export function definitionWriter(
   };
 }
 
-// Acknowledged results advance the directory revision, even if a later operation fails.
-export async function registerModels(
-  write: ReturnType<typeof definitionWriter>,
-  catalog: Directory,
-  plan: {
-    makers: ReadonlyMap<string, string>;
-    models: ReadonlyMap<string, Registration>;
-  },
-  coding: boolean,
+// The picker, JSON editor and onboarding forms all use the same reviewed transaction.
+export function modelLibrary(
+  base: string,
   signal: AbortSignal,
-  saved: (directory: Directory, label: string) => void,
-  video = false
+  transport?: WorkspaceTransport
 ) {
-  let revision = catalog.revision;
-  function record(next: Directory, label: string) {
-    if (signal.aborted) throw new SupplyFailure("expired");
-    revision = next.revision;
-    saved(next, label);
-  }
-  for (const [maker, displayName] of plan.makers) {
-    record(
-      await write("model-providers", maker, { displayName }, revision, true),
-      "登记厂商 " + displayName
+  const post = (op: string, body: Record<string, unknown>) => {
+    signal.throwIfAborted();
+    return supplyRequest(
+      base,
+      signal,
+      libraryPath + "/" + op,
+      body,
+      undefined,
+      transport
     );
+  };
+  async function review(directory: Directory, document: ModelDocument) {
+    const revision = directory.revision,
+      profileRevision = directory.profileRevision ?? 0;
+    const request = { revision, profileRevision, document };
+    if (
+      document.models.length > 100 ||
+      (document.modelProviders?.length ?? 0) > 100 ||
+      new TextEncoder().encode(
+        JSON.stringify({ ...request, confirmation: "0".repeat(64) })
+      ).length > 131072
+    )
+      throw new SupplyFailure("model_batch_too_large");
+    const result = reviewSchema.parse(await post("review", request));
+    signal.throwIfAborted();
+    const expected = [
+      ...(document.modelProviders ?? []).map((p) => "provider:" + p.id),
+      ...document.models.map((m) => "model:" + m.id)
+    ];
+    if (
+      result.revision !== revision ||
+      result.profileRevision !== profileRevision ||
+      result.changes.length !== expected.length ||
+      result.changes.some((c, i) => c.type + ":" + c.id !== expected[i])
+    )
+      throw new SupplyFailure("revision_conflict");
+    return result;
   }
-  for (const m of plan.models.values()) {
-    record(
-      await write(
-        "actual-models",
-        m.id,
-        {
-          modelProvider: m.maker,
-          ...(video ? { kind: "video" } : {}),
-          ...(m.displayName ? { displayName: m.displayName } : {})
-        },
-        revision,
-        !m.update,
-        coding
-      ),
-      "登记型号 " + m.id
+  async function apply(
+    document: ModelDocument,
+    { revision, profileRevision, confirmation, changes }: Review
+  ) {
+    const next = directorySchema.parse(
+      await post("apply", { revision, profileRevision, document, confirmation })
     );
+    signal.throwIfAborted();
+    if (
+      next.revision !==
+        revision + Number(changes.some((c) => c.operation === "create")) ||
+      next.profileRevision !==
+        profileRevision + Number(changes.some((c) => c.operation !== "unchanged")) ||
+      document.models.some(
+        (m) =>
+          next.actualModels[m.id]?.modelProvider !== m.modelProvider ||
+          (next.actualModels[m.id]?.kind ?? "chat") !== m.kind
+      ) ||
+      document.modelProviders?.some(
+        (p) => next.modelProviders[p.id]?.displayName !== p.displayName
+      )
+    )
+      throw new SupplyFailure("revision_conflict");
+    return next;
   }
+  // Channel setup has already shown the pending additions. Never authorize a rename or overwrite here.
+  async function register(
+    directory: Directory,
+    makers: ReadonlyMap<string, string>,
+    models: Iterable<Registration>,
+    video = false
+  ) {
+    const document: ModelDocument = {
+      schemaVersion: 1,
+      modelProviders: Array.from(makers, ([id, displayName]) => ({ id, displayName })),
+      models: Array.from(models, (m) => ({
+        id: m.id,
+        modelProvider: m.maker,
+        displayName: m.displayName || m.id,
+        kind: video ? "video" : "chat"
+      }))
+    };
+    if (!makers.size && !document.models.length) return directory;
+    const result = await review(directory, document);
+    if (result.changes.some((c) => c.operation !== "create"))
+      throw new SupplyFailure("revision_conflict");
+    return apply(document, result);
+  }
+  return { review, apply, register };
 }
 
 // Check the Host response before a subsequent account write may carry a secret.

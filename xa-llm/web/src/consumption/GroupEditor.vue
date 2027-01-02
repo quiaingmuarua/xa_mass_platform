@@ -516,10 +516,8 @@ if (props.confirmOnly) check();
                   @change="prune"
                 />
                 <span
-                  >{{ titleOf(id) }}<small v-if="titleOf(id) !== id">{{ id }}</small
-                  ><small v-if="directory.actualModels[id]?.codingOnly"
-                    >仅编码</small
-                  ></span
+                  >{{ titleOf(id)
+                  }}<small v-if="titleOf(id) !== id">{{ id }}</small></span
                 >
               </label>
             </div>

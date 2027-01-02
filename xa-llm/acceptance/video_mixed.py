@@ -19,7 +19,7 @@ CHAT = "synthetic-chat"
 
 def prepare(change, admin, origin, host, video_models, accounts, stock):
     change.define("model-providers", "words", displayName="Text")
-    change.define("models", CHAT, modelProvider="words", codingOnly=False, aliases=[], defaultModel=True)
+    change.define("models", CHAT, modelProvider="words", aliases=[], defaultModel=True)
     change.define(
         "channels",
         "text",

@@ -18,7 +18,7 @@ import { SupplyFailure } from "./managed";
 import { desktopNames as indexNames, channelDesktop, saveDesktop } from "./desktop";
 import {
   definitionWriter,
-  registerModels,
+  modelLibrary,
   directorySchema,
   sameMapping,
   type Directory
@@ -236,13 +236,7 @@ const extraRows = computed(() =>
   scopeRows.value.filter((r) => extensions.value.has(r.actual))
 );
 const registrations = computed(() =>
-  inspect(
-    extraRows.value,
-    props.directory,
-    props.catalog,
-    !!service.value?.coding,
-    props.personal
-  )
+  inspect(extraRows.value, props.directory, props.catalog, props.personal)
 );
 const missing = computed(() => [
   ...new Set(
@@ -274,12 +268,6 @@ const problem = computed(() => {
     const model = props.directory.actualModels[id];
     if (model && (model.kind === "video") !== video.value)
       return "模型类型与渠道协议不符，请核对 " + id;
-  }
-  if (service.value?.coding) {
-    const conflict = pairs.value.find(
-      ([model]) => byId.value.get(model)?.codingOnly === false
-    );
-    if (conflict) return conflict[0] + " 用于普通请求，请改选独立的仅编码模型 ID";
   }
   if (extraRows.value.length) {
     if (registrations.value.problems.length) return registrations.value.problems[0];
@@ -447,32 +435,20 @@ async function save(extraId?: string) {
   const before = props.directory;
   let result = before;
   try {
-    if (extraId) {
-      result = await write(
-        "actual-models",
-        extraId,
-        {
-          ...(registration ? { modelProvider: registration } : {}),
-          ...(video.value ? { kind: "video" } : {})
-        },
-        result.revision,
-        true
+    const library = modelLibrary(props.base, signal.signal, transport);
+    if (extraId && !registration) throw new SupplyFailure("unknown_model_provider");
+    const pending = registrations.value;
+    result = await library.register(
+      before,
+      extraId ? new Map() : pending.makers,
+      extraId ? [{ id: extraId, maker: registration! }] : pending.models.values(),
+      video.value
+    );
+    if (result !== before)
+      confirmedSteps.value.push(
+        extraId ? "登记型号 " + extraId : "已登记 " + pending.models.size + " 个型号"
       );
-      if (signal.signal.aborted) return;
-      confirmedSteps.value.push("登记型号 " + extraId);
-    } else {
-      await registerModels(
-        write,
-        before,
-        registrations.value,
-        !!service.value?.coding,
-        signal.signal,
-        (next, label) => {
-          result = next;
-          confirmedSteps.value.push(label);
-        },
-        video.value
-      );
+    if (!extraId) {
       if (writeChannel.value) {
         result = await write(
           "api-providers",
@@ -667,7 +643,7 @@ async function save(extraId?: string) {
                 registerMaker.set(key, ($event.target as HTMLSelectElement).value)
               "
             >
-              <option value="">暂不指定厂商 · 仅配置上游</option>
+              <option value="">选择已登记的厂商</option>
               <option
                 v-for="(info, owner) in directory.modelProviders"
                 :key="owner"
@@ -679,7 +655,7 @@ async function save(extraId?: string) {
             </select>
             <button
               class="llm-button"
-              :disabled="saving || checkRequired"
+              :disabled="saving || checkRequired || !registerMaker.get(key)"
               @click="save(key)"
             >
               登记实际模型

@@ -236,7 +236,7 @@ const preferred = ref<string[]>([]);
 function covered(assignments: Record<string, string>) {
   return Object.entries(assignments).flatMap(([m, id]) => models(m, id));
 }
-function trialModel(key: PersonalKey) {
+function chatModel(key: PersonalKey) {
   if (key.enabled === false || key.expired) return;
   const offered = covered(key.assignments);
   if (key.keyId === delivered.value?.keyId && preferred.value.length) {
@@ -264,7 +264,7 @@ function configure(key: PersonalKey) {
   });
 }
 function play(key: PersonalKey) {
-  const m = trialModel(key);
+  const m = chatModel(key);
   if (!m) return;
   clear();
   journey.play({
@@ -663,7 +663,7 @@ function revoke(key: PersonalKey) {
         >
         <button class="primary" @click="resume(delivered)">
           我已保存，{{
-            goal.destination === "playground" ? "继续试用" : "继续配置客户端"
+            goal.destination === "playground" ? "开始对话" : "继续配置客户端"
           }}
         </button>
       </footer>
@@ -671,7 +671,7 @@ function revoke(key: PersonalKey) {
         <button class="primary" @click="configure(delivered)">
           我已保存，配置客户端
         </button>
-        <button v-if="trialModel(delivered)" @click="play(delivered)">
+        <button v-if="chatModel(delivered)" @click="play(delivered)">
           我已保存，进入 Playground
         </button>
       </footer>
@@ -789,7 +789,7 @@ function revoke(key: PersonalKey) {
         </div>
       </details>
       <footer>
-        <button v-if="trialModel(key)" @click="play(key)">进入 Playground</button>
+        <button v-if="chatModel(key)" @click="play(key)">进入 Playground</button>
         <router-link
           v-if="key.enabled !== false && !key.expired"
           :to="{ path: '/llm/guide', query: { keyId: key.keyId } }"
@@ -951,17 +951,7 @@ function revoke(key: PersonalKey) {
                   {{ multiplierLabel(choices[id].multiplier) }}</b
                 >
                 <small v-if="defaults[maker] === id"> · 默认</small>
-                <small>{{
-                  ids
-                    .map(
-                      (m) =>
-                        modelLabel(m) +
-                        (session.catalog.value?.playgroundModels.includes(m)
-                          ? ""
-                          : " · 仅编码")
-                    )
-                    .join("、")
-                }}</small>
+                <small>{{ ids.map(modelLabel).join("、") }}</small>
               </span>
             </label>
           </template>

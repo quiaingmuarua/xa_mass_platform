@@ -24,7 +24,7 @@ public final class PersonalTestAccess implements AutoCloseable {
         for (String model : models) {
             var declaration = resources.models().stream().filter(m -> m.modelId().equals(model)).findFirst().orElseThrow();
             directory.change(SupplyDefinitions.Kind.MODEL, Map.of("operation", "create",
-                    "revision", directory.read().revision(), "id", model, "modelProvider", "maker", "codingOnly", declaration.codingOnly(), "aliases", declaration.aliases()));
+                    "revision", directory.read().revision(), "id", model, "modelProvider", "maker", "aliases", declaration.aliases()));
             mapping.put(model, model);
         }
         directory.change(SupplyDefinitions.Kind.CHANNEL, Map.of("operation", "create",

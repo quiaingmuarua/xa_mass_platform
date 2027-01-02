@@ -605,7 +605,7 @@ def verify(args, root):
             member.get_by_label("模型授权范围").select_option(key_id)
             flash = member.locator(".model-card").filter(has_text="flash").first
             flash.locator(".model-price").filter(has_text="输入 "+rate+" 积分").wait_for()
-        click(flash,"立即试用")
+        click(flash,"开始对话")
         member.locator(".chat-price summary").filter(has_text="输入 0.5 积分").wait_for()
         page.goto(run.url+"/llm/usage")
         click(page,"全局使用")

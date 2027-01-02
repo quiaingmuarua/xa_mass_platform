@@ -10,8 +10,7 @@ import { messagesAddress } from "./draft";
 import { inspect, label, type Start, type Pair } from "./onboarding";
 import {
   compare,
-  definitionWriter,
-  registerModels,
+  modelLibrary,
   prepareAccountChannel,
   sameMapping,
   type Directory
@@ -160,13 +159,7 @@ function register(definition: string) {
 const registration = computed(
   () =>
     binding.value &&
-    inspect(
-      binding.value.rows,
-      props.directory,
-      props.catalog,
-      !!service.value?.coding,
-      props.personal
-    )
+    inspect(binding.value.rows, props.directory, props.catalog, props.personal)
 );
 const bindingProblem = computed(() => {
   const b = binding.value;
@@ -228,18 +221,19 @@ const setup = computed(() => {
         (pending.value && prior)
       )
         throw new SupplyFailure("revision_conflict");
-      if (plan)
-        await registerModels(
-          definitionWriter(props.base, signal, transport),
-          props.directory,
-          plan,
-          !!service.value?.coding,
-          signal,
-          (d, label) => {
-            completed.value.push(label);
-            emit("changed", d);
-          }
+      if (plan) {
+        const before = props.directory;
+        const next = await modelLibrary(props.base, signal, transport).register(
+          before,
+          plan.makers,
+          plan.models.values(),
+          definition.protocol === "seedance"
         );
+        if (next !== before) {
+          completed.value.push("已登记 " + plan.models.size + " 个型号");
+          emit("changed", next);
+        }
+      }
       if (signal.aborted) throw new SupplyFailure("expired");
       if (prior?.definitionId) return host;
       return prepareAccountChannel(
@@ -505,9 +499,6 @@ function details(tab: "instances" | "channels") {
         的适用范围可能变化。</small
       >
       <small v-for="step in completed" :key="step">已完成 · {{ step }}</small>
-      <small v-if="service?.coding" class="llm-warning"
-        >仅用于编码代理，请保留客户端会话并核对订阅范围。</small
-      >
     </template>
   </SupplyEditor>
   <ElDrawer
@@ -618,10 +609,7 @@ function details(tab: "instances" | "channels") {
           <div v-if="instance.state === 'disabled'" class="connect-row">
             <button
               v-if="
-                instance.video ||
-                instance.models.some(
-                  (m) => models.get(m)?.allowed && !models.get(m)?.codingOnly
-                )
+                instance.video || instance.models.some((m) => models.get(m)?.allowed)
               "
               class="llm-button"
               @click="action = { action: 'verify', id }"
@@ -662,21 +650,14 @@ function details(tab: "instances" | "channels") {
                       ? "视频 · Seedance Native"
                       : !directory.actualModels[m]?.modelProvider && personal
                         ? "请在实际模型中补齐厂商"
-                        : models.get(m)?.codingOnly
-                          ? "仅编码 · 请使用编码客户端"
-                          : "通用"
+                        : "已登记"
               }}{{
                 def && !Object.hasOwn(def.modelMapping, m) ? " · 最新渠道已不支持" : ""
               }}</small
             >
           </div>
-          <small
-            v-if="
-              !instance.models.some(
-                (m) => models.get(m)?.allowed && !models.get(m)?.codingOnly
-              )
-            "
-            >没有本人可验证的普通模型。仅编码模型需要通过合规编码客户端验收。</small
+          <small v-if="!instance.models.some((m) => models.get(m)?.allowed)"
+            >没有本人可验证的已授权模型。</small
           >
         </details>
         <slot

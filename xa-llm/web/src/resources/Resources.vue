@@ -386,7 +386,6 @@ watch(
       :tab="tab"
       :base="base"
       :directory="directory"
-      :inventory="inv"
       :personal="personal"
       :online="!readingManaged && !!gatewayHost?.available"
       :checking="readingManaged"

@@ -49,7 +49,7 @@ def quota_key(api, run, witness, models, *, owner="root1", login=None, channel="
 
     define("model-providers", "fixture", displayName="Fixture")
     for model in models:
-        define("models", model, modelProvider="fixture", codingOnly=model in run.coding,
+        define("models", model, modelProvider="fixture",
                aliases=run.aliases.get(model, []), defaultModel=model == models[0])
     define(
         "channels",

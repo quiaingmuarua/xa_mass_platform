@@ -521,10 +521,13 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
         assert set(http("me", original_keys["issuer"])["role"]["permissions"]) == {"chat.use", "chat.members.create"}
         definitions = http("llm/supply/definitions")
         if source:
-            # Pre-V16 has Messages supply only. Require the upgraded API to return its explicit
-            # kind/protocol and preserve every original field; do not normalize the target.
+            # Map only source fields with an explicit migration. Never normalize the target.
             for model in definitions["actualModels"].values():
                 model.setdefault("kind", "chat")
+                if previous_contract < 16:
+                    # V23 retired this flag. The fixture must already grant ordinary access.
+                    was_restricted = model.pop("codingOnly", False)
+                    assert was_restricted is False
             for channel in definitions["apiProviders"].values():
                 channel.setdefault("protocol", "anthropic_messages")
         approvals = http("llm/supply/approvals")["approvals"]
@@ -690,7 +693,7 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     assert pg.sql("SELECT count(*) FROM llm.usage_calls").strip() == "5"
     assert len((d / "suppliers/responses.log").read_text().splitlines()) == baseline + 2
     check_continuity()
-    assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip() == "14"
+    assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip() == "16"
     assert pg.sql("SELECT count(*) FROM platform.credit_calendar").strip() == "1"
     if previous_contract < 12:
         assert pg.sql("SELECT count(*) FROM llm.usage_calls WHERE final_output IS NULL").strip() == "3"
@@ -708,7 +711,7 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
                 "SELECT baseline FROM platform.credit_accounts WHERE user_id='" + uid + "'").strip()).scaleb(-16)
         print("PASS V18 wallet cutover and unchanged historical balances", flush=True)
     stop_fixture()
-    old_compatibility(previous_contract >= 14)
+    old_compatibility(previous_contract >= 16)
     start_fixture()
     check_continuity()
     assert "operator" not in {r["id"] for r in http("roles")}

@@ -132,6 +132,19 @@ Set `ingress.limits` to the reviewed listener limits. The template shows the sup
 
 Keep the existing reviewed `acceptance.worker-inventory-file` for a strict upgrade. If the deployment has changed, [reconcile it against the old site](examples/xa-llm/README.md#check-a-strict-worker-inventory) before switching. A bounded read can confirm up to 999 registered identities. Scheduling and network reads use batches of at most 100.
 
+## Model library upgrade
+
+V23 requires Runtime contract 16. Review existing chat model grants before
+switching. Authorized Keys can use the same chat models from any Messages
+client and Playground. Withdraw incompatible grants on the old deployment
+before the standard offline upgrade. Keep existing IDs and channel mappings.
+Client session headers continue to provide optional Provider affinity.
+
+V22 requires Runtime contract 15. Run the standard database upgrade before
+starting this Runtime. New profile fields are optional. Existing models,
+channels and prices need no operator input. Retain both model definitions
+and profiles in the same database recovery point.
+
 ## Check Credits before switching
 
 For a first V11 upgrade keep existing groups in observation mode until funded. Before any

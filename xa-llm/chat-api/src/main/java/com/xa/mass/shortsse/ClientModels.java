@@ -23,12 +23,12 @@ final class ClientModels {
         return model != null && id.equals(model.modelId()) ? model : null;
     }
 
-    static boolean allows(ChatResources.Model model, boolean coding, Consumption.Scope scope) {
-        return model != null && denial(model, coding, scope) == null;
+    static boolean allows(ChatResources.Model model, Consumption.Scope scope) {
+        return model != null && denial(model, scope) == null;
     }
 
     // Explain the existing checks, using the same snapshot as model discovery.
-    static String denial(ChatResources.Model model, boolean coding, Consumption.Scope scope) {
+    static String denial(ChatResources.Model model, Consumption.Scope scope) {
         if (scope == null) return "key_required";
         var definition = scope.directory().actualModels().get(model.modelId());
         if (definition != null && definition.video()) return "model_not_granted";
@@ -39,6 +39,6 @@ final class ClientModels {
             return maker != null && !scope.key().assignments().containsKey(maker)
                     ? "channel_required" : "model_not_granted";
         }
-        return model.codingOnly() && !coding ? "coding_only" : null;
+        return null;
     }
 }

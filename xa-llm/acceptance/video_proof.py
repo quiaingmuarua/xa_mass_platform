@@ -275,7 +275,7 @@ def exercise(args, root, runtime, live=None):
         print("Runtime ready", runtime[2]["gitCommit"][:10], flush=True)
         change.define("model-providers", "byte", displayName="ByteDance")
         for model in models:
-            change.define("models", model, modelProvider="byte", kind="video", codingOnly=False, aliases=[])
+            change.define("models", model, modelProvider="byte", kind="video", aliases=[])
         definition = change.define(
             "channels",
             "film",
@@ -613,7 +613,7 @@ def doubao_proof(change, origin, buyer, save, stack, run, witness, official):
     local = "studio-fast"
     alias = "studio-video"
     for name in STUDIO:
-        change.define("models", name, modelProvider="byte", kind="video", codingOnly=False,
+        change.define("models", name, modelProvider="byte", kind="video",
                       aliases=[alias] if name == local else [])
     before = len(origin.creates)
     directory = change.define(

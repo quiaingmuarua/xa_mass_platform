@@ -16,6 +16,10 @@ import {
   sameMapping
 } from "../supply/definitions";
 import { shallowRef } from "vue";
+import { previewReference, seedProfiles } from "./library";
+import { mergeFacts } from "../reference/profile";
+import { referenceModel } from "../reference/pricing";
+import type { Reference } from "../reference/catalog";
 import type { Call } from "../usage/usage";
 import { createChatMock } from "../chat/mock";
 import type { ChatSource } from "../chat/source";
@@ -26,7 +30,6 @@ export interface Listing {
   id: string;
   maker: string;
   aliases: string[];
-  coding: boolean;
 }
 export interface Channel {
   anonymous?: boolean;
@@ -63,15 +66,15 @@ export interface Instance {
   credential: string;
   usage: string;
 }
-function listing(id: string, maker = "", coding = false): Listing {
-  return { id, maker, aliases: [], coding };
+function listing(id: string, maker = ""): Listing {
+  return { id, maker, aliases: [] };
 }
 const [local, lab, edge] = hosts;
 // An existing demo deployment with saved mappings, independent of the catalog picker.
 const savedRoutes = {
   "opencode-go": [
-    ["glm-5.3-coding", "Zhipu", "GLM 5.3", "glm-5.3"],
-    ["kimi-k3.1-pro-coding", "Moonshot", "Kimi K3.1 Pro", "kimi-k3.1-pro"]
+    ["glm-5.3", "Zhipu", "GLM 5.3", "glm-5.3"],
+    ["kimi-k3.1-pro", "Moonshot", "Kimi K3.1 Pro", "kimi-k3.1-pro"]
   ],
   "deepseek-direct": [
     ["deepseek-flash", "DeepSeek", "DeepSeek Flash", "deepseek-flash"],
@@ -79,7 +82,7 @@ const savedRoutes = {
   ],
   "anthropic-direct": [
     ["claude-sonnet-5-5", "Anthropic", "Claude Sonnet 5.5", "claude-sonnet-5-5"],
-    ["claude-haiku-5-5-general", "Anthropic", "Claude Haiku 5.5", "claude-haiku-5-5"],
+    ["claude-haiku-5-5", "Anthropic", "Claude Haiku 5.5", "claude-haiku-5-5"],
     ["claude-opus-5-5", "Anthropic", "Claude Opus 5.5", "claude-opus-5-5"]
   ]
 } as const;
@@ -88,9 +91,11 @@ function prepareDirectory(directory: Directory, models: Listing[]) {
     const modelMapping: Record<string, string> = {};
     for (const [id, maker, name, upstream] of savedRoutes[service.id]) {
       directory.modelProviders[maker] ??= { displayName: makers[maker].name };
-      if (!Object.hasOwn(directory.actualModels, id))
-        models.push(listing(id, maker, service.coding));
-      directory.actualModels[id] ??= { displayName: name, modelProvider: maker };
+      if (!Object.hasOwn(directory.actualModels, id)) models.push(listing(id, maker));
+      directory.actualModels[id] ??= {
+        displayName: name,
+        modelProvider: maker
+      };
       modelMapping[id] = upstream;
     }
     directory.apiProviders[service.id] = {
@@ -129,7 +134,7 @@ function initial(fleet = false, prepared = true, official = false, strict = fals
     [h, "Qwen"],
     [i, "Mistral"]
   ].map(([id, maker]) => ({
-    ...listing(id, maker, id === e || id === h),
+    ...listing(id, maker),
     aliases: id === a ? ["claude-sonnet-5"] : []
   }));
   const channels: Channel[] = [];
@@ -248,21 +253,16 @@ function initial(fleet = false, prepared = true, official = false, strict = fals
       models.filter((m) => m.maker).map((m) => [m.maker, { displayName: m.maker }])
     ),
     actualModels: Object.fromEntries(
-      models.map((m) => [m.id, { modelProvider: m.maker || undefined }])
+      models.map((m) => [
+        m.id,
+        {
+          modelProvider: m.maker || undefined,
+          aliases: m.aliases
+        }
+      ])
     ),
     apiProviders: {}
   };
-  const labels = new Map([
-    [f, "Gemini 3.1 Flash Lite"],
-    [g, "Claude Haiku 4.5"],
-    [e, "Claude Haiku 5.5"],
-    [h, "Qwen Coder"],
-    [a, "DeepSeek Flash"],
-    [b, "DeepSeek Pro"],
-    [c, "Qwen 3 1.7B"],
-    [d, "Qwen 3 0.6B"]
-  ]);
-  for (const [model, name] of labels) directory.actualModels[model].displayName = name;
   if (prepared) prepareDirectory(directory, models);
   for (const route of channels) {
     for (const key of Object.keys(route.mapping)) {
@@ -298,7 +298,6 @@ function initial(fleet = false, prepared = true, official = false, strict = fals
     models.push(listing(model, "ByteDance"));
     directory.modelProviders.ByteDance = { displayName: "ByteDance" };
     directory.actualModels[model] = {
-      displayName: "Seedance 2.0 Fast",
       modelProvider: "ByteDance",
       kind: "video"
     };
@@ -366,20 +365,45 @@ function initial(fleet = false, prepared = true, official = false, strict = fals
     )!;
     changed.checkedCount = 1;
   }
-  return { models, channels, instances, defaultModel: a, directory, strict };
+  const state = { models, channels, instances, defaultModel: a, directory, strict };
+  seedProfiles(directory);
+  connectDemoQwen(state);
+  return state;
 }
 export type Declarations = ReturnType<typeof initial>;
+
+// The two seeded edge-node accounts use the anonymous Host-local definition.
+// Older tab snapshots have the same mapping but lack the adopted reference.
+function connectDemoQwen({ channels, instances, directory }: Declarations) {
+  const route = channels.find((c) => c.host === edge && c.id === "local-qwen");
+  const def = directory.apiProviders["local-qwen"];
+  if (
+    !route ||
+    route.definitionId ||
+    route.endpoint !== "https://local-qwen.example.com/v1/messages" ||
+    def?.addressMode !== "host" ||
+    def.authentication !== "none" ||
+    def.definitionRevision !== 1 ||
+    !sameMapping(route.mapping, def.modelMapping)
+  )
+    return;
+  route.definitionId = route.id;
+  route.definitionRevision = def.definitionRevision;
+  route.anonymous = true;
+  for (const p of instances)
+    if (p.host === route.host && p.channel === route.id) p.credential = "";
+}
 export function workerId(p: Instance, ordinal: number) {
   return p.workerPrefix + String(ordinal).padStart(5, "0");
 }
-export function catalogOf(data: Declarations, manager: boolean) {
+export function catalogOf(data: Declarations, manager: boolean, reference?: Reference) {
   const active = data.models;
   const models = active.map((m) => m.id),
     videoModels = active
       .filter((m) => data.directory.actualModels[m.id]?.kind === "video")
       .map((m) => m.id),
     playgroundModels = active
-      .filter((m) => !m.coding && !videoModels.includes(m.id))
+      .filter((m) => !videoModels.includes(m.id))
       .map((m) => m.id);
   return {
     models,
@@ -402,6 +426,18 @@ export function catalogOf(data: Declarations, manager: boolean) {
         const value = data.directory.actualModels[m.id];
         const maker = value ? value.modelProvider : m.maker;
         return maker ? [[m.id, maker]] : [];
+      })
+    ),
+    modelProfiles: Object.fromEntries(
+      active.flatMap(({ id }) => {
+        const m = data.directory.actualModels[id];
+        const facts = mergeFacts(
+          m?.profile,
+          m?.kind === "video"
+            ? undefined
+            : referenceModel(reference, m?.modelProvider, id)
+        );
+        return Object.keys(facts).length ? [[id, facts]] : [];
       })
     ),
     modelDisplayNames: Object.fromEntries(
@@ -522,10 +558,10 @@ export function createDemo({ prepared = true, official = false, strict = false }
       state.instances = state.instances.filter((p) => p.host !== local);
       if (!prepared)
         state.models.push(
-          listing("glm-5.3-coding", "Zhipu", true),
-          listing("kimi-k3.1-pro-coding", "Moonshot", true)
+          listing("glm-5.3", "Zhipu"),
+          listing("kimi-k3.1-pro", "Moonshot")
         );
-      state.models.push(listing("flash-coding", "", true));
+      state.models.push(listing("flash-extra"));
     }
     data.value = state;
     records.value = empty === true ? [] : history(data.value);
@@ -675,11 +711,12 @@ export function createDemo({ prepared = true, official = false, strict = false }
     const personalMode = strict || groupUsers.some((u) => u.id === userId);
     return {
       catalog: async () => {
+        const reference = await previewReference();
         // Keep the administrator's deployment catalog for supply configuration.
         const state = data.value;
         if (!personalMode || manager)
           return {
-            ...catalogOf(state, canCreateMembers),
+            ...catalogOf(state, canCreateMembers, reference),
             requireQualifiedChannels: strict,
             consumptionEnabled: personalMode || undefined
           };
@@ -688,7 +725,8 @@ export function createDemo({ prepared = true, official = false, strict = false }
         );
         const visible = catalogOf(
           { ...state, models: state.models.filter((m) => allowed.has(m.id)) },
-          false
+          false,
+          reference
         );
         return {
           ...visible,
@@ -713,7 +751,8 @@ export function createDemo({ prepared = true, official = false, strict = false }
         const startedAt = Date.now(),
           run = epoch;
         const listing = data.value.models.find((m) => m.id === model);
-        if (!listing || listing.coding) throw new Error("当前模型未开放试用");
+        if (!listing || data.value.directory.actualModels[model]?.kind === "video")
+          throw new Error("当前模型无法在 Playground 中对话");
         const key = personal.get(userId)?.find((k) => k.keyId === keyId);
         const maker =
           data.value.directory.actualModels[model]?.modelProvider ?? undefined;
@@ -1066,11 +1105,17 @@ export function createDemo({ prepared = true, official = false, strict = false }
     kind: keyof Pick<Directory, "actualModels" | "modelProviders" | "apiProviders">,
     id: string,
     values: Record<string, unknown>,
-    revision: number,
-    coding = false
+    revision: number
   ) {
     const d = data.value.directory;
     if (revision !== d.revision) throw new SupplyFailure("revision_conflict");
+    if (
+      kind !== "apiProviders" &&
+      Object.hasOwn(d[kind], id) &&
+      (values.profileRevision ?? 0) !== (d.profileRevision ?? 0)
+    )
+      throw new SupplyFailure("revision_conflict");
+    delete values.profileRevision;
     if (kind === "apiProviders") {
       const was = d.apiProviders[id];
       if (
@@ -1110,10 +1155,9 @@ export function createDemo({ prepared = true, official = false, strict = false }
         (prior?.maker && prior.maker !== maker)
       )
         throw new SupplyFailure("model_provider_locked");
-      if (prior && d.actualModels[id].kind === "video") values.kind = "video";
-      const m = prior ? { ...prior } : listing(id, maker, coding);
+      if (prior && d.actualModels[id]?.kind === "video") values.kind = "video";
+      const m = prior ? { ...prior } : listing(id, maker);
       m.maker = maker;
-      if (typeof values.codingOnly === "boolean") m.coding = values.codingOnly;
       if (Array.isArray(values.aliases)) m.aliases = values.aliases;
       state = changeListing(
         state,
@@ -1123,13 +1167,27 @@ export function createDemo({ prepared = true, official = false, strict = false }
       );
       if (values.defaultModel === false && state.defaultModel === id)
         state = { ...state, defaultModel: "" };
-      values = { ...values, codingOnly: m.coding, aliases: m.aliases };
+      values = {
+        ...values,
+        aliases: m.aliases,
+        profile: d.actualModels[id]?.profile
+      };
       delete values.defaultModel;
     }
+    const was = d.actualModels[id];
+    const existing = kind !== "apiProviders" && Object.hasOwn(d[kind], id);
+    const access =
+      !existing ||
+      (kind === "actualModels" &&
+        (was.modelProvider !== values.modelProvider ||
+          JSON.stringify(was.aliases ?? []) !== JSON.stringify(values.aliases) ||
+          data.value.defaultModel !== state.defaultModel));
+    const renamed = existing && d[kind][id].displayName !== values.displayName;
     const directory = directorySchema.parse({
       ...d,
       defaultModel: state.defaultModel,
-      revision: d.revision + 1,
+      revision: d.revision + Number(access),
+      profileRevision: (d.profileRevision ?? 0) + Number(renamed),
       [kind]: { ...d[kind], [id]: values }
     });
     data.value = { ...state, directory };
@@ -1380,6 +1438,20 @@ export function createDemo({ prepared = true, official = false, strict = false }
     };
   }
   function restore(previous: ReturnType<typeof snapshot>) {
+    // Project saved mock entries onto today's shape before strict transport validation.
+    const models = previous.data.directory.actualModels;
+    for (const [
+      id,
+      { modelProvider, displayName, aliases, kind, profile }
+    ] of Object.entries(models))
+      models[id] = { modelProvider, displayName, aliases, kind, profile };
+    previous.data.models = previous.data.models.map(({ id, maker, aliases }) => ({
+      id,
+      maker,
+      aliases
+    }));
+    seedProfiles(previous.data.directory);
+    connectDemoQwen(previous.data);
     data.value = previous.data;
     groups.restore(previous.groups);
     personal.clear();

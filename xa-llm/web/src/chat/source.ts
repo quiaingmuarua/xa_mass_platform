@@ -1,3 +1,4 @@
+import { profileSchema, fitsKind, type Profile } from "../shared/modelProfile";
 import { accessReasons } from "../shared/api";
 import { expireLogin, recheckLogin } from "../identity";
 import {
@@ -17,6 +18,7 @@ export interface ChatCatalog {
   canCreateMembers?: boolean;
   aliases?: Record<string, string[]>;
   desktopAliases?: Record<string, string[]>;
+  modelProfiles?: Record<string, Profile>;
   modelProviders?: Record<string, string>;
   modelDisplayNames?: Record<string, string>;
   providerDisplayNames?: Record<string, string>;
@@ -92,7 +94,7 @@ export async function readReply(
     const hint =
       code && Object.hasOwn(accessReasons, code)
         ? accessReasons[code]
-        : "请求被拒绝，请核对模型资格、客户端用途和个人 Key 的渠道分配。";
+        : "请求被拒绝，请核对模型资格和个人 Key 的渠道分配。";
     throw new Error("HTTP 403 · " + hint);
   }
   if (!response.ok) {
@@ -211,6 +213,7 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         desktopAliases,
         modelProviders,
         modelDisplayNames,
+        modelProfiles,
         providerDisplayNames,
         canCreateMembers
       } = await response.json();
@@ -236,6 +239,18 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
                 typeof maker === "string" &&
                 /^[a-zA-Z0-9_-]{1,64}$/.test(maker)
             ))) ||
+        (modelProfiles !== undefined &&
+          (!modelProfiles ||
+            typeof modelProfiles !== "object" ||
+            Array.isArray(modelProfiles) ||
+            !Object.entries(modelProfiles).every(([id, value]) => {
+              const parsed = profileSchema.safeParse(value);
+              return (
+                models.includes(id) &&
+                parsed.success &&
+                fitsKind(parsed.data, !!videoModels?.includes(id))
+              );
+            }))) ||
         [modelDisplayNames, providerDisplayNames].some(
           (values, i) =>
             values !== undefined &&
@@ -283,6 +298,7 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         desktopAliases,
         modelProviders,
         modelDisplayNames,
+        modelProfiles,
         providerDisplayNames,
         ...(canCreateMembers === true
           ? {

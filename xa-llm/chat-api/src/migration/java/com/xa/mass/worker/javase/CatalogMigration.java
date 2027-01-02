@@ -41,7 +41,7 @@ public final class CatalogMigration {
         var fixes = manifest.getAsJsonObject("model-providers");
         for (var item : manifest.getAsJsonArray("models")) {
             var model = item.getAsJsonObject();
-            require(Set.of("id", "allowed-user-ids", "coding-only", "aliases", "model-provider", "refill-count")
+            require(Set.of("id", "allowed-user-ids", "aliases", "model-provider", "refill-count")
                     .containsAll(model.keySet()), "Unknown static model field");
             var id = model.get("id").getAsString();
             require(!access.containsKey(id), "Duplicate static model");
@@ -61,9 +61,6 @@ public final class CatalogMigration {
                         "Conflicting static and registered provider for " + id);
                 target.add("modelProvider", model.get("model-provider"));
             }
-            if (model.has("coding-only"))
-                require(model.getAsJsonPrimitive("coding-only").isBoolean(), "Expected a boolean coding-only flag");
-            target.addProperty("codingOnly", model.has("coding-only") && model.get("coding-only").getAsBoolean());
             target.add("aliases", model.has("aliases") ? model.get("aliases") : JSON.toJsonTree(List.of()));
         }
         for (String id : models.keySet()) {
@@ -71,7 +68,6 @@ public final class CatalogMigration {
             if (id.contains("/")) review.add(id + " (preserved literal ID)");
             if (!access.containsKey(id)) {
                 review.add(id + " (previously unlisted, no automatic grant)");
-                target.addProperty("codingOnly", false);
                 target.add("aliases", JSON.toJsonTree(List.of()));
             }
             if (fixes != null && fixes.has(id)) {

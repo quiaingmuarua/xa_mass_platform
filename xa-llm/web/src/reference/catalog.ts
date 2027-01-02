@@ -126,7 +126,6 @@ export function indexSnapshot(data: Snapshot) {
   for (const item of models.values()) {
     hint(item.id, item.maker, item.name);
     hint(item.canonical, item.maker, item.name);
-    hint(item.id + "-coding", item.maker, item.name);
   }
   return {
     models,
@@ -177,13 +176,11 @@ export function localIndex(directory: Directory, catalog: Model[]) {
   const aliases = new Set(catalog.flatMap((m) => m.aliases ?? []));
   const local = new Set([...Object.keys(directory.actualModels), ...published.keys()]);
   function identities(m: Standard) {
-    return [
-      ...new Set([m.id, m.id + "-coding", m.canonical, m.canonical + "-coding"])
-    ].filter((k) => local.has(k));
+    return [...new Set([m.id, m.canonical])].filter((k) => local.has(k));
   }
-  function prepare(m: Standard, upstream: string, coding: boolean) {
+  function prepare(m: Standard, upstream: string) {
     const related = identities(m);
-    const actual = m.id + (coding ? "-coding" : "");
+    const actual = m.id;
     const target = published.get(actual);
     const owner = directory.actualModels[actual]?.modelProvider;
     let issue = "";
@@ -200,15 +197,7 @@ export function localIndex(directory: Directory, catalog: Model[]) {
       (target?.modelProvider && target.modelProvider !== m.maker)
     )
       issue = "厂商归属不同";
-    else if (target && target.codingOnly !== coding) issue = "模型用途不同";
-    else if (
-      related.some(
-        (id) =>
-          id !== actual &&
-          (!published.has(id) || published.get(id)?.codingOnly === coding)
-      )
-    )
-      issue = "请核对本地型号";
+    else if (related.some((id) => id !== actual)) issue = "请核对本地型号";
     const row: Pair = {
       actual: issue ? "" : actual,
       upstream,
@@ -268,7 +257,7 @@ export function magpieResolver(
           ? ref?.providers.get("google")?.get(part.slice(7))
           : undefined;
     if (item?.model && !existing) {
-      const { row } = local.prepare(item.model, upstream, false);
+      const { row } = local.prepare(item.model, upstream);
       return row;
     }
     // Unknown providers need an explicit choice even when the suffix resembles a deployed model.
@@ -293,7 +282,7 @@ export function modelChoices(
   type Option = {
     id: string;
     name: string;
-    coding: boolean;
+
     standard?: Standard;
     reason?: string;
   };
@@ -313,7 +302,7 @@ export function modelChoices(
             : registered
               ? "已登记"
               : undefined;
-    result.set(o.id, { ...o, reason, coding: published?.codingOnly ?? o.coding });
+    result.set(o.id, { ...o, reason });
   }
   for (const m of db?.byMaker.get(owner) ?? []) {
     const ids = index.identities(m);
@@ -322,17 +311,15 @@ export function modelChoices(
         add({
           id,
           name: m.name,
-          coding: index.published.get(id)?.codingOnly ?? false,
           standard: m
         });
-    } else add({ id: m.id, name: m.name, coding: false, standard: m });
+    } else add({ id: m.id, name: m.name, standard: m });
   }
   for (const m of catalog)
     if (m.modelProvider === owner)
       add({
         id: m.modelId,
-        name: directory.actualModels[m.modelId]?.displayName || m.modelId,
-        coding: m.codingOnly
+        name: directory.actualModels[m.modelId]?.displayName || m.modelId
       });
   return [...result.values()];
 }

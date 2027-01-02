@@ -104,6 +104,10 @@ def check(*, migrating_from=None):
                     floor = 13
                 elif floor == 13 and row[1:4] == ["21", "SQL", "V21__video_settlement.sql"]:
                     floor = 14
+                elif floor == 14 and row[1:4] == ["22", "SQL", "V22__llm_model_profiles.sql"]:
+                    floor = 15
+                elif floor == 15 and row[1:4] == ["23", "SQL", "V23__unify_model_access.sql"]:
+                    floor = 16
             compatible = floor == result["minimumRuntimeContract"]
             confirmed = (
                 not result["running"] and not old["running"] and old["ready"]

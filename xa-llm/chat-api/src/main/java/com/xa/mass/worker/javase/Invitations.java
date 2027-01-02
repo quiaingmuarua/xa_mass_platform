@@ -130,7 +130,7 @@ public final class Invitations {
                     var actual=definitions.actualModels().get(model.getKey());
                     if (actual==null) continue;
                     models.add(model.getKey());
-                    if (!actual.codingOnly()) {
+                    if (!actual.video()) {
                         playground=true;
                         if (!group.chargeCredits() || group.channels().get(channel.getKey()).units()==0
                                 || free.test(model.getValue(),model.getKey())) freeChat=true;

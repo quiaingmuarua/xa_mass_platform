@@ -201,8 +201,8 @@ public class ChatScenarioConfiguration {
     @Bean ModelController modelController(ChatChannel channel, UserDirectory directory,
                                           java.util.Optional<SupplySummary> supply,
                                           java.util.Optional<ManagedBuiltInChatHost> managed,
-                                          java.util.Optional<SupplyDefinitions> definitions) {
-        return new ModelController(channel, directory, managed.isPresent() ? managed.get()::effective : () -> supply, definitions);
+                                          java.util.Optional<SupplyDefinitions> definitions, ModelReference reference) {
+        return new ModelController(channel, directory, managed.isPresent() ? managed.get()::effective : () -> supply, definitions, reference);
     }
 
     @Bean OfficialQuotas officialQuotas(java.util.Optional<SupplyPolicy> policy) {

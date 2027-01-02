@@ -162,7 +162,7 @@ onMounted(() => {
           <p>
             {{
               plan?.playground
-                ? "创建一把个人 Key，即可进入 Playground 试用模型。"
+                ? "创建一把个人 Key，即可在 Playground 开始对话。"
                 : "创建个人 Key 后，请按照接入指引配置编程客户端。"
             }}
           </p>

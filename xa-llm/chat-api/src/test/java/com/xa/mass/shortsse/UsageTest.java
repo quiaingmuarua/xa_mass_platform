@@ -16,8 +16,8 @@ class UsageTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private final InMemoryCallObserver memory = new InMemoryCallObserver();
     private final ChatResources resources = ChatResources.declare("model", List.of(
-            new ChatResources.Declaration("model", false, List.of("alias")),
-            new ChatResources.Declaration("secret", false, null)), 32, 64, 60000);
+            new ChatResources.Declaration("model", List.of("alias")),
+            new ChatResources.Declaration("secret", null)), 32, 64, 60000);
     private final ChatChannel channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, true);
     private final UsageController api = new UsageController(channel, memory);
 

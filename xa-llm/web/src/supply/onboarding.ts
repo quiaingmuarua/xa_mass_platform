@@ -39,14 +39,12 @@ export type Pair = {
 export type Registration = {
   id: string;
   maker: string;
-  update: boolean;
   displayName?: string;
 };
 export function inspect(
   pairs: Pair[],
   directory: Directory,
   catalog: Model[],
-  coding: boolean,
   personal: boolean
 ) {
   const makers = new Map<string, string>(),
@@ -55,7 +53,6 @@ export function inspect(
   const aliases = new Set(catalog.flatMap((m) => m.aliases ?? []));
   const mapping = Object.fromEntries(pairs.map((p) => [p.actual, p.upstream]));
   const problems = new Set<string>();
-  const unpublished = new Set<string>();
   if (Object.keys(mapping).length !== pairs.length)
     problems.add("同一实际模型只能映射一次");
   if (!validMapping(mapping))
@@ -65,9 +62,6 @@ export function inspect(
     if (!id) continue;
     const model = catalogById.get(id);
     if (aliases.has(id)) problems.add(id + " 是客户端别名，请使用实际模型 ID");
-    if (!model) unpublished.add(id);
-    else if (coding && !model.codingOnly)
-      problems.add(id + " 用于普通请求，请改选独立的仅编码模型 ID");
     const registered = Object.hasOwn(directory.actualModels, id)
       ? directory.actualModels[id]
       : undefined;
@@ -94,9 +88,8 @@ export function inspect(
       models.set(id, {
         id,
         maker,
-        update: !!registered,
         displayName: registered?.displayName ?? p.displayName
       });
   }
-  return { makers, models, mapping, unpublished, problems: [...problems] };
+  return { makers, models, mapping, problems: [...problems] };
 }

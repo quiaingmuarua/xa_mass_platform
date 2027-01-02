@@ -87,7 +87,7 @@ export function workspaceNavigation(
     }
     return links;
   }
-  add("models", "模型", Box);
+  add("models", "模型广场", Box);
   add("chat", "Playground", ChatLineRound);
   if (access.consumption) add("keys", "个人 API Key", Key);
   add("usage", "使用情况", Histogram);

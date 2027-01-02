@@ -29,7 +29,7 @@ const options = computed(() => {
   for (const item of source.value?.values() ?? []) {
     const model = item.model;
     const { row, issue } = model
-      ? local.value.prepare(model, item.upstream, props.preset.coding)
+      ? local.value.prepare(model, item.upstream)
       : {
           row: { actual: "", maker: "", makerName: "", upstream: item.upstream },
           issue: "缺少标准关联"
@@ -99,8 +99,6 @@ function state(item: (typeof options.value)[number]) {
   const id = actual(item.row);
   if (!selected(item.row.upstream) && item.issue) return item.issue;
   if (!id) return "需核对实际 ID";
-  const published = local.value.published.get(id);
-  if (published) return published.codingOnly ? "已登记 · 仅编码" : "已登记";
   return local.value.local.has(id) ? "已登记" : "待登记";
 }
 function toggle(items: typeof options.value, remove: boolean) {
@@ -254,9 +252,6 @@ function toggle(items: typeof options.value, remove: boolean) {
           }}
         </p>
       </div>
-      <small v-if="preset.coding"
-        >仅限编码客户端，需保留会话标识。请使用独立的仅编码模型 ID。</small
-      >
       <small
         >按订阅实际范围选择。相同标准型号的多个出口请单独选定。当前
         {{ rows.filter((r) => r.actual || r.upstream).length }} / 100 条。</small

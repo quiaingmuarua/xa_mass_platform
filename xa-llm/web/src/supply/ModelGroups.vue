@@ -2,16 +2,16 @@
 import { computed, ref, watch } from "vue";
 
 import { ArrowDown, ArrowRight, Plus } from "@element-plus/icons-vue";
-import { priceMatch } from "../reference/pricing";
-import { trim } from "../shared/pricing";
-import { useReference } from "../reference/catalog";
+import { useModelProfile } from "../reference/profile";
+import MakerMark from "../reference/MakerMark.vue";
+import ModelStats from "../reference/ModelStats.vue";
+import ModelTags from "../reference/ModelTags.vue";
 import { resourceLink } from "../pages";
-import type { Inventory } from "../resources/inventory";
 import type { Directory } from "./definitions";
-const { snapshot } = useReference();
+const profile = useModelProfile(true);
 const props = defineProps<{
   directory: Directory;
-  inventory: Inventory;
+  kindFilter: string;
   byMaker: Map<string, string[]>;
   search: string;
   filter: string;
@@ -21,43 +21,57 @@ const props = defineProps<{
 defineEmits<{ add: [maker: string] }>();
 const folded = ref(new Set<string>());
 watch(
-  () => [props.search, props.filter, props.priceFilter],
+  () => [props.search, props.filter, props.priceFilter, props.kindFilter],
   () => folded.value.clear()
 );
 function toggle(id: string) {
   if (folded.value.has(id)) folded.value.delete(id);
   else folded.value.add(id);
 }
-const facts = computed(
-  () =>
-    new Map(
-      Object.entries(props.directory.actualModels).map(([id, m]) => {
-        return [id, priceMatch(snapshot.value, m.modelProvider, id)];
-      })
-    )
-);
 const groups = computed(() => {
   const q = props.search.toLowerCase();
-  const matches = (id: string, name?: string | null) =>
-    id.toLowerCase().includes(q) || name?.toLowerCase().includes(q);
-  const ids = Object.keys(props.directory.modelProviders);
-  if (props.byMaker.has("")) ids.push("");
-  return ids.flatMap((id) => {
+  return Array.from(props.byMaker).flatMap(([id, all]) => {
     if (props.filter && props.filter !== (id || "@none")) return [];
     const title = id ? props.directory.modelProviders[id].displayName : "未归属厂商";
-    const groupMatch = matches(id, title);
-    const all = props.byMaker.get(id) ?? [];
-    const models = all.filter((key) => {
+    const groupMatch = [id, title].some((v) => v.toLowerCase().includes(q));
+    const models = all.flatMap((key) => {
+      const model = props.directory.actualModels[key];
+      const video = model.kind === "video";
+      const card = profile(key, model.modelProvider, video, undefined, model.profile);
       if (
         props.priceFilter &&
-        props.priceFilter !== (facts.value.get(key)?.status ?? "missing")
+        (video || props.priceFilter !== (card.status ?? "missing"))
       )
-        return false;
-      if (!groupMatch && !matches(key, props.directory.actualModels[key].displayName))
-        return false;
-      return true;
+        return [];
+      switch (props.kindFilter) {
+        case "chat":
+          if (video) return [];
+          break;
+        case "video":
+          if (!video) return [];
+          break;
+        case "incomplete":
+          if (card.specs.every(([, value]) => value)) return [];
+          break;
+      }
+      if (
+        !groupMatch &&
+        ![
+          key,
+          model.displayName,
+          ...card.tags,
+          card.facts.family,
+          ...(model.aliases ?? [])
+        ].some((v) => v?.toLowerCase().includes(q))
+      )
+        return [];
+      return [{ key, model, card }];
     });
-    if (!models.length && (all.length || !groupMatch)) return [];
+    if (
+      !models.length &&
+      (all.length || !groupMatch || props.priceFilter || props.kindFilter)
+    )
+      return [];
     return [{ id, title, models, total: all.length }];
   });
 });
@@ -78,6 +92,7 @@ const groups = computed(() => {
           @click="toggle(group.id)"
         >
           <ArrowDown />
+          <MakerMark :maker="group.id" />
           <b>{{ group.title }}</b>
           <code v-if="group.id && group.id !== group.title">{{ group.id }}</code>
           <span
@@ -106,45 +121,24 @@ const groups = computed(() => {
       </header>
       <template v-if="!folded.has(group.id)">
         <p v-if="!group.total" class="none">尚未登记模型</p>
-        <div v-for="key in group.models" :key="key" class="model-row">
+        <div v-for="{ key, model, card } in group.models" :key="key" class="model-row">
           <router-link
             class="model"
             :to="resourceLink('actual-models', undefined, key)"
           >
-            <div>
-              <b>{{ directory.actualModels[key].displayName || key }}</b>
-              <code
-                v-if="
-                  directory.actualModels[key].displayName &&
-                  directory.actualModels[key].displayName !== key
-                "
-                >{{ key }}</code
-              >
-              <small v-if="facts.get(key)?.model" class="specs">
-                上下文
-                {{ facts.get(key)?.model?.context?.toLocaleString() ?? "未知" }} ·
-                {{ facts.get(key)?.model?.images ? "文本、图片" : "文本" }}
-              </small>
+            <div class="model-title">
+              <b>{{ model.displayName || key }}</b>
+              <small v-if="key === defaultId">默认</small>
+              <code v-if="model.displayName && model.displayName !== key">{{
+                key
+              }}</code>
             </div>
-            <span
-              >{{ directory.actualModels[key].codingOnly ? "仅编码" : "通用" }}
-              {{ key === defaultId ? "· 默认" : "" }}</span
-            >
+            <div class="kind">
+              <ModelTags :tags="card.tags" brief />
+            </div>
+            <ModelStats :profile="card" library />
             <ArrowRight />
           </router-link>
-          <span class="price-cell">
-            <template v-if="facts.get(key)?.rates"
-              >${{ trim(facts.get(key)!.rates!.input) }} / ${{
-                trim(facts.get(key)!.rates!.output)
-              }}<small class="specs">{{
-                facts.get(key)?.status === "official" ? "官方请求名匹配" : "型号匹配"
-              }}</small></template
-            >
-            <template v-else-if="facts.get(key)?.status === 'ambiguous'"
-              >需核对参考身份</template
-            >
-            <template v-else>{{ snapshot ? "暂无参考价" : "—" }}</template>
-          </span>
         </div>
       </template>
     </section>
@@ -153,185 +147,151 @@ const groups = computed(() => {
 </template>
 <style scoped>
 .maker-list {
-  overflow: hidden;
-  min-width: 0;
+  container-type: inline-size;
 }
-.maker-section + .maker-section,
-.model-row {
-  border-top: 1px solid var(--rv-border);
+.maker-section + .maker-section {
+  border-top: 1px solid var(--rv-border-strong);
 }
-header,
+.maker-section header,
 .toggle,
-.add {
+.maker-section .add,
+.kind {
   display: flex;
   align-items: center;
   gap: 10px;
 }
-header {
-  background: var(--rv-bg);
-  padding: 0 18px;
-  gap: 20px;
-}
-header .llm-text {
-  flex: none;
-  font-size: 13px;
-  text-decoration: none;
-}
-.add {
-  gap: 4px;
+.maker-section header {
+  padding: 10px 18px;
+  background: color-mix(in srgb, var(--rv-bg) 80%, var(--rv-surface));
+  gap: 18px;
+  flex-wrap: wrap;
 }
 .toggle {
-  min-width: 0;
-  flex: 1;
-  cursor: pointer;
-  border: 0;
+  --mark-size: 30px;
   background: none;
-  color: var(--rv-text);
-  font: inherit;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  flex: 1;
+  min-width: 0;
   text-align: left;
-  min-height: 50px;
-  padding: 10px 0;
-  overflow-wrap: anywhere;
+  font: inherit;
+}
+.toggle b {
+  font-weight: 620;
+}
+.toggle > span:last-child,
+.toggle code,
+.model-title code,
+.none {
+  font-size: 12px;
+  color: var(--rv-text-secondary);
+}
+.toggle > span:last-child {
+  flex: none;
+}
+.maker-section svg {
+  width: 14px;
+  flex: none;
+  color: var(--rv-text-secondary);
 }
 .toggle[aria-expanded="false"] svg {
   transform: rotate(-90deg);
 }
-svg {
-  width: 15px;
-  flex: none;
+.maker-section .add {
+  gap: 4px;
 }
-.toggle span {
-  white-space: nowrap;
+.add svg {
+  color: inherit;
 }
-.model-row {
-  display: flex;
+.maker-section .model {
+  display: grid;
   align-items: center;
-  padding-right: 18px;
-}
-.specs {
-  display: block;
-  margin-top: 4px;
-  color: var(--rv-text-secondary);
-}
-.price-cell {
-  min-width: 108px;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  white-space: normal;
-  text-align: end;
-}
-@media (max-width: 760px) {
-  .model-row {
-    flex-wrap: wrap;
-  }
-  .price-cell {
-    padding: 0 12px 12px;
-    text-align: left;
-  }
-}
-.model-switch {
-  flex: none;
-  position: relative;
-  width: 40px;
-  height: 36px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  cursor: pointer;
-}
-.model-switch::before,
-.model-switch::after {
-  content: "";
-  position: absolute;
-  border-radius: 12px;
-}
-.model-switch::before {
-  inset: 8px 2px;
-  background: var(--rv-text-secondary);
-}
-.model-switch::after {
-  inset: 11px auto 11px 5px;
-  width: 14px;
-  background: white;
-}
-.model-switch[aria-checked="true"]::before {
-  background: var(--rv-primary);
-}
-.model-switch[aria-checked="true"]::after {
-  transform: translateX(16px);
-}
-.model-switch:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-.model {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  min-height: 48px;
-  padding: 10px 18px 10px 43px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(300px, 1.6fr) 16px;
+  padding: 14px 20px 14px 44px;
+  gap: 18px;
+  border-top: 1px solid var(--rv-border);
   color: var(--rv-text);
+  font-weight: normal;
+}
+.maker-section .model:hover {
   text-decoration: none;
-  overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--rv-primary-soft) 42%, var(--rv-surface));
 }
-span,
-code,
-.none,
-.model svg {
-  font-size: 13px;
-  color: var(--rv-text-secondary);
-}
-code {
-  display: block;
-  font-size: 12px;
-}
-.model > div {
-  flex: 1;
-  min-width: 0;
-}
-.model span {
-  white-space: nowrap;
-}
-.model b {
-  font-weight: 500;
-}
-.model-row:hover,
-.model-row:focus-within {
-  background: var(--rv-primary-soft);
-}
-.model:hover b,
-.toggle:hover b {
+.maker-section .model:hover b,
+.maker-section .model:hover svg {
   color: var(--rv-primary);
 }
-.none {
-  padding: 12px 43px;
-  margin: 0;
+.model-title b {
+  font-size: 15px;
+  font-weight: 610;
+  letter-spacing: -0.02em;
 }
-@media (max-width: 760px) {
-  header {
-    padding: 0 12px 10px;
-    gap: 12px;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    row-gap: 0;
+.model-title small {
+  color: var(--rv-primary);
+  font-size: 12px;
+  margin-left: 6px;
+}
+.model-title code {
+  display: block;
+  margin-top: 5px;
+}
+.kind {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.none {
+  padding-left: 44px;
+}
+@container (max-width:920px) {
+  .maker-section .model {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 1fr) 14px;
+    gap: 8px 18px;
+    padding-left: 20px;
+  }
+  .kind {
+    grid-column: 1;
+  }
+  .model-stats {
+    grid-column: 2;
+    grid-row: 1/3;
+  }
+  .model > svg {
+    grid-column: 3;
+    grid-row: 1/3;
+  }
+}
+@container (max-width:610px) {
+  .maker-section header {
+    gap: 8px;
+    padding: 10px 12px;
   }
   .toggle {
-    flex-basis: 100%;
-    flex-wrap: wrap;
     gap: 6px;
   }
-  .toggle span {
-    margin-left: auto;
+  .toggle code,
+  .maker-section header a {
+    display: none;
   }
-  .model-row {
-    padding-right: 12px;
+  .toggle b {
+    font-size: 13px;
   }
-  .model {
-    padding: 10px 12px;
-    gap: 6px;
+  .maker-section .model {
+    grid-template-columns: minmax(0, 1fr) 14px;
+    padding: 14px;
+    gap: 10px;
+  }
+  .model > svg {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .kind {
+    grid-column: 1/-1;
+  }
+  .model-stats {
+    grid-column: 1/-1;
+    grid-row: auto;
   }
 }
 </style>

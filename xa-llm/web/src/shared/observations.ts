@@ -86,8 +86,7 @@ export const configurationSchema = z
         queryFunction: name,
         target: z.record(name, z.array(name).min(1)),
         allowed: z.boolean(),
-        restricted: z.boolean(),
-        codingOnly: z.boolean()
+        restricted: z.boolean()
       })
     )
   })

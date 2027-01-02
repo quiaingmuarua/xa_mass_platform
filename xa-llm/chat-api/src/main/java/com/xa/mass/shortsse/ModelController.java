@@ -9,6 +9,7 @@ import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.worker.javase.SupplySummary;
 import com.xa.mass.worker.javase.SupplyDefinitions;
+import com.xa.mass.worker.javase.ModelProfile;
 import java.util.Optional;
 import com.xa.mass.server.task.access.TaskCaller;
 import io.swagger.v3.oas.annotations.Operation;
@@ -37,6 +38,7 @@ public final class ModelController {
                           @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, List<String>> aliases,
                           @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, String> modelProviders,
                           @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, String> modelDisplayNames,
+                          @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, ModelProfile> modelProfiles,
                           @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, String> providerDisplayNames,
                           @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean canCreateMembers,
                           @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean consumptionEnabled,
@@ -54,7 +56,7 @@ public final class ModelController {
     public record ModelPage(List<ModelInfo> data, @JsonProperty("has_more") boolean hasMore,
                             @JsonProperty("first_id") String firstId, @JsonProperty("last_id") String lastId) {}
     public record ModelView(String modelId, String queryFunction, java.util.Map<String, List<String>> target,
-                            boolean restricted, boolean codingOnly, boolean allowed,
+                            boolean restricted, boolean allowed,
                             @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> aliases,
                             @JsonInclude(JsonInclude.Include.NON_NULL) String modelProvider,
                             @JsonInclude(JsonInclude.Include.NON_NULL) String configuredModelProvider) {}
@@ -94,6 +96,7 @@ public final class ModelController {
     }
 
     private final ChatChannel channel;
+    private final ModelReference reference;
     private final Optional<SupplyDefinitions> definitions;
 
     private final UserDirectory directory;
@@ -106,6 +109,12 @@ public final class ModelController {
 
     ModelController(ChatChannel channel, UserDirectory directory, java.util.function.Supplier<Optional<SupplySummary>> supply,
                     Optional<SupplyDefinitions> definitions) {
+        this(channel, directory, supply, definitions, null);
+    }
+
+    ModelController(ChatChannel channel, UserDirectory directory, java.util.function.Supplier<Optional<SupplySummary>> supply,
+                    Optional<SupplyDefinitions> definitions, ModelReference reference) {
+        this.reference = reference;
         this.definitions = definitions;
         this.supply = supply;
         this.channel = channel;
@@ -117,7 +126,7 @@ public final class ModelController {
         caller.requireProject(ChatChannel.PROJECT);
     }
 
-    @Operation(summary = "Read configured LLM models", description = "Available when XA LLM is enabled and the caller has chat.use and access to the chat Project.")
+    @Operation(summary = "Read configured LLM models", description = "modelProfiles contains only visible model specifications, with maintained fields overriding the local reference. Display metadata never grants access. Available when XA LLM is enabled and the caller has chat.use and access to the chat Project.")
     @ApiResponse(responseCode = "200", description = "Model catalog")
     @ApiResponse(responseCode = "403", description = "Chat access denied", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
     @Capability("chat.use")
@@ -134,13 +143,14 @@ public final class ModelController {
         var models = visible.stream().map(ChatResources.Model::modelId).toList();
         var videos = live == null ? List.<String>of() : models.stream().filter(id ->
                 live.directory().actualModels().get(id).video()).toList();
-        var playground = visible.stream().filter(m -> !m.codingOnly() && !videos.contains(m.modelId()))
+        var playground = visible.stream().filter(m -> !videos.contains(m.modelId()))
                 .map(ChatResources.Model::modelId).toList();
         var preferred = live == null ? channel.resources.defaultModel() : live.directory().defaultModel();
         var aliases = new LinkedHashMap<String, List<String>>();
         var providers = new LinkedHashMap<String, String>();
         var modelNames = new LinkedHashMap<String, String>();
         var providerNames = new LinkedHashMap<String, String>();
+        var profiles = new LinkedHashMap<String, ModelProfile>();
         var definitionsView = live == null ? definitions.map(SupplyDefinitions::presentation).orElse(null) : live.directory();
         for (var m : visible) {
             if (!m.aliases().isEmpty()) aliases.put(m.modelId(), m.aliases());
@@ -149,6 +159,10 @@ public final class ModelController {
             if (definitionsView != null) {
                 var model = definitionsView.actualModels().get(m.modelId());
                 if (model != null && model.displayName() != null) modelNames.put(m.modelId(), model.displayName());
+                if (model != null) {
+                    var profile = model.video() || reference == null ? model.profile() : reference.profile(provider,m.modelId(),model.profile());
+                    if (profile != null) profiles.put(m.modelId(),profile);
+                }
                 if (provider != null && definitionsView.modelProviders().containsKey(provider))
                     providerNames.put(provider, definitionsView.modelProviders().get(provider).displayName());
             }
@@ -164,7 +178,7 @@ public final class ModelController {
         }
         boolean create = directory.canCreateMember(caller);
         return new Catalog(true, models, playground, models.contains(preferred) ? preferred :
-                playground.stream().findFirst().orElseGet(() -> models.stream().filter(id -> !videos.contains(id)).findFirst().orElse("")), aliases, providers, modelNames, providerNames,
+                playground.stream().findFirst().orElseGet(() -> models.stream().filter(id -> !videos.contains(id)).findFirst().orElse("")), aliases, providers, modelNames, profiles, providerNames,
                 create, channel.consumption != null, channel.consumption != null, desktopAliases, videos, video);
     }
 
@@ -209,10 +223,9 @@ public final class ModelController {
         if (limit < 1 || limit > 1000 || after != null && before != null)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         var entries = new ArrayList<ModelInfo>();
-        boolean coding = MessagesController.codingClient(request);
         if (maker == null) {
             for (var model : scope.catalog().models()) {
-                if (!ClientModels.allows(model, coding, scope)) continue;
+                if (!ClientModels.allows(model, scope)) continue;
                 entries.add(ModelInfo.named(model.modelId(), model.modelId()));
                 for (String alias : model.aliases()) entries.add(ModelInfo.named(alias, model.modelId()));
             }
@@ -220,7 +233,7 @@ public final class ModelController {
             var mappings = ClientModels.desktop(scope, maker);
             for (var name : mappings.keySet()) {
                 var target = ClientModels.resolve(scope, mappings, name);
-                if (ClientModels.allows(target, coding, scope))
+                if (ClientModels.allows(target, scope))
                     entries.add(ModelInfo.named(name, target.modelId()));
             }
         }
@@ -283,7 +296,7 @@ public final class ModelController {
         var r = channel.resources;
         var current = channel.consumption == null ? null : channel.consumption.catalog();
         var views = (current == null ? r.models() : current.models()).stream().map(m -> new ModelView(
-                m.modelId(), m.queryFunction(), m.target(), false, m.codingOnly(), true, m.aliases(), m.modelProvider(), null)).toList();
+                m.modelId(), m.queryFunction(), m.target(), false, true, m.aliases(), m.modelProvider(), null)).toList();
         return new Configuration(r.projectId(), r.workerGroupId(), r.eventCode(),
                 current == null ? r.defaultModel() : current.directory().defaultModel(), r.poolName(),
                 r.candidateCount(), r.maxActiveSessions(), r.maxRequestBytes(), r.maxInflightInputBytes(),

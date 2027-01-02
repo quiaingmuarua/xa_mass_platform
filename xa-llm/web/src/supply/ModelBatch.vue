@@ -1,16 +1,27 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import { computed, onBeforeUnmount, ref, shallowRef } from "vue";
 import { ElDialog } from "element-plus";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import { useWorkspaceApi } from "../shared/api";
 import type { Model } from "../shared/observations";
-import { definitionWriter, directorySchema, type Directory } from "./definitions";
+import {
+  modelLibrary,
+  downloadJSON,
+  directorySchema,
+  type Directory
+} from "./definitions";
 import { SupplyFailure } from "./managed";
 import { validId, validModel } from "./summary";
 import { makers } from "./references";
 import type { Pair } from "./onboarding";
 import ModelPicker from "../reference/ModelPicker.vue";
 import { useReference } from "../reference/catalog";
+import {
+  libraryPath,
+  parseDocument,
+  type Review,
+  type ModelDocument
+} from "../reference/library";
 import { quickFill } from "./quickFill";
 
 const props = defineProps<{
@@ -19,22 +30,24 @@ const props = defineProps<{
   catalog: Model[];
   aliases: string[];
   personal: boolean;
-  initial: { maker: string; model?: string; paste?: boolean };
+  initial: { maker: string; json?: string };
 }>();
 const emit = defineEmits<{
   changed: [Directory];
   close: [];
   done: [maker: string];
 }>();
-const { transport, supply } = useWorkspaceApi();
+const { supply, transport } = useWorkspaceApi();
 const controller = new AbortController();
 const { signal } = controller;
+const library = modelLibrary(props.base, signal, transport);
 onBeforeUnmount(() => controller.abort());
 const directory = shallowRef(props.directory);
 const known = computed(() => directory.value.modelProviders);
 const catalog = computed(() => new Map(props.catalog.map((m) => [m.modelId, m])));
 const aliases = computed(() => new Set(props.aliases));
-const paste = ref(!!props.initial.paste);
+const paste = ref(false);
+const json = ref(props.initial.json !== undefined);
 const pasteError = ref("");
 const selected = ref(new Map<string, string>());
 const video = ref(false);
@@ -68,31 +81,29 @@ const makerError = computed(() => {
     return "厂商名称已变化，请关闭后重新核对";
   return "";
 });
-const started = ref(false);
-if (props.initial.model) {
-  const id = props.initial.model;
-  selected.value.set(id, "");
-  watch(
-    snapshot,
-    (db) => {
-      const hint = db?.hints.get(id);
-      if (!hint || !selected.value.has(id) || started.value) return;
-      if (!selection.value) selection.value = hint.maker;
-      if (!selected.value.get(id)) selected.value.set(id, suggestedNameFor(id));
-    },
-    { immediate: true }
-  );
-}
-const raw = ref("");
-const duplicates = ref(0);
-const saving = ref(false),
-  checking = ref(false),
+const busy = ref(false),
   complete = ref(false),
-  failure = ref("");
-const current = ref("");
-const saved = ref(new Set<string>());
-const verified = ref(new Set<string>());
-const busy = computed(() => saving.value || checking.value);
+  failure = ref(""),
+  recheckRequired = ref(false);
+const review = shallowRef<Review>();
+const proposal = shallowRef<ModelDocument>();
+const started = computed(() => !!review.value || busy.value);
+const raw = ref(props.initial.json ?? "");
+const duplicates = ref(0);
+const changed = computed(
+  () => review.value?.changes.filter((c) => c.operation !== "unchanged") ?? []
+);
+const operations = { create: "新增", update: "更新", unchanged: "无变化" };
+const summary = computed(() =>
+  Object.entries(operations)
+    .map(([op, label]) => [
+      label,
+      review.value?.changes.filter((c) => c.operation === op).length
+    ])
+    .filter(([, n]) => n)
+    .map(([label, n]) => label + " " + n)
+    .join(" · ")
+);
 function choose(id: string) {
   if (started.value || id === selection.value) return;
   if (
@@ -124,6 +135,14 @@ function fillMaker() {
 function include() {
   pasteError.value = "";
   if (!raw.value.trim()) return;
+  if (/^\s*\{/.test(raw.value) && /"schemaVersion"\s*:/.test(raw.value)) {
+    if (selected.value.size) {
+      pasteError.value = "请先清空登记清单，再导入完整文档。";
+      return;
+    }
+    json.value = true;
+    return;
+  }
   const rows = new Map<string, string>();
   let repeated = 0;
   if (/^\s*[[{]/.test(raw.value)) {
@@ -203,26 +222,25 @@ const conflicts = computed(() => rows.value.filter((r) => r.error));
 const blocked = computed(
   () =>
     busy.value ||
-    !!makerError.value ||
-    !!raw.value.trim() ||
-    !!conflicts.value.length ||
-    !pending.value.length ||
-    !!failure.value
+    recheckRequired.value ||
+    (json.value
+      ? !raw.value.trim()
+      : !!makerError.value ||
+        !!raw.value.trim() ||
+        !!conflicts.value.length ||
+        !pending.value.length)
 );
 function rowStatus(id: string, skip: boolean) {
-  if (skip) {
-    if (saved.value.has(id)) return "已保存";
-    return verified.value.has(id) ? "已核对存在" : "已登记 · 跳过";
-  }
-  if (current.value === id) return saving.value ? "登记中" : "待核对";
-  return started.value ? "未执行" : catalog.value.has(id) ? "确认厂商归属" : "待登记";
+  return skip ? "已登记 · 跳过" : catalog.value.has(id) ? "确认厂商归属" : "待登记";
 }
 function leave() {
   return (
     !busy.value &&
     (complete.value ||
-      (!raw.value.trim() && !pending.value.length && !conflicts.value.length) ||
-      window.confirm("放弃未登记的模型？已保存的厂商和模型会保留。"))
+      (raw.value === (props.initial.json ?? "") &&
+        !pending.value.length &&
+        !conflicts.value.length) ||
+      window.confirm("放弃尚未确认的资料？"))
   );
 }
 onBeforeRouteLeave((to) => to.name === "login" || leave());
@@ -233,101 +251,199 @@ function close() {
   else emit("close");
 }
 
-async function save() {
-  if (blocked.value) return;
-  const write = definitionWriter(props.base, signal, transport);
-  const todo = pending.value;
-  started.value = true;
-  saving.value = true;
+const example = {
+  schemaVersion: 1,
+  modelProviders: [{ id: "Lab", displayName: "Lab" }],
+  models: [
+    {
+      id: "lab-v1",
+      modelProvider: "Lab",
+      displayName: "Lab V1",
+      kind: "chat",
+      profile: {
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+        specifications: { contextWindow: 32768 },
+        capabilities: { toolCalling: true }
+      }
+    }
+  ]
+};
+async function file(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const selected = input.files?.[0];
+  if (!selected) return;
+  input.value = "";
+  if (selected.size > 131072) {
+    failure.value = "每批最多 128 KiB，请拆分后导入。";
+    return;
+  }
+  busy.value = true;
   try {
-    if (!registered.value) {
-      current.value = "@maker";
-      const next = await write(
-        "model-providers",
-        maker.value,
-        { displayName: title.value },
-        directory.value.revision,
-        true
+    raw.value = await selected.text();
+    failure.value = "";
+  } catch {
+    failure.value = "无法读取所选文件。";
+  } finally {
+    busy.value = false;
+  }
+}
+async function schema() {
+  busy.value = true;
+  try {
+    const data = await supply(props.base, signal, libraryPath + "/schema");
+    if (signal.aborted) return;
+    if (!data || typeof data !== "object" || !("$schema" in data)) throw new Error();
+    downloadJSON("xa-llm-model-library.v1.schema.json", JSON.stringify(data, null, 2));
+  } catch {
+    failure.value = "读取格式定义失败，请重新加载。";
+  } finally {
+    busy.value = false;
+  }
+}
+function draft(): ModelDocument {
+  if (json.value) return parseDocument(raw.value);
+  return {
+    schemaVersion: 1,
+    modelProviders: registered.value
+      ? []
+      : [{ id: maker.value, displayName: title.value }],
+    models: pending.value.map(({ id, name }) => ({
+      id,
+      modelProvider: maker.value,
+      displayName: name.trim() || id,
+      kind: video.value ? "video" : "chat"
+    }))
+  };
+}
+function back() {
+  review.value = undefined;
+  proposal.value = undefined;
+  failure.value = "";
+}
+async function check(reload = false) {
+  if (busy.value || (!reload && blocked.value)) return;
+  let document: ModelDocument;
+  try {
+    document = reload && proposal.value ? proposal.value : draft();
+  } catch (e) {
+    failure.value = e instanceof Error ? e.message : "请核对模型文档。";
+    return;
+  }
+  if (!document.models.length && !document.modelProviders?.length) {
+    failure.value = "请提供至少一个模型或厂商。";
+    return;
+  }
+  failure.value = "";
+  busy.value = true;
+  proposal.value = document;
+  try {
+    if (reload) {
+      const current = directorySchema.parse(
+        await supply(props.base, signal, "/definitions")
       );
       if (signal.aborted) return;
-      if (next.modelProviders[maker.value]?.displayName !== title.value)
-        throw new SupplyFailure("unknown");
-      directory.value = next;
+      directory.value = current;
+      emit("changed", current);
+      review.value = undefined;
+      recheckRequired.value = false;
     }
-    for (const row of todo) {
-      if (signal.aborted) return;
-      current.value = row.id;
-      const next = await write(
-        "actual-models",
-        row.id,
-        {
-          modelProvider: maker.value,
-          ...(video.value ? { kind: "video" } : {}),
-          ...(directory.value.actualModels[row.id]?.displayName || row.name.trim()
-            ? {
-                displayName:
-                  directory.value.actualModels[row.id]?.displayName || row.name.trim()
-              }
-            : {})
-        },
-        directory.value.revision,
-        !Object.hasOwn(directory.value.actualModels, row.id),
-        video.value ? false : catalog.value.get(row.id)?.codingOnly
-      );
-      if (signal.aborted) return;
-      if (next.actualModels[row.id]?.modelProvider !== maker.value)
-        throw new SupplyFailure("unknown");
-      directory.value = next;
-      saved.value.add(row.id);
+    const result = await library.review(directory.value, document);
+    if (!json.value && result.changes.some((c) => c.operation === "update")) {
+      // A quick registration never changes an existing definition, even after a conflicting create.
+      back();
+      failure.value = "部分型号已被其他人登记，请核对最新清单。";
+      return;
     }
+    review.value = result;
+    if (!changed.value.length) complete.value = true;
+  } catch (e) {
+    recheckRequired.value =
+      !!review.value || (e instanceof SupplyFailure && e.code === "revision_conflict");
+    failure.value =
+      e instanceof SupplyFailure
+        ? (e.path ? e.path + " · " : "") + e.message
+        : "无法核对模型资料，请检查后重试。";
+  } finally {
+    busy.value = false;
+  }
+}
+async function save() {
+  if (
+    !proposal.value ||
+    !review.value ||
+    !changed.value.length ||
+    complete.value ||
+    busy.value ||
+    recheckRequired.value
+  )
+    return;
+  busy.value = true;
+  try {
+    const result = await library.apply(proposal.value, review.value);
+    directory.value = result;
     complete.value = true;
-    current.value = "";
+    emit("changed", result);
   } catch (e) {
     failure.value =
       e instanceof SupplyFailure && e.code === "revision_conflict"
-        ? "目录已更新，请重新核对后继续。"
-        : "写入结果待核对，已暂停后续登记。";
+        ? "资料已更新，请重新核对。"
+        : "保存结果未确认，请重新读取后核对。";
+    recheckRequired.value = true;
   } finally {
-    if (!signal.aborted && directory.value !== props.directory)
-      emit("changed", directory.value);
-    saving.value = false;
+    busy.value = false;
   }
 }
-async function recheck() {
-  if (busy.value) return;
-  checking.value = true;
-  try {
-    const next = directorySchema.parse(
-      await supply(props.base, signal, "/definitions")
+function valueAt(object: unknown, field: string): string {
+  const v = field
+    .split(".")
+    .reduce<unknown>(
+      (obj, key) =>
+        obj && typeof obj === "object" && Object.hasOwn(obj, key)
+          ? (obj as Record<string, unknown>)[key]
+          : undefined,
+      object
     );
-    if (signal.aborted) return;
-    directory.value = next;
-    if (
-      current.value &&
-      next.actualModels[current.value]?.modelProvider === maker.value
-    ) {
-      // A matching readback confirms the identity even if a write receipt was lost.
-      // Keep it separate from individually acknowledged saves.
-      verified.value.add(current.value);
-    }
-    emit("changed", next);
-    failure.value = "";
-    current.value = "";
-    complete.value =
-      registered.value &&
-      !makerError.value &&
-      !pending.value.length &&
-      !conflicts.value.length;
-  } catch {
-    failure.value = "暂时无法读取模型库，请稍后重新核对。";
-  } finally {
-    checking.value = false;
-  }
+  return v == null ? "—" : Array.isArray(v) ? v.join("、") : String(v);
 }
+
+const changes = computed(() => {
+  const d = directory.value;
+  const proposed = new Map(proposal.value?.models.map((m) => [m.id, m]));
+  const providers = new Map(proposal.value?.modelProviders?.map((m) => [m.id, m]));
+  return (
+    review.value?.changes.map(({ id, type, operation, fields }) => {
+      const before = type === "model" ? d.actualModels[id] : d.modelProviders[id];
+      const after = type === "model" ? proposed.get(id) : providers.get(id);
+      const added = operation === "create";
+      const title =
+        added && after && "modelProvider" in after
+          ? [
+              after.displayName,
+              after.modelProvider,
+              after.kind === "video" ? "视频" : "对话"
+            ].join(" · ")
+          : added && after?.displayName !== id
+            ? after?.displayName
+            : undefined;
+      const lines = fields
+        .filter((f) => !added || f.startsWith("profile."))
+        .map((field) => {
+          const label = field.replace(/^profile\./, "");
+          const next = valueAt(after, field);
+          if (complete.value || added) return label + " · " + next;
+          return label + " · " + valueAt(before, field) + " → " + next;
+        });
+      return { id, type, operation, title, lines };
+    }) ?? []
+  );
+});
 </script>
 <template>
   <ElDialog
-    title="添加模型"
+    :title="
+      review ? (complete ? '核对结果' : '核对变更') : json ? '导入模型资料' : '添加模型'
+    "
     class="xa-detail xa-form-dialog model-batch"
     width="min(680px,96vw)"
     top="min(5vh,44px)"
@@ -337,220 +453,273 @@ async function recheck() {
     :show-close="!busy"
   >
     <div class="llm editor batch-body">
-      <section v-if="!started">
-        <label
-          >模型类型<select v-model="video" aria-label="模型类型">
-            <option :value="false">对话</option>
-            <option :value="true">视频 · Seedance</option>
-          </select></label
+      <section v-if="review">
+        <div
+          v-for="c in changes"
+          :key="c.type + ':' + c.id"
+          class="change"
+          :class="c.operation"
         >
-        <ModelPicker
-          :compact="paste"
-          :maker="selection"
-          :directory="directory"
-          :catalog="props.catalog"
-          :selected="selectedIds"
-          @choose="choose"
-          @pick="pick"
-        />
-        <div v-if="selection === '@new'" class="custom-maker">
-          <label
-            >厂商名称<input
-              v-model="customName"
-              maxlength="128"
-              placeholder="例如 OpenAI"
-              @input="fillMaker"
-          /></label>
-          <label
-            >厂商 ID<input
-              v-model.trim="customId"
-              maxlength="64"
-              placeholder="字母、数字、短横线或下划线"
-          /></label>
+          <span>{{ operations[c.operation] }}</span>
+          <div>
+            <b>{{ c.type === "model" ? "模型" : "厂商" }} · {{ c.id }}</b>
+            <small v-if="c.title">{{ c.title }}</small>
+            <details v-if="c.lines.length > 3">
+              <summary>{{ c.lines.length }} 项资料</summary>
+              <small>{{ c.lines.join("\n") }}</small>
+            </details>
+            <small v-else-if="c.lines.length">{{ c.lines.join("\n") }}</small>
+          </div>
         </div>
-        <small
-          v-if="selection === '@new' && makerError && customName"
-          class="issue"
-          role="alert"
-          >{{ makerError }}</small
-        >
+        <p v-if="!complete" class="notice">
+          仅保存以上变更，渠道、调用权限和价格保持原样。
+        </p>
       </section>
-      <section v-else class="result-head">
-        <b
-          >{{ title }}<template v-if="maker !== title"> · {{ maker }}</template></b
-        >
-        <span>{{
-          registered
-            ? "厂商已登记"
-            : current === "@maker" && saving
-              ? "正在登记厂商"
-              : "厂商待核对"
-        }}</span>
-      </section>
-      <section v-if="!started">
-        <button v-if="!paste" type="button" class="llm-text" @click="paste = true">
-          ＋ 粘贴 JSON 或模型 ID
-        </button>
-        <template v-else>
-          <div class="line">
-            <small
-              >可粘贴 ID 列表或 JSON。粘贴 /v1/models 返回的 data
-              清单前，请先选厂商并核对 ID。</small
-            >
+      <section v-else-if="json">
+        <div class="line">
+          <b>模型资料 · JSON v1</b>
+          <div class="detail-actions">
+            <button type="button" class="llm-text" :disabled="busy" @click="schema">
+              下载 Schema
+            </button>
             <button
               type="button"
               class="llm-text"
-              :disabled="!!raw.trim()"
+              :disabled="!!raw.trim() || busy"
               @click="
-                raw = JSON.stringify(
-                  {
-                    modelProvider: maker || 'Lab',
-                    models: ['model-a', 'model-b']
-                  },
-                  null,
-                  2
-                );
-                pasteError = '';
+                raw = JSON.stringify(example, null, 2);
+                failure = '';
               "
             >
               填入示例
             </button>
-          </div>
-          <div class="paste">
-            <textarea
-              v-model="raw"
-              aria-label="批量粘贴模型 ID 或 JSON"
-              rows="5"
-              spellcheck="false"
-              autocomplete="off"
-              maxlength="65536"
-              placeholder='{"modelProvider":"Lab","models":["model-a", "model-b"]}'
-              @input="pasteError = ''"
-              @keydown.ctrl.enter.prevent="include"
+            <input
+              ref="fileInput"
+              type="file"
+              hidden
+              accept=".json,application/json"
+              aria-label="选择 JSON 文件"
+              @change="file"
             />
             <button
-              class="llm-button"
               type="button"
-              :disabled="!raw.trim()"
-              @click="include"
+              class="llm-text"
+              :disabled="busy"
+              @click="($refs.fileInput as HTMLInputElement).click()"
             >
-              加入清单
+              选择文件
             </button>
           </div>
-          <button
-            type="button"
-            class="llm-text"
-            @click="
-              raw = '';
-              pasteError = '';
-              paste = false;
-            "
-          >
-            取消粘贴
-          </button>
-          <small v-if="pasteError" role="alert" class="issue">{{ pasteError }}</small>
-        </template>
-        <small v-if="duplicates" role="status"
-          >已忽略 {{ duplicates }} 个重复 ID。</small
+        </div>
+        <textarea
+          v-model="raw"
+          spellcheck="false"
+          autocomplete="off"
+          class="document"
+          aria-label="模型资料 JSON"
+          placeholder="粘贴模型文档或选择 JSON 文件"
+          :disabled="busy"
+          @input="failure = ''"
+          @keydown.ctrl.enter.prevent="check()"
+        />
+        <small
+          >省略保留原值，null 清除本地资料。每批最多 100 个模型、100 个厂商，合计 128
+          KiB。请勿填入凭据。</small
         >
       </section>
-      <section v-if="rows.length" class="review">
-        <div class="line">
-          <strong>{{ started ? "登记结果" : "登记清单" }} · {{ rows.length }}</strong>
-          <button
-            v-if="!started"
-            type="button"
-            class="llm-text"
-            @click="
-              selected.clear();
-              duplicates = 0;
-            "
+      <template v-else>
+        <section>
+          <label
+            >模型类型<select v-model="video" aria-label="模型类型">
+              <option :value="false">对话</option>
+              <option :value="true">视频 · Seedance</option>
+            </select></label
           >
-            清空清单
-          </button>
-        </div>
-        <div
-          v-for="row in rows"
-          :key="row.id"
-          class="model-item"
-          :class="{ invalid: row.error, recorded: row.skip }"
-        >
-          <code>{{ row.id }}</code>
-          <input
-            v-if="!row.skip && !busy && !failure"
-            :aria-label="row.id + ' 显示名称'"
-            placeholder="显示名称（可选）"
-            :value="row.name"
-            maxlength="128"
-            @input="selected.set(row.id, ($event.target as HTMLInputElement).value)"
+          <ModelPicker
+            :compact="paste"
+            :maker="selection"
+            :directory="directory"
+            :catalog="props.catalog"
+            :selected="selectedIds"
+            @choose="choose"
+            @pick="pick"
           />
-          <span v-else>{{
-            row.skip ? directory.actualModels[row.id].displayName || "—" : row.name
-          }}</span>
-          <small>{{ row.error || rowStatus(row.id, !!row.skip) }}</small>
-          <button
-            v-if="!busy && !failure && !complete && (!row.skip || !started)"
-            type="button"
-            class="llm-text"
-            :aria-label="'移除 ' + row.id"
-            @click="selected.delete(row.id)"
+          <div v-if="selection === '@new'" class="custom-maker">
+            <label
+              >厂商名称<input
+                v-model="customName"
+                maxlength="128"
+                placeholder="例如 OpenAI"
+                @input="fillMaker"
+            /></label>
+            <label
+              >厂商 ID<input
+                v-model.trim="customId"
+                maxlength="64"
+                placeholder="字母、数字、短横线或下划线"
+            /></label>
+          </div>
+          <small
+            v-if="selection === '@new' && makerError && customName"
+            class="issue"
+            role="alert"
+            >{{ makerError }}</small
           >
-            移除
+        </section>
+        <section>
+          <button v-if="!paste" type="button" class="llm-text" @click="paste = true">
+            ＋ 粘贴 JSON 或模型 ID
           </button>
-        </div>
-      </section>
-      <p v-if="selection && !complete" class="notice">
-        <template v-if="!registered && title">将同时登记厂商 {{ title }}。</template>
-        登记后即可配置渠道。账号和用户组授权需要单独配置。
-        <template v-if="personal"
-          >确认后厂商归属将锁定，请核对已有 Key 的适用范围。</template
-        >
-      </p>
+          <template v-else>
+            <div class="line">
+              <small
+                >可粘贴 ID 列表或 JSON。粘贴 /v1/models 返回的 data
+                清单前，请先选厂商并核对 ID。</small
+              >
+              <button
+                type="button"
+                class="llm-text"
+                :disabled="!!raw.trim()"
+                @click="
+                  raw = JSON.stringify(
+                    {
+                      modelProvider: maker || 'Lab',
+                      models: ['model-a', 'model-b']
+                    },
+                    null,
+                    2
+                  );
+                  pasteError = '';
+                "
+              >
+                填入示例
+              </button>
+            </div>
+            <div class="paste">
+              <textarea
+                v-model="raw"
+                aria-label="批量粘贴模型 ID 或 JSON"
+                rows="5"
+                spellcheck="false"
+                autocomplete="off"
+                maxlength="65536"
+                placeholder='{"modelProvider":"Lab","models":["model-a", "model-b"]}'
+                @input="pasteError = ''"
+                @keydown.ctrl.enter.prevent="include"
+              />
+              <button
+                class="llm-button"
+                type="button"
+                :disabled="!raw.trim()"
+                @click="include"
+              >
+                加入清单
+              </button>
+            </div>
+            <button
+              type="button"
+              class="llm-text"
+              @click="
+                raw = '';
+                pasteError = '';
+                paste = false;
+              "
+            >
+              取消粘贴
+            </button>
+            <small v-if="pasteError" role="alert" class="issue">{{ pasteError }}</small>
+          </template>
+          <small v-if="duplicates" role="status"
+            >已忽略 {{ duplicates }} 个重复 ID。</small
+          >
+        </section>
+        <section v-if="rows.length" class="review">
+          <div class="line">
+            <strong>登记清单 · {{ rows.length }}</strong>
+            <button
+              type="button"
+              class="llm-text"
+              @click="
+                selected.clear();
+                duplicates = 0;
+              "
+            >
+              清空清单
+            </button>
+          </div>
+          <div
+            v-for="row in rows"
+            :key="row.id"
+            class="model-item"
+            :class="{ invalid: row.error, recorded: row.skip }"
+          >
+            <code>{{ row.id }}</code>
+            <input
+              v-if="!row.skip && !busy"
+              :aria-label="row.id + ' 显示名称'"
+              placeholder="显示名称（可选）"
+              :value="row.name"
+              maxlength="128"
+              @input="selected.set(row.id, ($event.target as HTMLInputElement).value)"
+            />
+            <span v-else>{{
+              row.skip ? directory.actualModels[row.id].displayName || "—" : row.name
+            }}</span>
+            <small>{{ row.error || rowStatus(row.id, !!row.skip) }}</small>
+            <button
+              v-if="!busy"
+              type="button"
+              class="llm-text"
+              :aria-label="'移除 ' + row.id"
+              @click="selected.delete(row.id)"
+            >
+              移除
+            </button>
+          </div>
+        </section>
+        <p v-if="selection && !complete" class="notice">
+          <template v-if="!registered && title">将同时登记厂商 {{ title }}。</template>
+          登记后即可配置渠道。账号和用户组授权需要单独配置。
+          <template v-if="personal"
+            >确认后厂商归属将锁定，请核对已有 Key 的适用范围。</template
+          >
+        </p>
+      </template>
     </div>
     <template #footer>
-      <p v-if="failure" role="alert">{{ failure }} 已保存项会保留。</p>
+      <p v-if="failure" role="alert" class="issue">{{ failure }}</p>
       <div class="detail-actions batch-actions">
         <div role="status">
-          <template v-if="complete"
-            >已完成 · 已保存 {{ saved.size }} 个模型<template
-              v-if="rows.length > saved.size"
-            >
-              · 已有 {{ rows.length - saved.size }} 个</template
-            ></template
-          >
-          <template v-else-if="busy || failure"
-            >已保存 {{ saved.size }} 个模型 ·
-            {{ checking ? "正在核对" : saving ? "正在登记" : "已暂停" }}</template
-          >
+          <template v-if="complete">已完成 · {{ summary }}</template>
+          <template v-else-if="review">{{ summary }}</template>
+          <template v-else-if="json">确认后整批保存</template>
           <template v-else-if="!selection">选择一个厂商，可同时添加多个型号</template>
           <template v-else-if="makerError">{{ makerError }}</template>
           <template v-else-if="raw.trim()">请先将内容加入清单</template>
           <template v-else-if="!rows.length">请选择型号或粘贴清单</template>
-          <template v-else-if="rows.length && !pending.length && !conflicts.length"
+          <template v-else-if="!pending.length && !conflicts.length"
             >清单中的模型均已登记</template
           >
           <template v-else-if="conflicts.length"
             >{{ conflicts.length }} 项冲突，请移除后继续</template
           >
-          <template v-else
-            >{{ title || "新厂商" }} · 待登记 {{ pending.length }} 个模型</template
-          >
+          <template v-else>{{ title }} · 待登记 {{ pending.length }} 个模型</template>
         </div>
         <button
           v-if="!complete"
           type="button"
           class="llm-text"
           :disabled="busy"
-          @click="close"
+          @click="review && !recheckRequired ? back() : close()"
         >
-          取消
+          {{ review && !recheckRequired ? "返回编辑" : "取消" }}
         </button>
         <button
-          v-if="failure"
+          v-if="recheckRequired"
           type="button"
           class="solid-action"
           :disabled="busy"
-          @click="recheck"
+          @click="check(true)"
         >
           重新核对
         </button>
@@ -558,13 +727,22 @@ async function recheck() {
           完成
         </button>
         <button
+          v-else-if="review"
+          type="button"
+          class="solid-action"
+          :disabled="busy"
+          @click="save"
+        >
+          {{ busy ? "保存中…" : json ? "确认导入" : "确认登记" }}
+        </button>
+        <button
           v-else
           type="button"
           class="solid-action"
           :disabled="blocked"
-          @click="save"
+          @click="check()"
         >
-          {{ saving ? "登记中…" : started ? "确认继续登记" : "确认登记" }}
+          {{ busy ? "核对中…" : "核对变更" }}
         </button>
       </div>
     </template>
@@ -579,12 +757,10 @@ section {
   grid-template-columns: minmax(0, 1fr);
 }
 .batch-body {
-  gap: 20px;
   gap: 14px;
   overflow-wrap: anywhere;
 }
-.line,
-.result-head {
+.line {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -622,6 +798,44 @@ textarea {
   padding: 9px 12px;
   background: var(--rv-surface);
   font: inherit;
+}
+.document {
+  height: clamp(180px, 45vh, 450px);
+  background: var(--rv-bg);
+  font:
+    13px/1.6 ui-monospace,
+    monospace;
+  tab-size: 2;
+}
+.change {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rv-border);
+  font-size: 14px;
+}
+.change span {
+  flex: none;
+  color: var(--rv-text-secondary);
+}
+.change.create span {
+  color: var(--rv-success);
+}
+.change.update span {
+  color: var(--rv-primary);
+}
+.change summary {
+  cursor: pointer;
+  color: var(--rv-primary);
+  font-size: 12px;
+  margin-top: 6px;
+}
+.change small {
+  display: block;
+  white-space: pre-line;
+  margin-top: 5px;
+  line-height: 1.6;
 }
 textarea:focus {
   outline: 1px solid var(--rv-primary);
