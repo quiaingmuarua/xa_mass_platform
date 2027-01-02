@@ -12,7 +12,7 @@ final class BuiltInChatHost {
         boolean eligible = consumption == null || consumption.trusted(p.upstream());
         if (!eligible)
             throw new ManagedBuiltInChatHost.Failure(409, "channel_unqualified");
-        var definition = p.upstream().channel.video()
+        var definition = p.upstream().video()
                 ? new SeedanceHandler(p.upstream(), http).definition()
                 : new ChatStreamingHandler(p.upstream(), http, new ChatStreamingHandler.Calls()).definition();
         String prefix = host + "/" + id;

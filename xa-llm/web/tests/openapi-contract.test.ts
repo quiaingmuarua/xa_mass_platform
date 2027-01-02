@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { accessSchema, issued, personal } from "@/llm/consumption/keys";
 import { createDemo } from "@/llm/preview/data";
-import { createPreviewTransport } from "@/llm/preview/transport";
+import { createPreviewTransport, supplyWire } from "@/llm/preview/transport";
 import { parsePolicy, groupOptions } from "@/llm/consumption/policy";
 import { lifecycleSchema } from "@/llm/shared/observations";
 import { approvals } from "@/llm/supply/approvals";
@@ -509,13 +509,13 @@ describe("xa-llm/web OpenAPI contract proof", () => {
   it("validates preview/demo payloads against both OpenAPI schemas and frontend Zod schemas", async () => {
     const demo = createDemo();
 
-    const dir = demo.data.value.directory;
+    const dir = supplyWire(demo.data.value.directory);
     expect(() => directorySchema.parse(dir)).not.toThrow();
     expect(
       validateAgainstOpenApi({ $ref: "#/components/schemas/Directory" }, dir)
     ).toEqual([]);
 
-    const managed = demo.managed();
+    const managed = supplyWire(demo.managed());
     expect(() => managementSchema.parse(managed)).not.toThrow();
     expect(
       validateAgainstOpenApi({ $ref: "#/components/schemas/View" }, managed)
@@ -548,11 +548,13 @@ describe("xa-llm/web OpenAPI contract proof", () => {
     ).toEqual([]);
 
     const strictDemo = createDemo({ strict: true });
-    expect(() => managementSchema.parse(strictDemo.managed())).not.toThrow();
+    expect(() =>
+      managementSchema.parse(supplyWire(strictDemo.managed()))
+    ).not.toThrow();
     expect(
       validateAgainstOpenApi(
         { $ref: "#/components/schemas/View" },
-        strictDemo.managed()
+        supplyWire(strictDemo.managed())
       )
     ).toEqual([]);
 

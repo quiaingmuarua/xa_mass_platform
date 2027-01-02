@@ -1,12 +1,21 @@
+import {
+  validModel,
+  nativeNames,
+  protocolModels,
+  type Channel,
+  type Mapping
+} from "../shared/protocols";
 import { z } from "zod";
 import type { InjectionKey, Ref } from "vue";
 
 export const validId = (s: string) => /^[a-zA-Z0-9_-]{1,64}$/.test(s);
-export const validModel = (s: string) =>
-  s.length <= 128 &&
-  s
-    .split("/")
-    .every((part) => part !== "." && part !== ".." && /^[a-zA-Z0-9_.-]+$/.test(part));
+export {
+  validModel,
+  modelIds,
+  nativeName,
+  mappings,
+  protocolModels
+} from "../shared/protocols";
 export const validMapping = (mapping: Record<string, string>) => {
   const names = Object.keys(mapping);
   return (
@@ -34,11 +43,81 @@ export const referenceFields = {
   definitionId: id.nullish(),
   definitionRevision: z.number().int().positive().nullish()
 };
-export const channel = z.strictObject({
-  ...referenceFields,
+export const routeFields = {
   authentication: auth,
   modelMapping: z.record(model, model).refine(validMapping)
+};
+// Keep existing single-route forms typed as before. A shared definition carries both
+// routes and is read-only in those forms. Consumers always use the selected pair.
+export function unpackRoutes(raw: unknown, definition = false) {
+  if (
+    !raw ||
+    typeof raw !== "object" ||
+    !("protocols" in raw) ||
+    !raw.protocols ||
+    typeof raw.protocols !== "object"
+  )
+    return raw;
+  const { protocols, ...rest } = raw;
+  const names = Object.keys(protocols);
+  if (!names.length || names.some((n) => !nativeNames.safeParse(n).success)) return raw;
+  const name = names.includes("anthropic_messages")
+    ? "anthropic_messages"
+    : names.includes("openai_responses")
+      ? "openai_responses"
+      : "seedance";
+  const route = (protocols as Record<string, unknown>)[name];
+  if (!route || typeof route !== "object") return raw;
+  return {
+    ...rest,
+    ...route,
+    ...(definition && name !== "anthropic_messages" ? { protocol: name } : {}),
+    ...(names.length > 1 ? { protocols } : {})
+  };
+}
+
+const route = z.strictObject(routeFields);
+export const channel = z.strictObject({
+  ...referenceFields,
+  ...routeFields,
+  protocols: z
+    .partialRecord(nativeNames, route)
+    .refine((value) => Object.keys(value).length > 1)
+    .optional()
 });
+export const declaredChannel = z.preprocess((raw) => unpackRoutes(raw), channel);
+
+export function validSelection(
+  c: Channel & {
+    authentication: string;
+    protocols?: Partial<
+      Record<z.infer<typeof nativeNames>, Mapping & { authentication: string }>
+    >;
+  },
+  p: {
+    models: string[];
+    modelsByProtocol?: z.infer<typeof protocolModels> | null;
+    credentialConfigured: boolean;
+  }
+) {
+  const scope = p.modelsByProtocol;
+  if (!scope)
+    return (
+      !c.protocols &&
+      p.models.every((m) => Object.hasOwn(c.modelMapping, m)) &&
+      p.credentialConfigured === (c.authentication !== "none")
+    );
+  const ids = new Set(Object.values(scope).flat());
+  if (ids.size !== p.models.length || p.models.some((m) => !ids.has(m))) return false;
+  let auth = false;
+  for (const [name, models] of Object.entries(scope)) {
+    const route = c.protocols ? c.protocols[nativeNames.parse(name)] : c;
+    if (!route || !models.every((m) => Object.hasOwn(route.modelMapping, m)))
+      return false;
+    auth ||= route.authentication !== "none";
+  }
+  return auth === p.credentialConfigured;
+}
 export const provider = z.strictObject({
   apiProvider: id.nullish(),
   authentication: auth.nullish(),
@@ -48,6 +127,7 @@ export const provider = z.strictObject({
     .min(1)
     .max(100)
     .refine((a) => a.length === new Set(a).size),
+  modelsByProtocol: protocolModels.nullish(),
   maxParallel: z.number().int().positive().max(15000),
   credentialConfigured: z.boolean()
 });
@@ -60,7 +140,7 @@ export const summarySchema = z
       .refine((k) => !!k.trim()),
     deployment: z.enum(["built-in", "remote"]),
     capturedAt: z.iso.datetime({ offset: true }),
-    apiProviders: z.record(id, channel),
+    apiProviders: z.record(id, declaredChannel),
     providers: z.record(id, provider)
   })
   .refine((s) => {
@@ -84,10 +164,10 @@ export const summarySchema = z
         return (
           c &&
           p.authentication == null &&
-          p.models.every((m) => Object.hasOwn(c.modelMapping, m)) &&
           (c.definitionId
-            ? p.credentialConfigured === (c.authentication !== "none")
-            : c.authentication !== "none" || !p.credentialConfigured)
+            ? validSelection(c, p)
+            : p.models.every((m) => Object.hasOwn(c.modelMapping, m)) &&
+              (c.authentication !== "none" || !p.credentialConfigured))
         );
       })
     );

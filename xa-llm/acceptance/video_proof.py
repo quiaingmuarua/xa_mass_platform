@@ -24,10 +24,13 @@ from standard_runtime import standard_runtime
 PATH = "/contents/generations/tasks"
 NATIVE = BASE + "/ark/v3"
 HOST = "video.example.com"
+ARK = "ark.cn-beijing.volces.com"
 DOUBAO = "/doubao/api/v3" + PATH
 MODEL = "doubao-seedance-2-0-fast-260128"
 NEXT = "doubao-seedance-2-5-260628"
 ARK_MODEL = MODEL
+TEXT = "lab-text"
+VIDEO = "lab-video"
 STUDIO = {
     "studio-fast": MODEL,
     "studio-mini": "doubao-seedance-2-0-mini-260615",
@@ -58,26 +61,52 @@ class Origin:
         self.batches = []
         self.singles = []
         self.deletes = []
-        self.secrets = {name: secrets.token_hex(24) for name in ("primary", "second", "chat", "doubao")}
+        self.secrets = {name: secrets.token_hex(24) for name in ("primary", "second", "chat", "relay", "doubao")}
         self.bad_route = False
         self.partial = False
         self.next_failure = None
         self.throttle_batch = False
 
-    def handler(self):
+    def handler(self, scale):
         from simulator.server import Handler as SimulatorHandler
         from simulator.accounts import Problem
         from simulator.video import PATH as native
 
         state = self
+        messages = "/v1/messages" if scale else "/api/compatible/v1/messages"
 
         class Handler(SimulatorHandler):
+            def account(self):
+                # Inspect the wire independently of the configured routes. Reject a second
+                # header even if one of the supplied credentials would have worked.
+                auth = self.headers.get_all("Authorization", [])
+                keys = self.headers.get_all("x-api-key", [])
+                if not scale and self.path == messages:
+                    account = "chat" if not auth and keys == [state.secrets["chat"]] else None
+                else:
+                    account = None if keys else next(
+                        (name for name, key in state.secrets.items() if auth == ["Bearer " + key]), None
+                    )
+                host = HOST if scale or account in ("relay", "doubao") else ARK
+                if not account or self.headers.get_all("Host") != [host]:
+                    state.bad_route = True
+                    raise Problem(403, "wrong_origin_or_credentials")
+                return account
+
             def dispatch(self):
-                auth = self.headers.get("Authorization")
-                account = next((k for k, v in state.secrets.items() if auth == "Bearer " + v), None)
+                account = self.account()
                 body = self.read(8 * 1024 * 1024)[0] if self.command == "POST" else None
-                if self.path == "/v1/messages" and account == "chat" and body:
-                    state.chats.append(body["model"])
+                if not scale and self.path == "/api/v3/responses" and account == "chat" and body:
+                    state.chats.append(("responses", body["model"]))
+                    events = (
+                        b'data: {"type":"response.created","sequence_number":0,"response":{"id":"r","status":"in_progress"}}\n\n'
+                        b'data: {"type":"response.completed","sequence_number":1,"response":{"id":"r","status":"completed",'
+                        b'"model":"native-r","output":[],"usage":{"input_tokens":5,"output_tokens":1}}}\n\n'
+                    )
+                    self.start_response(200, "text/event-stream", len(events))
+                    return self.wfile.write(events)
+                if self.path == messages and account == "chat" and body:
+                    state.chats.append(("native", body["model"]))
                     return self.json(
                         200,
                         dict(
@@ -96,7 +125,7 @@ class Origin:
                         state.catalog_reads += 1
                         return self.json(200, {"data": [{"id": name} for name in STUDIO.values()]})
                     if self.command == "POST" and self.path == DOUBAO:
-                        state.creates.append(account)
+                        state.creates.append((account, body.get("model")))
                         parts = body.get("content", [])
                         # Omitted SDK fields arrive as null. A relay can reject callback_url even when it is null.
                         if not (body.get("model") in STUDIO.values() and None not in body.values()
@@ -128,12 +157,12 @@ class Origin:
                         self.close_connection = True
                         return
                     return self.json(200, result)
-                if not account or account == "chat" or not parsed.path.startswith(native):
+                if account == "chat" or not (parsed.path == native or parsed.path.startswith(native + "/")):
                     state.bad_route = True
                     raise Problem(403, "wrong_route")
                 fault = None
                 if body is not None:
-                    state.creates.append(account)
+                    state.creates.append((account, body.get("model")))
                     fault, state.next_failure = state.next_failure, None
                     if isinstance(fault, int):
                         return self.json(
@@ -157,7 +186,7 @@ class Origin:
                         return
                 elif parsed.path != native:
                     (state.deletes if self.command == "DELETE" else state.singles).append(
-                        parsed.path.split("/")[-1]
+                        (account, parsed.path.split("/")[-1])
                     )
                 try:
                     reply = state.video.request(
@@ -227,15 +256,21 @@ def submit(tasks, model=MODEL, content=None, duration=5, resolution="480p", requ
 def exercise(args, root, runtime, live=None):
     work = root / "work"
     work.mkdir(mode=0o700)
-    name = ("ark.cn-beijing.volces.com" if args.live_ark else "api.kbsfdxc.net") if live else HOST
-    if args.live_cheapi:
-        name = "cheapi.cc"
-    models = [MODEL] if args.live_cheapi else [ARK_MODEL] if args.live_ark else [MODEL, NEXT]
+    # Only the ordinary isolated case combines all three protocols.
+    combined = not live and not args.scale
+    if combined:
+        name, video_mapping = ARK, {MODEL: MODEL, VIDEO: NEXT}
+    elif args.live_ark:
+        name, video_mapping = ARK, {ARK_MODEL: ARK_MODEL}
+    elif args.live_cheapi:
+        name, video_mapping = "cheapi.cc", {MODEL: MODEL}
+    else:
+        name = "api.kbsfdxc.net" if live else HOST
+        video_mapping = {MODEL: MODEL, NEXT: NEXT}
+    models = list(video_mapping)
     ip = public_ipv4(name, args.public_dns) if live else IP
-    (work / "hosts").write_text(f"127.0.0.1 localhost\n{ip} {name}\n")
-    if not live:
-        with (work / "hosts").open("a") as hosts:
-            hosts.write(f"{IP} ark.cn-beijing.volces.com\n")
+    names = [name] if live else [ARK, HOST]
+    (work / "hosts").write_text("127.0.0.1 localhost\n" + "".join(f"{ip} {host}\n" for host in names))
     settings = Namespace(
         gateway_fixture=args.gateway_fixture,
         redis_image=None,
@@ -269,23 +304,29 @@ def exercise(args, root, runtime, live=None):
             standard_runtime(settings, work, markers, proof, runtime, catalog=catalog)
         )
         if not live:
-            stack.enter_context(serve(gate, origin.handler(), origin.hold, HOST, "ark.cn-beijing.volces.com"))
+            stack.enter_context(serve(gate, origin.handler(args.scale), origin.hold, *names))
         admin = ManagementClient(gate, api.key, requests_per_second=8)
         change = SupplyChanges(admin.request)
         print("Runtime ready", runtime[2]["gitCommit"][:10], flush=True)
         change.define("model-providers", "byte", displayName="ByteDance")
         for model in models:
             change.define("models", model, modelProvider="byte", kind="video", aliases=[])
-        definition = change.define(
-            "channels",
-            "film",
-            displayName="Video",
-            addressMode="fixed",
-            protocol="seedance",
-            authentication="bearer",
+        routes = {"seedance": dict(
+            addressMode="fixed", authentication="bearer",
             endpoint="https://" + name + (DOUBAO if args.live_cheapi else "/api/v3" + PATH),
-            modelMapping={m: m for m in models},
-        )
+            modelMapping=video_mapping,
+        )}
+        if combined:
+            change.define("models", TEXT, modelProvider="byte", defaultModel=True)
+            routes["anthropic_messages"] = dict(
+                addressMode="fixed", authentication="x-api-key",
+                endpoint=f"https://{ARK}/api/compatible/v1/messages", modelMapping={TEXT: "native-m"},
+            )
+            routes["openai_responses"] = dict(
+                addressMode="fixed", authentication="bearer",
+                endpoint=f"https://{ARK}/api/v3/responses", modelMapping={TEXT: "native-r"},
+            )
+        definition = change.define("channels", "film", displayName="Video", protocols=routes)
         change.edit(
             "/channels/reference",
             id="film",
@@ -296,7 +337,7 @@ def exercise(args, root, runtime, live=None):
             "/instances",
             id="primary",
             apiProvider="film",
-            models=models,
+            modelsByProtocol={"seedance": models},
             maxParallel=2,
             apiKey=markers["upstream"],
         )
@@ -306,6 +347,11 @@ def exercise(args, root, runtime, live=None):
         change.edit("/instances/primary/enable")
         print("Video account verified and enabled", flush=True)
 
+        if combined:
+            witness.add_credentials({"text": origin.secrets["chat"]})
+            change.edit("/instances", id="text", apiProvider="film", apiKey=origin.secrets["chat"], maxParallel=1,
+                        modelsByProtocol={"anthropic_messages": [TEXT], "openai_responses": [TEXT]})
+            change.edit("/instances/text/enable")
         if args.scale:
             video_mixed.prepare(change, admin, origin, HOST, models, args.accounts, args.stock)
 
@@ -323,7 +369,7 @@ def exercise(args, root, runtime, live=None):
                 revision=0,
                 recommended=False,
                 channels={
-                    "film": dict(scope="selected", models=models, multiplier="0" if args.scale_mode=="free" else "1"),
+                    "film": dict(scope="selected", models=models + ([TEXT] if combined else []), multiplier="0" if args.scale_mode=="free" else "1"),
                     **({"text": dict(scope="selected", models=[video_mixed.CHAT],
                                      multiplier="1" if args.scale_mode=="observe" else "0")} if args.scale else {}),
                 },
@@ -361,14 +407,22 @@ def exercise(args, root, runtime, live=None):
             group["channels"]["film"].update(videoEnabled=enabled, multiplier=multiplier)
             save(group=group)
 
-        require("film" not in alice.request(BASE + "/consumption")["channels"],
-                "An unconfirmed video grant was activated")
+        pending = alice.request(BASE + "/consumption")["channels"].get("film")
+        require((pending and set(pending["models"]) == {TEXT}) if combined else not pending,
+                "An unconfirmed video grant was activated or masked the text grant")
         prices = admin.request(BASE + "/usage/videos/prices")
         if models[0] == MODEL:
             require(prices["channels"]["film"][MODEL]["standard"] == dict(base="37", reference="22"),
                     "Operator tariff missing")
         configure("pilot", True, args.scale_mode!="observe", "0" if args.scale_mode=="free" else "1")
         key, tasks = issue(alice, "First")
+        if combined:
+            access = alice.request(BASE + "/consumption")
+            offered = access["channels"]["film"]["modelsByProtocol"]
+            require({p: set(ids) for p, ids in offered.items()} == {
+                "anthropic_messages": {TEXT}, "openai_responses": {TEXT}, "seedance": {MODEL, VIDEO},
+            } and set(access["prices"]) == {TEXT},
+                    "Mixed template lost a model or confused text prices with video quotes")
         require(
             models[0] not in alice.request(BASE + "/catalog")["playgroundModels"],
             "Video in Messages Playground",
@@ -384,6 +438,27 @@ def exercise(args, root, runtime, live=None):
         member = join("outsider")
         outside_key, outside = issue(member, "Outside")
         configure("pilot", False)
+        # One Key, one channel. Stopping generation preserves the text Worker.
+        for path, payload in (("/v1/messages", dict(max_tokens=8, messages=[dict(role="user", content="ok")])),
+                              ("/v1/responses", dict(input="ok", stream=True, store=False))):
+            status, _, _ = gate.request("localhost", "POST", BASE + path, key["token"],
+                                         headers={"Content-Type": "application/json"},
+                                         body=json.dumps(dict(model=TEXT, **payload)))
+            require(status == 200, "Text on a paused video grant was rejected")
+        rows = admin.request(BASE + "/usage?scope=global&limit=2")["recent"]
+        expected = [("native", "native-m"), ("responses", "native-r")]
+        require(not origin.bad_route and origin.chats == expected, "Wrong Ark endpoint, credential or text mapping")
+        require(len(rows) == 2 and sorted((r["entrypoint"], r["upstreamRequestModel"]) for r in rows) == expected
+                and len({r["workerId"] for r in rows}) == 1 and all(
+                    r["model"] == TEXT and r["upstreamRequestModel"] == r["upstreamModel"]
+                    and r["consumptionKeyId"] == key["key"]["keyId"] and r["actualApiProvider"] == "film"
+                    and r["provider"].endswith("/text") and r["workerId"] and r["outcome"] == "completed"
+                    and r["receiptVerified"] and r["terminalWritten"] for r in rows),
+                "Wrong template, account, protocol, Worker or text receipt")
+        text_ledger = "0|0|2"
+        run.wait_for(lambda: balances(run) == text_ledger, 5, "two settled text receipts without debit")
+        print("PASS Ark Messages x-api-key and Responses Bearer, mapped models, same Key and Worker, video paused",
+              flush=True)
         denied(403, lambda: submit(outside))
         denied(403, lambda: submit(tasks))
         configure("pilot", True)
@@ -399,13 +474,13 @@ def exercise(args, root, runtime, live=None):
         require(not origin.creates, "Rejected create reached upstream")
         ticket = submit(tasks)
         print("First accepted native create", flush=True)
-        require(ticket not in origin.video.tasks and ticket.startswith("cgt-"), "Upstream identity leaked")
+        first, = origin.video.observe()["recent"]
+        require(ticket != first["id"] and ticket.startswith("cgt-"), "Upstream identity leaked")
         denied(404, lambda: second.get(task_id=ticket))
         denied(404, lambda: second.delete(task_id=ticket))
         denied(404, lambda: bob.get(task_id=ticket))
         require(not second.list().total, "Another Key saw a video")
         require(tasks.get(task_id=ticket).status in ("queued", "running"), "Missing active state")
-        denied(400, lambda: tasks.delete(task_id=ticket))
 
         def with_frame(size):
             return submit(
@@ -428,7 +503,7 @@ def exercise(args, root, runtime, live=None):
         print("Two active videos, one account batch", flush=True)
         change.edit("/instances/primary/configure", stopVideo=True)
         denied(503, lambda: submit(tasks))
-        require(len(origin.creates) == 2, "Stopped account received create")
+        require(origin.creates == [("primary", MODEL)] * 2, "Wrong primary account, model or stopped create")
         stopped = admin.request(SUPPLY)["providers"]["primary"]["video"]
         require(stopped["stopped"] and stopped["queued"] == 2, "Stopping new submissions hid active tasks")
         require(
@@ -446,14 +521,15 @@ def exercise(args, root, runtime, live=None):
             "/instances",
             id="second",
             apiProvider="film",
-            models=models,
+            modelsByProtocol={"seedance": models},
             maxParallel=2,
             apiKey=origin.secrets["second"],
         )
         change.edit("/instances/second/enable")
         witness.add_credentials({"secondary": origin.secrets["second"]})
-        extra = submit(second, model=NEXT)
-        require(origin.creates[-1] == "second", "Stopped account received a new create")
+        extra = submit(second, model=VIDEO)
+        require(origin.creates[-1] == ("second", NEXT), "Seedance used the wrong account or upstream model")
+        require(second.get(task_id=extra).model == VIDEO, "The supplier model replaced the local video model")
         alice.request(
             BASE + "/keys/" + other["key"]["keyId"] + "/revoke",
             dict(revision=other["key"]["revision"]),
@@ -461,6 +537,10 @@ def exercise(args, root, runtime, live=None):
         )
         denied(401, lambda: second.get(task_id=extra))
         change.edit("/instances/primary/enable")
+        # All three supplier tasks still exist. Compare actual lookup credentials
+        # with creator identities, including the exact read after a partial batch.
+        owners = {(t["account"], t["id"]) for t in origin.video.observe()["recent"]}
+        prior_batches, prior_singles = len(origin.batches), len(origin.singles)
         origin.partial = True
         run.restart()
         origin.hold.set()
@@ -473,10 +553,14 @@ def exercise(args, root, runtime, live=None):
             40,
             "background confirmation despite revocation",
         )
-        require(origin.singles and not origin.partial, "Missing item was not reconciled")
+        singles = origin.singles[prior_singles:]
+        lookups = {(account, task) for account, ids in origin.batches[prior_batches:] for task in ids}
+        require(singles and not origin.partial, "Missing item was not reconciled")
+        require(len(owners) == 3 and lookups.union(singles) == owners,
+                "Recovered task IDs or lookup credentials differed from the original accounts")
         stats = admin.request(SUPPLY)["providers"]["primary"]["video"]
         require(stats["ignoredResults"] == 1 and not stats["uncertain"], "Unexpected task was not isolated")
-        require(balances(run) == "0|0|0", "Video contaminated the wallet, Key debits or chat usage")
+        require(balances(run) == text_ledger, "Video contaminated the wallet, Key debits or chat usage")
         done = tasks.get(task_id=ticket)
         require(
             done.usage.completion_tokens == 821
@@ -510,7 +594,8 @@ def exercise(args, root, runtime, live=None):
         denied(401, lambda: second.delete(task_id=ticket))
         rotated.delete(task_id=ticket)
         denied(404, lambda: rotated.get(task_id=ticket))
-        require(not origin.bad_route and len(origin.deletes) == 1, "Wrong provider")
+        require(not origin.bad_route and origin.deletes == [("primary", first["id"])],
+                "Terminal delete escaped the original video account after restart")
         denied(404, lambda: rotated.get(task_id=extra))
         failures = [(403, 502), (429, 429), (503, 502), ("disconnect", 502)]
         for result, expected in failures:
@@ -527,33 +612,45 @@ def exercise(args, root, runtime, live=None):
             f"Unexpected refusal or uncertainty classifications: {reasons}",
         )
         require("private vendor detail" not in json.dumps(history), "Vendor message leaked")
-        require(balances(run) == "0|0|0", "Rejected video charged")
-        # Same API on the managed, synthetic Ark origin. Its queue cancellation contract differs from Krill.
+        require(balances(run) == text_ledger, "Rejected video charged")
+        # The official origin supports cancelling a queued task. Both DELETEs must
+        # address the same original task, first cancelling and then removing it.
+        queued = submit(rotated)
+        upstream = origin.video.observe()["recent"][0]["id"]
+        rotated.delete(task_id=queued)
+        require(rotated.get(task_id=queued).status == "cancelled", "Cancelled record is no longer visible")
+        rotated.delete(task_id=queued)
+        denied(404, lambda: rotated.get(task_id=queued))
+        require(origin.deletes[1:] == [("second", upstream)] * 2 and origin.creates[-1] == ("second", MODEL),
+                "Ark cancel and delete lost their account or task identity")
+        print("PASS Ark Seedance Bearer, mapped model, original accounts across restart, cancel and delete", flush=True)
+        # A compatible relay with the same path must not inherit Ark queue cancellation.
         definition = change.define(
             "channels",
-            "official",
-            displayName="Official",
+            "relay",
+            displayName="Relay",
             addressMode="fixed",
             protocol="seedance",
             authentication="bearer",
-            endpoint="https://ark.cn-beijing.volces.com/api/v3" + PATH,
+            endpoint=f"https://{HOST}/api/v3" + PATH,
             modelMapping={MODEL: MODEL},
         )
         change.edit(
             "/channels/reference",
-            id="official",
-            definitionId="official",
-            definitionRevision=definition["apiProviders"]["official"]["definitionRevision"],
+            id="relay",
+            definitionId="relay",
+            definitionRevision=definition["apiProviders"]["relay"]["definitionRevision"],
         )
+        witness.add_credentials({"relay": origin.secrets["relay"]})
         change.edit(
             "/instances",
-            id="beijing",
-            apiProvider="official",
+            id="relay",
+            apiProvider="relay",
             models=[MODEL],
             maxParallel=2,
-            apiKey=origin.secrets["primary"],
+            apiKey=origin.secrets["relay"],
         )
-        change.edit("/instances/beijing/enable")
+        change.edit("/instances/relay/enable")
         save(
             group=dict(
                 id="cancel",
@@ -562,7 +659,7 @@ def exercise(args, root, runtime, live=None):
                 enabled=True,
                 revision=0,
                 recommended=False,
-                channels={"official": dict(scope="selected", models=[MODEL], videoEnabled=True)},
+                channels={"relay": dict(scope="selected", models=[MODEL], videoEnabled=True)},
                 defaults={},
             )
         )
@@ -571,24 +668,25 @@ def exercise(args, root, runtime, live=None):
         account = buyer.request(
             BASE + "/keys",
             dict(
-                name="Ark",
-                assignments={"byte": "official"},
+                name="Relay",
+                assignments={"byte": "relay"},
                 authorization=buyer.request(BASE + "/consumption")["authorization"],
             ),
         )
         witness.add_credentials({"cancel": account["token"]})
-        official = client(run.url, account["token"], stack)
-        queued = submit(official)
-        official.delete(task_id=queued)
-        require(official.get(task_id=queued).status == "cancelled", "Cancelled record is no longer visible")
-        official.delete(task_id=queued)
-        denied(404, lambda: official.get(task_id=queued))
+        relay = client(run.url, account["token"], stack)
+        queued = submit(relay)
+        denied(400, lambda: relay.delete(task_id=queued))
+        require(origin.creates[-1] == ("relay", MODEL) and len(origin.deletes) == 3 and not origin.bad_route,
+                "Relay shared an Ark credential or received an unsupported cancellation")
+        origin.video.configure("relay", "succeeded")
         print(
             "PASS Official Ark SDK, isolated video identities, batch, restart, media and deletion", flush=True
         )
-        doubao_proof(change, origin, buyer, save, stack, run, witness, official)
+        doubao_proof(change, origin, buyer, save, stack, run, witness, relay)
         points_proof(gate, logins["outsider"], admin, member, outside, outside_key["key"],
                      origin, run, save, configure, witness, ui if args.browser else None, api.key, args.screenshots)
+        require(not origin.bad_route, "Unexpected supplier route or credential during video settlement")
         if args.browser:
             from playwright.sync_api import expect
 
@@ -608,7 +706,7 @@ def exercise(args, root, runtime, live=None):
             page.context.close()
 
 
-def doubao_proof(change, origin, buyer, save, stack, run, witness, official):
+def doubao_proof(change, origin, buyer, save, stack, run, witness, relay):
     """Native relay with mapped model discovery and no upstream task list or deletion."""
     local = "studio-fast"
     alias = "studio-video"
@@ -662,7 +760,7 @@ def doubao_proof(change, origin, buyer, save, stack, run, witness, official):
     require(origin.frame_roles == [[], ["first_frame"], ["first_frame", "last_frame"],
                                    ["reference_image", "reference_video", "reference_audio"], [], []],
             "Lost native media roles")
-    denied(404, lambda: official.get(task_id=tickets["preview"]))
+    denied(404, lambda: relay.get(task_id=tickets["preview"]))
     denied(409, lambda: tasks.delete(task_id=tickets["text"]))
     change.edit("/instances/studio/configure", stopVideo=True)
     denied(503, lambda: submit_doubao(tasks, "480p", alias))

@@ -1,4 +1,5 @@
 jvm_contracts:
+  - '!server_boot_jvm/src/test/java/com/xa/mass/serverboot/SharedTextWorkersTest.java'
   - '.github/workflows/scenario-nightly.yml'
   - '.github/actions/setup-postgresql/**'
   - 'xa-llm/worker-host/build.gradle'
@@ -108,6 +109,9 @@ runtime_boundary:
   - 'xa-llm/chat-api/src/**'
   - 'xa-llm/video-api/src/**'
   - 'xa-llm/worker-host/src/**'
+  - 'server_boot_jvm/src/test/java/com/xa/mass/serverboot/SharedTextWorkersTest.java'
+  - 'xa-llm/deployment/runtime.yaml'
+  - 'xa-llm/deployment/worker-groups.json'
   - 'scenarios/short-sse-jvm/**'
   - 'server_boot_jvm/src/main/resources/application-consumer.yaml'
   - 'integrations/worker_proof_support/platform-runtime.yaml'
@@ -616,6 +620,7 @@ chat_provider:
   - '.github/workflows/xa-llm-hourly.yml'
   - '!**/*.md'
 product_coexistence:
+  - '!server_boot_jvm/src/test/java/com/xa/mass/serverboot/SharedTextWorkersTest.java'
   - '!distribution/server/forward_upgrade.py'
   - '!server_jvm/src/main/java/com/xa/mass/server/api/v1/controller/WalletReconciliationController.java'
   - '!server_jvm/src/main/java/com/xa/mass/server/credits/WalletReconciliation.java'

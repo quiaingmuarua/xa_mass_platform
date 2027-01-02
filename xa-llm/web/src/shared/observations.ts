@@ -1,3 +1,4 @@
+import { textDimensions } from "./protocols";
 import { shallowRef } from "vue";
 import { expireLogin } from "../identity";
 import { summarySchema } from "../supply/summary";
@@ -349,6 +350,7 @@ export function providerSupply(
 ) {
   const providers = new Map<string, ProviderView>();
   const samplesByModel = new Map<string, number>();
+  const byProtocol = new Map<string, Map<string, number>>();
   const ordinals = new Map<string, Set<string>>();
   const hosts = new Set<string>();
   const owners = new Map<string, Set<string>>();
@@ -379,6 +381,14 @@ export function providerSupply(
     const models = parseModels(p["chat.models"]);
     for (const model of models)
       samplesByModel.set(model, (samplesByModel.get(model) ?? 0) + 1);
+    for (const { property, name } of textDimensions) {
+      for (const id of parseModels(p[property])) {
+        if (!models.includes(id)) continue;
+        const counts = byProtocol.get(id) ?? new Map<string, number>();
+        counts.set(name, (counts.get(name) ?? 0) + 1);
+        byProtocol.set(id, counts);
+      }
+    }
     const host = p["llm.hostKey"],
       id = p["llm.providerId"];
     if (
@@ -465,6 +475,7 @@ export function providerSupply(
   return {
     hosts: [...hosts].sort(),
     samplesByModel,
+    byProtocol,
     ownerReviews,
     unassociated,
     unassigned,

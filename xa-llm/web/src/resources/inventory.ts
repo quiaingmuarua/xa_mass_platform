@@ -6,6 +6,7 @@ import {
   type ProviderView,
   type Model
 } from "../shared/observations";
+import { modelIds, textDimensions } from "../shared/protocols";
 import type { Declaration, Summary } from "../supply/summary";
 import type { Directory } from "../supply/definitions";
 
@@ -29,6 +30,7 @@ export interface Supply {
   instances: ProviderView[];
   channels: Set<string>;
   samples: number;
+  protocolSamples?: Map<string, number>;
 }
 export const coordinate = (host: string, id: string) => JSON.stringify([host, id]);
 export function inventory(
@@ -74,6 +76,7 @@ export function inventory(
         id,
         declared: new Set(),
         budget: 0,
+        protocolSamples: observed.byProtocol.get(id),
         supported: [],
         instances: [],
         channels: new Set(),
@@ -90,8 +93,7 @@ export function inventory(
       const route = group(host, id);
       route.declaration = c;
       h.channels.add(id);
-      for (const model of Object.keys(c.modelMapping))
-        supply(model).supported.push(route);
+      for (const model of modelIds(c)) supply(model).supported.push(route);
     }
     for (const [id, p] of Object.entries(snapshot.providers)) {
       const key = coordinate(host, id);
@@ -141,6 +143,19 @@ export function inventory(
           !p.models.every((m) => models.includes(m))
         )
           issues.push("模型");
+        if (
+          p.modelsByProtocol &&
+          !p.modelsByProtocol.seedance &&
+          textDimensions.some(({ protocol, property }) => {
+            const expected = p.modelsByProtocol?.[protocol] ?? [];
+            const actual = parseModels(raw[property]);
+            return (
+              expected.length !== actual.length ||
+              expected.some((id) => !actual.includes(id))
+            );
+          })
+        )
+          issues.push("协议型号");
         if (!/^[1-9][0-9]*$/.test(String(raw["llm.replica"])))
           issues.push("副本序号未确认");
         else if (Number(raw["llm.replica"]) > p.maxParallel)

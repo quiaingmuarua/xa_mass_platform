@@ -356,7 +356,9 @@ class MemberJourney:
         )
         definitions = api(svc, "llm/supply/definitions")
         provider = definitions["apiProviders"][channel]
-        upstream = {m: provider["modelMapping"][m] for m in models}
+        messages = provider["protocols"].get("anthropic_messages", {}).get("modelMapping", {})
+        need(models <= messages.keys(), "MESSAGES_MAPPING", "Select a channel offering Messages for every requested model.")
+        upstream = {m: messages[m] for m in models}
         revision = provider["definitionRevision"]
         if "upstream" in s:
             need(

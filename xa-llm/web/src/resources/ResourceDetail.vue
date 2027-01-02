@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { mappings, nativeName } from "../supply/summary";
 import OwnerSamples from "./OwnerSamples.vue";
 import { authenticationLabel, capacity, origin } from "../supply/summary";
 import type { Directory, Reference } from "../supply/definitions";
@@ -124,12 +125,15 @@ const mismatches = computed(() =>
 const accountChannel = computed(() =>
   instance.value ? instance.value.apiProvider : p.value?.apiProvider
 );
-function declaredCount(model: string) {
-  return related.value.filter(
-    (i) =>
-      group.value?.declared.has(i.key) &&
-      props.inventory.declarations.get(i.key)?.models.includes(model)
-  ).length;
+function declaredCount(model: string, protocol: string) {
+  return related.value.filter((i) => {
+    const declaration = props.inventory.declarations.get(i.key);
+    if (!group.value?.declared.has(i.key) || !declaration) return false;
+    if (!group.value.declaration?.protocols) return declaration.models.includes(model);
+    return Object.entries(declaration.modelsByProtocol ?? {}).some(
+      ([name, ids]) => name === protocol && ids.includes(model)
+    );
+  }).length;
 }
 const declaredModels = computed(
   () =>
@@ -186,7 +190,10 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
             }}</router-link
           >
           <button
-            v-if="!local?.requireQualifiedChannels || !group.declaration.definitionId"
+            v-if="
+              !group.declaration.protocols &&
+              (!local?.requireQualifiedChannels || !group.declaration.definitionId)
+            "
             class="llm-button"
             @click="$emit('reference', { host: group.host, local: group.id })"
           >
@@ -261,7 +268,15 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
           </dd>
           <dt>上游地址</dt>
           <dd>
-            <code>{{ local.apiProviders[live.apiProvider].endpoint }}</code>
+            <template v-if="activeRoute?.protocols">
+              <div
+                v-for="[name, r] in Object.entries(activeRoute.protocols)"
+                :key="name"
+              >
+                {{ nativeName(name) }} · <code>{{ r.endpoint }}</code>
+              </div>
+            </template>
+            <code v-else>{{ local.apiProviders[live.apiProvider].endpoint }}</code>
           </dd>
           <dt>在途请求</dt>
           <dd>{{ live.activeExecutions }}</dd>
@@ -288,13 +303,25 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
           </template>
           <dt>模型映射</dt>
           <dd>
-            <div v-for="m in live.models" :key="m">
+            <template v-if="live.modelsByProtocol && activeRoute?.protocols">
+              <div v-for="(ids, name) in live.modelsByProtocol" :key="name">
+                <b>{{ nativeName(String(name)) }}</b>
+                <div v-for="m in ids" :key="m">
+                  {{ m }} →
+                  {{ activeRoute.protocols[name]?.modelMapping[m] }}
+                </div>
+              </div>
+              <small>以上型号共享 {{ live.maxParallel }} 并发</small>
+            </template>
+            <div v-for="m in live.models" v-else :key="m">
               {{ m }} →
               {{ local.apiProviders[live.apiProvider].modelMapping[m] }}
             </div>
           </dd>
         </dl>
-        <p v-if="quotaPreset(local, local.apiProviders[live.apiProvider])">
+        <p
+          v-if="!live.video && quotaPreset(local, local.apiProviders[live.apiProvider])"
+        >
           {{ presetLabel[quotaPreset(local, local.apiProviders[live.apiProvider])!] }}
           ·
           {{
@@ -322,10 +349,11 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
         >
           <button
             v-if="
-              (local.officialEnabled &&
+              !live.video &&
+              ((local.officialEnabled &&
                 quotaPreset(local, local.apiProviders[live.apiProvider])) ||
-              quotaPreset(local, local.apiProviders[live.apiProvider]) === 'magpie' ||
-              live.quota?.source === 'magpie'
+                quotaPreset(local, local.apiProviders[live.apiProvider]) === 'magpie' ||
+                live.quota?.source === 'magpie')
             "
             class="llm-button"
             @click="
@@ -373,7 +401,7 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
             替换 Key
           </button>
           <button
-            v-if="local.requireQualifiedChannels"
+            v-if="local.requireQualifiedChannels && !activeRoute?.protocols"
             class="llm-button"
             @click="
               $emit('manage', {
@@ -416,7 +444,8 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
         >
           添加账号
         </button>
-        <template v-if="tab === 'channels' && group.declaration"
+        <template
+          v-if="tab === 'channels' && group.declaration && !group.declaration.protocols"
           ><code>{{ local.apiProviders[group.id].endpoint }}</code
           ><button
             class="solid-action"
@@ -428,7 +457,7 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
       </div>
       <div v-if="configure && group && !local" class="detail-actions">
         <button
-          v-if="tab === 'hosts' || group.declaration"
+          v-if="tab === 'hosts' || (group.declaration && !group.declaration.protocols)"
           class="solid-action"
           @click="
             $emit('configure', group.host, tab === 'channels' ? group.id : undefined)
@@ -523,7 +552,16 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
               :key="JSON.stringify([c.host, c.id])"
               :to="resourceLink('channels', c.host, c.id)"
               >{{ c.host }} / {{ c.id
-              }}<template v-if="c.declaration">
+              }}<template v-if="c.declaration?.protocols">
+                <small
+                  v-for="row in mappings(c.declaration).filter(
+                    (r) => r.id === supply!.id
+                  )"
+                  :key="row.protocol"
+                >
+                  {{ nativeName(row.protocol) }} → {{ row.upstream }}
+                </small> </template
+              ><template v-else-if="c.declaration">
                 → {{ c.declaration.modelMapping[supply.id] }}</template
               ></router-link
             >{{ supply.supported.length ? "" : "—" }}
@@ -668,7 +706,18 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
           <template v-if="group.declaration"
             ><dt>认证方式</dt>
             <dd>
-              {{ authenticationLabel(group.declaration.authentication) }}
+              <template v-if="group.declaration.protocols">
+                <small
+                  v-for="[name, target] in Object.entries(group.declaration.protocols)"
+                  :key="name"
+                >
+                  {{ nativeName(name) }} ·
+                  {{ authenticationLabel(target.authentication) }}
+                </small>
+              </template>
+              <template v-else>{{
+                authenticationLabel(group.declaration.authentication)
+              }}</template>
             </dd></template
           >
         </template>
@@ -690,19 +739,21 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
       <section v-if="group?.declaration">
         <h3>完整模型映射</h3>
         <div
-          v-for="(name, id) in group.declaration.modelMapping"
-          :key="id"
+          v-for="{ id, upstream: name, protocol } in mappings(group.declaration)"
+          :key="protocol + id"
           class="link-row"
         >
           <router-link
             v-if="inventory.models.has(String(id))"
             :to="resourceLink('models', undefined, String(id))"
             >{{ id }}</router-link
-          ><span v-else>{{ id }}</span> <ArrowRight /><code>{{ name }}</code
+          ><span v-else>{{ id }}</span
+          ><small v-if="group.declaration.protocols">{{ nativeName(protocol) }}</small>
+          <ArrowRight /><code>{{ name }}</code
           ><small
             >{{
-              declaredCount(String(id))
-                ? declaredCount(String(id)) + " 个声明实例"
+              declaredCount(String(id), protocol)
+                ? declaredCount(String(id), protocol) + " 个声明实例"
                 : "渠道支持，暂无实例声明"
             }}
           </small>

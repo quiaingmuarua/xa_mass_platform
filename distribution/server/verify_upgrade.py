@@ -168,7 +168,7 @@ def _journey(calls, reads, fetch, activated_at, *, persistent=False):
         if (selected.setdefault(maker, channel) != channel or grant["scope"] not in ("all", "selected")
                 or grant["scope"] == "selected" and model not in grant["models"]):
             raise ValueError("Key selection differs from authorized channel")
-        upstream = definitions["apiProviders"][channel]["modelMapping"][model]
+        upstream = definitions["apiProviders"][channel]["protocols"]["anthropic_messages"]["modelMapping"][model]
         if (row["writeFailed"] is not False or
                 any(row[k] is not True for k in ("submitted", "receiptVerified", "terminalWritten"))):
             raise ValueError("Incomplete delivery")

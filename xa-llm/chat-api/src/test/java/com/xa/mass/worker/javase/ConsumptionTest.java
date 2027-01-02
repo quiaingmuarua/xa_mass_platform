@@ -466,7 +466,7 @@ class ConsumptionTest {
                     .isInstanceOf(Failure.class);
             var scope = c.scope("alice",key.keyId());
             assertThat(scope.channel("pro")).isNull();
-            assertThat(c.allowedModels("alice",defs.routing())).containsExactlyInAnyOrder("flash","code");
+            assertThat(c.modelsByProtocol("alice",defs.routing()).get("anthropic_messages")).containsExactlyInAnyOrder("flash","code");
             assertThatThrownBy(() -> apply(c,draft("direct","gateway",1,true,List.of("flash","pro"))))
                     .hasMessageContaining("invalid_group_mapping");
             var pending = c.new Selection("alice",scope,"flash");
@@ -489,7 +489,7 @@ class ConsumptionTest {
             assertThat(c.access("alice").channels().get("gateway").models()).containsOnlyKeys("flash","code","hidden","future");
             c.issue("alice",key.keyId(),Map.of("name","K","revision",2L,"authorization",c.access("alice").authorization(),"assignments",Map.of("one","gateway")));
             apply(c,draft("direct","gateway",2,false,List.of("flash")));
-            assertThat(c.allowedModels("alice",defs.routing())).isEmpty();
+            assertThat(c.modelsByProtocol("alice",defs.routing())).isEmpty();
             assertThat(c.access("alice").enabled()).isFalse();
             assertThat(c.keyAccess("alice")).allMatch(k -> k.effectiveAssignments().isEmpty());
             apply(c,draft("direct","gateway",3,true,List.of("flash")));

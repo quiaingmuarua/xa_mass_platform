@@ -1,3 +1,4 @@
+import { textDimensions } from "./shared/protocols";
 import { catalogOf, workerId, type Declarations } from "./preview/data";
 import { hosts } from "./preview/edit";
 import type { observationSource } from "./shared/observations";
@@ -61,6 +62,16 @@ export function previewObservations(
         (c) => c.host === p.host && c.id === p.channel
       )?.definitionId;
       const models = JSON.stringify(p.models);
+      const native: Record<string, string[]> =
+        p.modelsByProtocol ??
+        (data.directory.apiProviders[p.channel]?.protocol === "seedance"
+          ? {}
+          : { anthropic_messages: p.models });
+      const scope: Record<string, string> = {};
+      for (const { property, protocol } of textDimensions) {
+        const ids = native[protocol];
+        if (ids) scope[property] = JSON.stringify(ids);
+      }
       return Array.from({ length: count }, (_, j) => ({
         workerGroupId,
         endpointManagerId: p.host === hosts[0] ? "system-builtin" : "runtime-websocket",
@@ -74,6 +85,7 @@ export function previewObservations(
           ...(p.channel ? { "llm.apiProvider": p.channel } : {}),
           ...(p.usage ? { "llm.usageType": p.usage } : {}),
           "llm.replica": String(j + 1),
+          ...scope,
           "chat.models": models
         },
         platformProperties: p.cooldownUntil
@@ -153,13 +165,16 @@ export function previewObservations(
           dimensions: [
             ["model", "chat.models"],
             ["host", "llm.hostKey"],
-            ["provider", "llm.providerId"]
+            ["provider", "llm.providerId"],
+            ...(data.strict ? [["apiProvider", "llm.qualifiedApiProvider"]] : []),
+            ...textDimensions.map((d) => [d.dimension, d.property])
           ].map(([name, propertyKey]) => ({
             name,
             propertyKey,
             source: "worker",
-            required: true,
-            multiValue: name === "model"
+            required: !textDimensions.some((d) => d.dimension === name),
+            multiValue:
+              name === "model" || textDimensions.some((d) => d.dimension === name)
           }))
         }
       ],
@@ -203,9 +218,16 @@ export function previewObservations(
             w.workerProperties["llm.providerId"] === id &&
             w.workerProperties["llm.hostKey"] === host
         );
+        const declared: Record<string, string> = matches[0].workerProperties;
+        const dimensions: Record<string, string> = {};
+        for (const { property, dimension } of textDimensions)
+          if (declared[property]) dimensions[dimension] = declared[property];
+        if (declared["llm.qualifiedApiProvider"])
+          dimensions.apiProvider = declared["llm.qualifiedApiProvider"];
         return {
           bucketKey: host + "/" + id,
           dimensions: {
+            ...dimensions,
             model: matches[0].workerProperties["chat.models"],
             host: matches[0].workerProperties["llm.hostKey"],
             provider: id

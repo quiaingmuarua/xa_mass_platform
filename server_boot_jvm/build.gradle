@@ -33,10 +33,25 @@ tasks.withType(Test).configureEach {
     systemProperty 'xa.mass.repository.root', rootProject.projectDir.absolutePath
 }
 tasks.named('test') {
-    useJUnitPlatform { excludeTags 'scenario-composition' }
+    useJUnitPlatform { excludeTags 'scenario-composition', 'shared-text-workers' }
     inputs.file(rootProject.file('frontend/public/reference/openapi.json'))
     mustRunAfter 'exportOpenApiSnapshot'
 }
+tasks.register('sharedTextWorkersTest', Test) {
+    group = 'verification'
+    description = 'Verifies native protocols on a shared Worker, with an opt-in full capacity run.'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform { includeTags 'shared-text-workers' }
+    systemProperty 'xa.mass.test.textCapacity', providers.gradleProperty('xaLlmTextCapacity').getOrElse('1')
+    outputs.upToDateWhen { false }
+    afterSuite { descriptor, result ->
+        if (descriptor.parent == null && (result.testCount != 1 || result.skippedTestCount != 0)) {
+            throw new GradleException('Shared Worker acceptance did not run')
+        }
+    }
+}
+
 def compositionFrontend = providers.gradleProperty('xaMassPreviewFrontend')
 tasks.withType(Test).matching { it.name == 'scenarioCompositionIntegrationTest' }.configureEach {
     if (compositionFrontend.isPresent()) {

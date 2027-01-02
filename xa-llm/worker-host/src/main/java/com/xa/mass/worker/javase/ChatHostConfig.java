@@ -89,8 +89,8 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
             String id = text(entry.getKey());
             if (!(entry.getValue() instanceof Map<?, ?> p)) throw invalid("provider");
             if (p.containsKey("model")) throw invalid("replace model with a nonempty models array");
-            if (p.containsKey("protocol")) throw invalid("remove protocol and configure the native /v1/messages endpoint");
-            fields(p, "apiProvider", "usageType", "endpoint", "models", "maxParallel", "awaitHealth", "clientWorkerKeys",
+            if (p.containsKey("protocol")) throw invalid("remove protocol from the instance and configure protocols on the referenced channel");
+            fields(p, "apiProvider", "usageType", "endpoint", "models", "modelsByProtocol", "maxParallel", "awaitHealth", "clientWorkerKeys",
                     "apiKeys", "apiKeyFile", "authentication", "enabled");
             if (p.containsKey("enabled") && (!config.containsKey("management") || !(p.get("enabled") instanceof Boolean)))
                 throw invalid("enabled");
@@ -103,7 +103,13 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
             int count = settings.count();
             total += count;
             if (p.containsKey("awaitHealth") && !(p.get("awaitHealth") instanceof Boolean)) throw invalid("awaitHealth");
-            URI health = Boolean.TRUE.equals(p.get("awaitHealth")) ? settings.endpoint().resolve("/health") : null;
+            URI health = null;
+            if (Boolean.TRUE.equals(p.get("awaitHealth"))) {
+                var targets = settings.upstream().modelsByProtocol.keySet().stream()
+                        .map(name -> channel.protocols.get(name).endpoint().resolve("/health")).distinct().toList();
+                if (targets.size() != 1) throw invalid("awaitHealth requires one health endpoint");
+                health = targets.getFirst();
+            }
             for (int i = 0; i < count; i++) {
                 String key = p.containsKey("clientWorkerKeys") ? indexed(p.get("clientWorkerKeys"), i, count)
                         : host + "/" + id + "/" + (i + 1);

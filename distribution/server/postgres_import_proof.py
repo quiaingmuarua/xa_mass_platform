@@ -159,7 +159,7 @@ def prove(jar, importer):
         run("verify",confirmation)
         assert pg.sql("SELECT group_identity IS NOT NULL, multiplier_units FROM llm.user_groups g "
                       "JOIN llm.group_channels a ON g.id=a.group_id").strip()=="t|10000"
-        assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip()=="17"
+        assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip()=="18"
         assert pg.sql("SELECT user_id,role_id,all_projects FROM platform.users ORDER BY 1").splitlines() == [
             "1000|admin|t", "1001|member|f", "1002|member|f", "prov1|supplier|f", "prov2|supplier|f"]
         assert pg.sql("SELECT user_id FROM llm.customers").strip()=="1002"
@@ -180,8 +180,8 @@ def prove(jar, importer):
             ("platform.users","UPDATE platform.users SET worker_provider=true WHERE user_id='prov2'"),
             ("platform.user_worker_groups","INSERT INTO platform.user_worker_groups VALUES ('prov2','unreviewed')"),
             ("batch_checks.configuration", "UPDATE batch_checks.configuration SET document=replace(document,'android-demo-workers','other-workers')"),
-            ("llm.builtin_channels","UPDATE llm.builtin_channels SET endpoint='https://other.example.com/v1/messages'"),
-            ("llm.builtin_channels","UPDATE llm.builtin_channels SET mapping=replace(mapping,'flash-v1','flash-v2')"),
+            ("llm.builtin_channel_protocols","UPDATE llm.builtin_channel_protocols SET endpoint='https://other.example.com/v1/messages'"),
+            ("llm.builtin_channel_protocols","UPDATE llm.builtin_channel_protocols SET mapping=replace(mapping,'flash-v1','flash-v2')"),
         ]:
             pg.sql(f"CREATE TABLE public.original AS TABLE {table}; {change};")
             run("verify",confirmation,reject=True)
@@ -191,9 +191,9 @@ def prove(jar, importer):
             elif table == "llm.group_channels":
                 pg.sql("UPDATE llm.group_channels a SET multiplier_units=o.multiplier_units FROM public.original o "
                        "WHERE (a.group_id,a.provider)=(o.group_id,o.provider); DROP TABLE public.original;")
-            elif table == "llm.builtin_channels":
-                pg.sql("UPDATE llm.builtin_channels b SET endpoint=o.endpoint,mapping=o.mapping FROM public.original o "
-                       "WHERE b.id=o.id; DROP TABLE public.original;")
+            elif table == "llm.builtin_channel_protocols":
+                pg.sql("UPDATE llm.builtin_channel_protocols b SET endpoint=o.endpoint,mapping=o.mapping FROM public.original o "
+                       "WHERE (b.channel,b.protocol)=(o.channel,o.protocol); DROP TABLE public.original;")
             else:
                 pg.sql(f"DELETE FROM {table}; INSERT INTO {table} TABLE public.original; DROP TABLE public.original;")
         run("verify",confirmation)

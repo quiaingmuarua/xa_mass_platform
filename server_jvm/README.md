@@ -913,6 +913,13 @@ blocks new authenticated connections. Existing connections keep their lifecycle.
 
 ### Runtime Worker Properties Admission
 
+During a channel upgrade, [WorkerPropertyQuery](src/main/java/com/xa/mass/server/worker/resource/WorkerPropertyQuery.java)
+asks each Adapter for connected Workers matching the raw declared identity.
+It checks the returned IDs against the Server-qualified facts before reporting
+Hosts missing required capability properties. An incomplete observation
+blocks the review. Registration alone cannot certify current support.
+Application authorization still applies at private delivery.
+
 | Operation | Admission | State effect | Failure boundary | Reference |
 | --- | --- | --- | --- | --- |
 | Worker Properties observation | `ADAPTER -> SYSTEM platform.adapter.worker-properties.observed`; matching `adapterId`, empty `forward`, exact `{workerId, properties}` flat string map, ≤1,000,000 UTF-8 bytes | Collapse valid snapshots per Worker to last valid input in batch; verify Binding; replace Worker-owned Map via `WorkerProperties.upsertWorkerFactsBatch`; request Score invalidation only for `APPLIED` Workers | Mixed/malformed batch fails whole request; invalid items rejected per item; Facts infrastructure error `503` (SYSTEM drops batch) | [WorkerDeliveryService](src/main/java/com/xa/mass/server/delivery/application/WorkerDeliveryService.java) |

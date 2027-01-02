@@ -1,3 +1,4 @@
+import { modelIds } from "../supply/summary";
 import type { Directory } from "../supply/definitions";
 import type { Management } from "../supply/managed";
 import { coordinate, needsReview, type Inventory } from "./inventory";
@@ -57,13 +58,13 @@ export function serviceInventory(
         ? managed.providers[p.id]
         : undefined;
     const models = declaration?.models ?? [...p.models];
-    const mapping = directory.apiProviders[id]?.modelMapping;
+    const mapping = new Set(modelIds(directory.apiProviders[id]));
     // Never suggest an authorization from an ambiguous observation or an
     // obsolete model mapping. The live group editor reviews the proposed scope.
     const canShare =
-      !!mapping &&
+      !!mapping.size &&
       models.length > 0 &&
-      models.every((model) => Object.hasOwn(mapping, model)) &&
+      models.every((model) => mapping.has(model)) &&
       (installed
         ? installed.state === "enabled"
         : samples > 0 && samples === p.workers.length);
@@ -90,9 +91,7 @@ export function serviceInventory(
       id,
       rows,
       name: def?.displayName ?? "尚未核对归属",
-      models: rows.length
-        ? [...new Set(rows.flatMap((r) => r.models))]
-        : Object.keys(def?.modelMapping ?? {}),
+      models: rows.length ? [...new Set(rows.flatMap((r) => r.models))] : modelIds(def),
       budget,
       enabled: rows.filter((r) => r.installed?.state === "enabled").length,
       managed: rows.filter((r) => r.installed).length,

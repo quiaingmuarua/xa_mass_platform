@@ -9,6 +9,77 @@ import org.junit.jupiter.api.io.TempDir;
 class RuntimeDatabaseTest {
     @TempDir Path directory;
 
+    @Test void v24KeepsBothChannelsAndTheAdoptedScopeAcrossInterruptedCutover() throws Exception {
+        var base = PgFixture.initialize(directory,null,null,c -> {});
+        var migrator = PgFixture.migrator(base);
+        String id = base.deploymentId() + "_protocols";
+        try (var c = migrator.exclusiveConnection(); var sql = c.createStatement()) {
+            sql.execute("CREATE DATABASE " + id + " OWNER xa_mass_owner");
+        }
+        var settings = new DatabaseProperties(base.url()+"_protocols",migrator.username(),migrator.passwordFile(),id,12,null);
+        try (var pool=settings.pool(true); var c=pool.getConnection(); var sql=c.createStatement()) {
+            org.flywaydb.core.Flyway.configure().dataSource(pool).defaultSchema("platform").target("24").load().migrate();
+            sql.execute("""
+                INSERT INTO platform.deployment(deployment_id,redis_scope,ready,minimum_runtime_contract,validated_rank)
+                    VALUES('%1$s','%1$s',true,17,24);
+                INSERT INTO platform.roles VALUES('member',0,'Member','["chat.use"]','own','assigned','/');
+                INSERT INTO platform.users(user_id,ordinal,display_name,role_id,enabled,all_projects)
+                    VALUES('alice',0,'Alice','member',true,false);
+                INSERT INTO llm.model_providers VALUES('lab','Lab');
+                INSERT INTO llm.actual_models(id,provider,kind) VALUES('flash','lab','chat'),('pro','lab','chat'),('video','lab','video');
+                INSERT INTO llm.api_providers VALUES
+                    ('m','Direct','host',NULL,'bearer',2,'anthropic_messages'),
+                    ('r','Code','fixed','https://example.com/responses','bearer',1,'openai_responses'),
+                    ('s','Film','fixed','https://example.com/api/v3/contents/generations/tasks','bearer',1,'seedance');
+                INSERT INTO llm.api_provider_models VALUES
+                    ('m','flash','m-f'),('m','pro','m-p'),('r','flash','r-f'),('s','video','film');
+                INSERT INTO llm.user_groups(id,name,description,enabled,revision,group_identity)
+                    VALUES('g','Group','',true,4,gen_random_uuid());
+                INSERT INTO llm.group_channels VALUES('g','m','all',9000),('g','r','selected',15000);
+                INSERT INTO llm.group_channel_models VALUES('g','r','flash');
+                INSERT INTO llm.group_members VALUES('alice','g');
+                INSERT INTO llm.personal_keys(id,user_id,credential_hash,name,revision,created_at,enabled) VALUES
+                    ('one','alice','first','One',2,'2026-12-30T12:00:00Z',true),
+                    ('two','alice','second','Two',3,'2026-12-30T12:00:00Z',false);
+                INSERT INTO llm.key_assignments VALUES('one','lab','m'),('two','lab','r');
+                INSERT INTO llm.builtin_channels VALUES('local','m',1,'http://localhost:7777/v1/messages','bearer','host','{"flash":"m-f"}');
+                INSERT INTO llm.provider_instances(host,id,channel,capacity,enabled) VALUES('h','account','local',100,true);
+                INSERT INTO llm.instance_models VALUES('h','account','flash',0);
+                INSERT INTO llm.instance_credentials VALUES('h','account',gen_random_uuid(),1,decode(repeat('00',12),'hex'),'opaque');
+                INSERT INTO llm.video_tasks(id,user_id,key_id,model,requested_model,channel,host,instance,
+                    upstream_id,state,submitted_at,created_at,updated_at)
+                    VALUES('pending','alice','one','video','video','s','host','video-id','original','running',1,1,1);
+                CREATE TEMP TABLE assets AS SELECT credential_id,nonce,ciphertext FROM llm.instance_credentials;
+                ALTER TABLE platform.deployment ADD CONSTRAINT stop_cutover CHECK (minimum_runtime_contract<18);
+                """.formatted(id));
+            assertThatThrownBy(() -> RuntimeDatabase.migrations(pool).migrate()).hasStackTraceContaining("stop_cutover");
+            try (var r=sql.executeQuery("""
+                    SELECT to_regclass('llm.api_provider_protocols') IS NULL AND
+                        (SELECT count(*)=4 FROM llm.api_provider_models WHERE upstream IS NOT NULL)
+                        AND (SELECT minimum_runtime_contract=17 FROM platform.deployment)
+                    """)) { assertThat(r.next() && r.getBoolean(1)).isTrue(); }
+            sql.execute("ALTER TABLE platform.deployment DROP CONSTRAINT stop_cutover");
+            RuntimeDatabase.migrations(pool).migrate();
+            assertThat(RuntimeDatabase.migrations(pool).migrate().migrationsExecuted).isZero();
+            try (var r=sql.executeQuery("""
+                    SELECT (SELECT count(*)=3 FROM llm.api_provider_protocols)
+                     AND (SELECT count(*)=4 FROM llm.protocol_model_mappings)
+                     AND (SELECT upstream='r-f' FROM llm.protocol_model_mappings WHERE provider='r' AND protocol='openai_responses')
+                     AND (SELECT b.revision=1 AND p.endpoint='http://localhost:7777/v1/messages' AND p.mapping='{"flash":"m-f"}'
+                           FROM llm.builtin_channels b JOIN llm.builtin_channel_protocols p ON b.id=p.channel)
+                     AND (SELECT count(*)=1 AND bool_and(protocol='anthropic_messages' AND model='flash') FROM llm.instance_models)
+                     AND (SELECT capacity=100 FROM llm.provider_instances WHERE id='account')
+                     AND EXISTS(SELECT FROM assets JOIN llm.instance_credentials USING(credential_id,nonce,ciphertext))
+                     AND (SELECT count(*)=2 FROM llm.personal_keys k JOIN llm.key_assignments a ON k.id=a.key_id
+                          WHERE (k.enabled AND k.credential_hash='first' AND a.provider='m')
+                             OR (NOT k.enabled AND k.credential_hash='second' AND a.provider='r'))
+                     AND (SELECT count(*)=1 FROM llm.group_channel_models WHERE provider='r' AND model='flash')
+                     AND (SELECT upstream_id='original' AND state='running' FROM llm.video_tasks WHERE id='pending')
+                     AND (SELECT minimum_runtime_contract=18 FROM platform.deployment)
+                    """)) { assertThat(r.next() && r.getBoolean(1)).isTrue(); }
+        }
+    }
+
     @Test void servicePointsKeepV19RowsAndHeapWithoutRepricing() throws Exception {
         var base=PgFixture.initialize(directory,null,null,c -> {});
         var migrator=PgFixture.migrator(base);
@@ -73,15 +144,15 @@ class RuntimeDatabaseTest {
             }
             for (String action:java.util.List.of("migrate","verify","verify-restore"))
                 DatabaseCommand.run(new String[]{"db",action},unused->{},env,null);
-            sql.execute("INSERT INTO llm.api_providers VALUES('code','Code','host',NULL,'bearer',1,'openai_responses')");
-            assertThatThrownBy(() -> sql.execute("UPDATE llm.api_providers SET protocol='unknown' WHERE id='code'"))
+            sql.execute("INSERT INTO llm.api_providers VALUES('code','Code',1); INSERT INTO llm.api_provider_protocols VALUES('code','openai_responses','host',NULL,'bearer')");
+            assertThatThrownBy(() -> sql.execute("UPDATE llm.api_provider_protocols SET protocol='unknown' WHERE provider='code'"))
                     .isInstanceOf(SQLException.class);
             try(var result=sql.executeQuery("""
-                    SELECT (SELECT protocol='anthropic_messages' AND revision=2 FROM llm.api_providers WHERE id='text')
-                        AND (SELECT protocol='seedance' FROM llm.api_providers WHERE id='film')
+                    SELECT (SELECT protocol='anthropic_messages' AND revision=2 FROM llm.api_providers JOIN llm.api_provider_protocols ON provider=id WHERE id='text')
+                        AND (SELECT protocol='seedance' FROM llm.api_provider_protocols WHERE provider='film')
                         AND NOT has_table_privilege('xa_mass_runtime','llm.usage_calls','UPDATE,DELETE')
                         AND has_column_privilege('xa_mass_runtime','llm.usage_calls','price_currency','INSERT')
-                        AND (SELECT minimum_runtime_contract=17 FROM platform.deployment)
+                        AND (SELECT minimum_runtime_contract=18 FROM platform.deployment)
                         AND (SELECT profile_revision=0 FROM llm.settings)
                         AND EXISTS (SELECT 1 FROM llm.actual_models m JOIN llm.model_aliases a ON a.model=m.id
                             WHERE m.id='editor' AND m.provider='maker' AND m.kind='chat' AND a.alias='dev')
@@ -133,7 +204,7 @@ class RuntimeDatabaseTest {
             DatabaseCommand.grant(c);
             RuntimeDatabase.migrations(pool).migrate();
             try (var r=sql.executeQuery("SELECT minimum_runtime_contract,validated_rank FROM platform.deployment")) {
-                assertThat(r.next() && r.getInt(1)==17 && r.getInt(2)==18).isTrue();
+                assertThat(r.next() && r.getInt(1)==18 && r.getInt(2)==18).isTrue();
             }
             for (String action:java.util.List.of("migrate","verify","verify-restore"))
                 DatabaseCommand.run(new String[]{"db",action},unused->{},env,null);
@@ -142,7 +213,7 @@ class RuntimeDatabaseTest {
                         AND conditional_price IS NULL AND pricing_reason IS NULL
                         AND (SELECT applied FROM llm.credit_progress)=1
                         AND (SELECT format FROM llm.usage_rollup_state)=1
-                        AND (SELECT validated_rank FROM platform.deployment)=24
+                        AND (SELECT validated_rank FROM platform.deployment)=25
                         AND NOT has_table_privilege('xa_mass_runtime','llm.usage_calls','UPDATE,DELETE')
                         AND has_table_privilege('xa_mass_runtime','llm.usage_instance_day','UPDATE')
                     FROM llm.usage_calls
@@ -180,7 +251,7 @@ class RuntimeDatabaseTest {
             DatabaseCommand.run(new String[]{"db","plan-accounts"},unused -> {},env,null);
             RuntimeDatabase.migrations(pool).migrate(); // client stopped before grant/rank publication
             try (var r=sql.executeQuery("SELECT minimum_runtime_contract,validated_rank FROM platform.deployment")) {
-                assertThat(r.next() && r.getInt(1)==17 && r.getInt(2)==17).isTrue();
+                assertThat(r.next() && r.getInt(1)==18 && r.getInt(2)==17).isTrue();
             }
             for (String action: java.util.List.of("migrate","migrate","verify","verify-restore"))
                 DatabaseCommand.run(new String[]{"db",action},unused -> {},env,null);
@@ -266,7 +337,7 @@ class RuntimeDatabaseTest {
             assertThat(flyway.migrate().migrationsExecuted).isZero();
             com.xa.mass.server.user.MemberUpgrade.inspect(c, java.util.Map.of(), false, null);
             try (var row = sql.executeQuery("""
-                    SELECT minimum_runtime_contract=17
+                    SELECT minimum_runtime_contract=18
                       AND NOT EXISTS (SELECT FROM platform.roles WHERE role_id='operator')
                       AND (SELECT array_agg(ordinal ORDER BY ordinal) FROM platform.roles)=ARRAY[0,1,2]
                       AND (SELECT permissions_json::jsonb FROM platform.roles WHERE role_id='member')
@@ -403,7 +474,7 @@ class RuntimeDatabaseTest {
                         AND k.secret_revision=1 AND k.secret_reset_at IS NULL AND k.expires_at IS NULL
                         AND k.daily_limit IS NULL AND k.total_limit IS NULL AND k.max_concurrency IS NULL
                         AND m.tracking_since>0 AND m.day_debited=0 AND m.total_debited=0
-                        AND a.provider IS NULL AND d.minimum_runtime_contract=17 AND NOT EXISTS (SELECT FROM llm.video_tasks)
+                        AND a.provider IS NULL AND d.minimum_runtime_contract=18 AND NOT EXISTS (SELECT FROM llm.video_tasks)
                         AND NOT EXISTS (SELECT FROM llm.invitations)
                         AND NOT EXISTS (SELECT FROM llm.invitation_enrollments)
                     FROM llm.personal_keys k JOIN llm.key_spend m ON k.id=m.key_id AND k.user_id=m.user_id

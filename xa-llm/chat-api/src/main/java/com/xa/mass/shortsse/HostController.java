@@ -54,7 +54,7 @@ public final class HostController {
                                     Integer offset, String providerId, String bootId, Long expectedRevision) {}
     public record RemoteChange(String workerId, String providerUserId, String hostKey, String operation,
                                String providerId, String bootId, long expectedRevision, String operationId,
-                               List<String> models, Integer maxParallel) {}
+                               Map<String,List<String>> modelsByProtocol, Integer maxParallel) {}
 
     @GetMapping
     @Capability("projects.manage")
@@ -92,7 +92,7 @@ public final class HostController {
 
     @PostMapping(value = "/instances", consumes = "application/json")
     @Capability("projects.manage")
-    @Operation(summary = "DISABLE, RESIZE a drained instance or ENABLE. The model subset is immutable. Read back uncertain results.",
+    @Operation(summary = "DISABLE, RESIZE or CONFIGURE a drained instance, then ENABLE. Select protocol and model pairs within the adopted route. Read back uncertain results.",
             requestBody = @RequestBody(required = true, content = @Content(schema = @Schema(implementation = RemoteChange.class))))
     public Reply change(@Parameter(hidden = true) TaskCaller caller, HttpServletRequest request, HttpServletResponse response) {
         SupplyController.authorize(caller, request, response);
@@ -109,7 +109,7 @@ public final class HostController {
             worker = HostManagement.uuid(command.remove("workerId")).toString();
             owner = command.remove("providerUserId");
             HostManagement.validate(command, write);
-            if ("CONFIGURE".equals(command.get("operation")))
+            if ("CONFIGURE".equals(command.get("operation")) && !command.containsKey("modelsByProtocol"))
                 throw new Failure(409, "immutable_instance");
         } catch (IOException | IllegalArgumentException invalid) { throw new Failure(400, "invalid_request"); }
         var entries = workers.observe(GROUP, worker).entries();

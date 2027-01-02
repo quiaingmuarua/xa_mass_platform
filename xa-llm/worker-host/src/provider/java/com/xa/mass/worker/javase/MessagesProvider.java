@@ -52,7 +52,9 @@ final class MessagesProvider {
             "x-claude-code-session-id", "x-opencode-session", "user-agent");
     private final List<String> models;
     final ApiProviderConfig channel;
-    private final String endpoint, key, hostKey, providerId, usageType;
+    private final String key, hostKey, providerId, usageType;
+    final Map<String,List<String>> modelsByProtocol;
+    private final Map<String,String> capabilities;
 
     MessagesProvider(List<String> models, URI endpoint, String authentication, String key) {
         this(models, ApiProviderConfig.inline(models, endpoint, authentication), key, null, null, null);
@@ -60,12 +62,25 @@ final class MessagesProvider {
 
     MessagesProvider(List<String> models, ApiProviderConfig channel, String key,
                       String hostKey, String providerId, String usageType) {
-        if (ApiProviderConfig.RESPONSES.equals(channel.protocol()) && key == null) throw ProviderConfig.invalid("apiKeyFile");
-        if (channel.hostAddress ? (key == null) != "none".equals(channel.authentication)
-                : "https".equals(channel.endpoint.getScheme()) && key == null) throw ProviderConfig.invalid("apiKeyFile");
-        this.models = List.copyOf(models);
+        this(ProviderConfig.scope(channel, Map.of("models", models)), channel, key, hostKey, providerId, usageType);
+    }
+
+    MessagesProvider(Map<String,List<String>> selection, ApiProviderConfig channel, String key,
+                     String hostKey, String providerId, String usageType) {
         this.channel = channel;
-        this.endpoint = channel.endpoint.toASCIIString();
+        modelsByProtocol = Map.copyOf(selection);
+        models = selection.values().stream().flatMap(List::stream).distinct().sorted().toList();
+        var declared = new LinkedHashMap<String,String>();
+        declared.put("chat.models", Jsons.toJson(models));
+        boolean needsKey = selection.keySet().stream().map(channel.protocols::get)
+                .anyMatch(route -> !"none".equals(route.authentication()));
+        if (channel.definitionId != null ? needsKey != (key != null)
+                : key == null && "https".equals(channel.single().endpoint().getScheme())) throw ProviderConfig.invalid("apiKeyFile");
+        selection.forEach((protocol, ids) -> {
+            if (!video()) declared.put(ApiProviderConfig.MESSAGES.equals(protocol)
+                    ? ApiProviderConfig.MESSAGES_MODELS : ApiProviderConfig.RESPONSES_MODELS, Jsons.toJson(ids));
+        });
+        capabilities = Map.copyOf(declared);
         this.key = key;
         this.hostKey = hostKey;
         this.providerId = providerId;
@@ -73,12 +88,12 @@ final class MessagesProvider {
     }
 
     MessagesProvider withKey(String secret) {
-        return new MessagesProvider(models, channel, secret, hostKey, providerId, usageType);
+        return new MessagesProvider(modelsByProtocol, channel, secret, hostKey, providerId, usageType);
     }
 
     /** Decode the same canonical model list published by both Host types. */
-    static List<String> advertisedModels(Map<String, String> properties) {
-        return ProviderConfig.models(Jsons.parseArray(ProviderConfig.text(properties.get("chat.models"))));
+    static List<String> advertisedModels(String declared) {
+        return ProviderConfig.models(Jsons.parseArray(ProviderConfig.text(declared)));
     }
 
     Map<String, String> properties(String label, int ordinal) {
@@ -95,36 +110,48 @@ final class MessagesProvider {
             if (channel.id != null) result.put("llm.apiProvider", channel.id);
             if (usageType != null) result.put("llm.usageType", usageType);
         }
-        result.put("chat.models", Jsons.toJson(models));
+        result.putAll(capabilities);
         result.put("label", label);
         return result;
     }
 
     SupplySummary.SupplyInstance declaration(int count) {
         return new SupplySummary.SupplyInstance(channel.id, channel.id == null ? authenticationMode() : null,
-                usageType, models, count, key != null);
+                usageType, models, count, key != null, modelsByProtocol);
     }
 
     List<String> models() { return models; }
-    String authenticationMode() { return key == null ? "none" : channel.authentication; }
+    boolean video() { return modelsByProtocol.containsKey(ApiProviderConfig.VIDEO); }
+
+    ApiProviderConfig.Route videoRoute() {
+        if (!video()) throw new IllegalStateException("No video capability");
+        return channel.protocols.get(ApiProviderConfig.VIDEO);
+    }
+
+    boolean singleVideoLookup() {
+        return ApiProviderConfig.DOUBAO_TASKS.equals(videoRoute().endpoint().getRawPath());
+    }
+
+    String authenticationMode() { return key == null ? "none" : channel.single().authentication(); }
 
     // Only internal quota readers can compare installed credentials or address these two fixed routes.
     boolean sharesGateway(MessagesProvider other) {
         // Both readers have already passed exact origin and path admission.
-        return okhttp3.HttpUrl.get(channel.endpoint).equals(okhttp3.HttpUrl.get(other.channel.endpoint))
+        return okhttp3.HttpUrl.get(channel.single().endpoint()).equals(okhttp3.HttpUrl.get(other.channel.single().endpoint()))
                 && key != null && key.equals(other.key);
     }
 
     Request magpieDirectory(boolean accounts) {
-        if (key == null || !"bearer".equals(channel.authentication)
-                || !"/v1/messages".equals(channel.endpoint.getRawPath())) throw new IllegalStateException();
+        if (key == null || !"bearer".equals(channel.single().authentication())
+                || !"/v1/messages".equals(channel.single().endpoint().getRawPath())) throw new IllegalStateException();
         String path = accounts ? "/v1/magpie/accounts?models=1" : "/v1/magpie/quotas?kept=1&holds=0";
-        return new Request.Builder().url(channel.endpoint.resolve(path).toString())
+        return new Request.Builder().url(channel.single().endpoint().resolve(path).toString())
                 .tag(java.util.concurrent.atomic.AtomicBoolean.class, new java.util.concurrent.atomic.AtomicBoolean())
                 .header("Authorization", "Bearer " + key).header("Accept", "application/json").get().build();
     }
 
     Request quotaRequest() {
+        if (video()) throw new IllegalStateException("No text quota target");
         String preset = QuotaSettings.preset(channel);
         if (preset == null || key == null) throw new IllegalStateException("Unsupported quota target");
         String url = switch (preset) {
@@ -139,34 +166,42 @@ final class MessagesProvider {
     }
 
     Request.Builder videoRequest() {
-        if (!channel.video() || key == null) throw new IllegalStateException("Not a video channel");
-        return new Request.Builder().url(endpoint)
+        if (key == null) throw new IllegalStateException("Missing video credential");
+        return new Request.Builder().url(videoRoute().endpoint().toASCIIString())
                 .tag(java.util.concurrent.atomic.AtomicBoolean.class, new java.util.concurrent.atomic.AtomicBoolean())
                 .header("Authorization", "Bearer " + key).header("Accept", "application/json");
     }
 
     Request request(Map<String, Object> input, String streamId) throws IOException {
-        boolean responses = ApiProviderConfig.RESPONSES.equals(channel.protocol());
-        if (channel.video() || !channel.protocol().equals(input.getOrDefault("protocol", ApiProviderConfig.MESSAGES)))
+        Object selected = input.getOrDefault("protocol",
+                channel.protocols.size() == 1 ? ApiProviderConfig.MESSAGES : "");
+        if (!(selected instanceof String protocol) || video() || !modelsByProtocol.containsKey(protocol))
             throw new IOException("Incorrect channel protocol");
+        var route = channel.protocols.get(protocol);
+        boolean responses = ApiProviderConfig.RESPONSES.equals(protocol);
         if (!(input.get(responses ? "responsesBody" : "messagesBody") instanceof String body)
+                || input.containsKey(responses ? "messagesBody" : "responsesBody")
                 || !(input.getOrDefault("headers", Map.of()) instanceof Map<?, ?> headers))
             throw new IOException("Missing inference input");
         MessagesModelToken token;
-        try { token = responses ? MessagesModelToken.responses(body) : MessagesModelToken.read(body); }
-        catch (IllegalArgumentException invalid) { throw new IOException("Invalid inference input"); }
-        if (!models.contains(token.model)) throw new IOException("Incorrect model binding");
-        String upstream = channel.modelMapping.get(token.model);
+        try {
+            token = responses ? MessagesModelToken.responses(body)
+                    : input.containsKey("protocol") ? MessagesModelToken.readRequest(body) : MessagesModelToken.read(body);
+        } catch (IllegalArgumentException invalid) { throw new IOException("Invalid inference input"); }
+        if (!modelsByProtocol.get(protocol).contains(token.model)) throw new IOException("Incorrect model binding");
+        String upstream = route.modelMapping().get(token.model);
         if (upstream == null) throw new IOException("Missing upstream mapping");
-        var request = new Request.Builder().tag(String.class, upstream).url(endpoint + (!responses && Boolean.TRUE.equals(input.get("beta")) ? "?beta=true" : ""));
+        String endpoint = route.endpoint().toASCIIString();
+        var request = new Request.Builder().tag(String.class, upstream).tag(ApiProviderConfig.Route.class, route)
+                .url(endpoint + (!responses && Boolean.TRUE.equals(input.get("beta")) ? "?beta=true" : ""));
         if (!responses) for (String name : FORWARDED) {
             if (headers.get(name) instanceof String value) request.header(name, value);
         }
-        if (key != null) {
-            if (channel.authentication.equals("bearer")) request.header("Authorization", "Bearer " + key);
+        if (key != null && !"none".equals(route.authentication())) {
+            if (route.authentication().equals("bearer")) request.header("Authorization", "Bearer " + key);
             else request.header("x-api-key", key);
         }
-        if (!channel.hostAddress && endpoint.startsWith("http://")) request.header("X-Stream-Id", streamId);
+        if (!route.hostAddress() && endpoint.startsWith("http://")) request.header("X-Stream-Id", streamId);
         return request.header("Accept", token.streaming ? "text/event-stream" : "application/json")
                 .post(once(token.replace(body, upstream))).build();
     }
@@ -190,7 +225,9 @@ final class MessagesProvider {
             metadata.put("hostKey", hostKey);
             metadata.put("providerId", providerId);
         }
-        String requestId = ApiProviderConfig.MESSAGES.equals(channel.protocol()) ? response.header("request-id") : null;
+        String requestId = channel.protocols.containsKey(ApiProviderConfig.MESSAGES)
+                && response.request().tag(ApiProviderConfig.Route.class) == channel.protocols.get(ApiProviderConfig.MESSAGES)
+                ? response.header("request-id") : null;
         if (requestId != null && requestId.matches("[a-zA-Z0-9_.:-]{1,128}")) metadata.put("requestId", requestId);
         sink.accept(Jsons.toJson(metadata));
         if (status != 200) return;

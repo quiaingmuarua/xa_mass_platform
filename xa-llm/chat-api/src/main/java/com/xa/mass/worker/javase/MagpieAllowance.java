@@ -25,7 +25,7 @@ public final class MagpieAllowance {
     static String provider(MessagesProvider upstream) {
         String provider = null;
         for (String model : upstream.models()) {
-            String target = upstream.channel.modelMapping.get(model);
+            String target = upstream.channel.single().modelMapping().get(model);
             int slash = target.indexOf('/');
             if (slash <= 0 || slash == target.length() - 1) return null;
             String prefix = target.substring(0, slash);
@@ -67,7 +67,7 @@ public final class MagpieAllowance {
             }
             var mappings = new TreeMap<String, String>();
             for (var id : upstream.models()) {
-                String target = upstream.channel.modelMapping.get(id);
+                String target = upstream.channel.single().modelMapping().get(id);
                 if (!models.contains(target)) throw new Unavailable("model_scope");
                 mappings.put(id, target);
             }

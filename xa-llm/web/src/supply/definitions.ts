@@ -1,6 +1,13 @@
 import { z } from "zod";
 import { profileSchema } from "../shared/modelProfile";
-import { validId, validModel, validMapping, type Declaration } from "./summary";
+import {
+  validId,
+  validModel,
+  validMapping,
+  mappings,
+  unpackRoutes,
+  type Declaration
+} from "./summary";
 import {
   responsesAddress,
   validEndpoint,
@@ -30,33 +37,61 @@ const label = z
   .min(1)
   .max(128)
   .refine((v) => v.trim() !== "" && !/\p{Cc}/u.test(v));
-const channel = z
+const native = z.strictObject({
+  addressMode: z.enum(["host", "fixed"]),
+  authentication: z.enum(["none", "bearer", "x-api-key"]),
+  endpoint: z.string().nullish(),
+  modelMapping: z.record(model, model).refine(validMapping)
+});
+const protocolRoutes = z
   .strictObject({
-    displayName: label,
-    protocol: z.enum(["anthropic_messages", "openai_responses", "seedance"]).optional(),
-    addressMode: z.enum(["host", "fixed"]),
-    authentication: z.enum(["none", "bearer", "x-api-key"]),
-    endpoint: z.string().nullish(),
-    definitionRevision: z.number().int().positive(),
-    modelMapping: z.record(model, model).refine(validMapping)
+    anthropic_messages: native.refine((r) =>
+      r.addressMode === "host"
+        ? r.endpoint == null
+        : !!r.endpoint?.startsWith("https:") &&
+          validEndpoint(r.endpoint) &&
+          r.authentication !== "none"
+    ),
+    openai_responses: native.refine(
+      (r) =>
+        r.authentication === "bearer" &&
+        (r.addressMode === "host"
+          ? r.endpoint == null
+          : !!r.endpoint && !!responsesAddress(r.endpoint))
+    ),
+    seedance: native.refine(
+      (r) =>
+        r.addressMode === "fixed" &&
+        r.authentication === "bearer" &&
+        !!r.endpoint &&
+        videoAddress(r.endpoint) === r.endpoint
+    )
   })
-  .refine((c) =>
-    c.protocol === "seedance"
-      ? c.addressMode === "fixed" &&
-        c.authentication === "bearer" &&
-        !!c.endpoint &&
-        videoAddress(c.endpoint) === c.endpoint
-      : c.protocol === "openai_responses"
-        ? c.authentication === "bearer" &&
-          (c.addressMode === "host"
-            ? c.endpoint == null
-            : !!c.endpoint && !!responsesAddress(c.endpoint))
-        : c.addressMode === "host"
-          ? c.endpoint == null
-          : !!c.endpoint?.startsWith("https:") &&
-            validEndpoint(c.endpoint) &&
-            c.authentication !== "none"
-  );
+  .partial();
+const channel = z.preprocess(
+  (raw) => unpackRoutes(raw, true),
+  native
+    .extend({
+      protocols: protocolRoutes
+        .refine((routes) => Object.keys(routes).length > 1)
+        .optional(),
+      displayName: label,
+      protocol: z
+        .enum(["anthropic_messages", "openai_responses", "seedance"])
+        .optional(),
+      definitionRevision: z.number().int().positive()
+    })
+    .refine(
+      ({ protocols, protocol, addressMode, endpoint, authentication, modelMapping }) =>
+        !!protocols ||
+        protocolRoutes.shape[protocol ?? "anthropic_messages"].safeParse({
+          addressMode,
+          endpoint,
+          authentication,
+          modelMapping
+        }).success
+    )
+);
 const desktop = z.strictObject({
   enabled: z.boolean(),
   models: z
@@ -100,10 +135,10 @@ export const directorySchema = z
         (m) => !m.modelProvider || Object.hasOwn(d.modelProviders, m.modelProvider)
       ) &&
       Object.values(d.apiProviders).every((c) =>
-        Object.keys(c.modelMapping).every(
-          (k) =>
-            Object.hasOwn(d.actualModels, k) &&
-            (d.actualModels[k]?.kind === "video") === (c.protocol === "seedance")
+        mappings(c).every(
+          ({ id, protocol }) =>
+            Object.hasOwn(d.actualModels, id) &&
+            (d.actualModels[id]?.kind === "video") === (protocol === "seedance")
         )
       )
   );
@@ -116,6 +151,7 @@ export const paths: Record<DefinitionTab, string> = {
 };
 export type Reference = { host: string; local?: string; definition?: string };
 export function channelDraft(id: string, c: Definition, local = id): ChannelDraft {
+  if (c.protocols) throw new Error("多协议渠道请使用管理 API 或独立 Host 配置。");
   return {
     id: local,
     definitionId: id,
@@ -396,6 +432,8 @@ export async function prepareAccountChannel(
   previous?: Management["apiProviders"][string],
   hostEndpoint?: string
 ) {
+  if (def.protocols || previous?.protocols)
+    throw new SupplyFailure("revision_conflict");
   const endpoint = def.addressMode === "host" ? hostEndpoint : def.endpoint;
   if (!endpoint) throw new SupplyFailure("revision_conflict");
   const result = await applyReference(
@@ -415,6 +453,7 @@ export async function prepareAccountChannel(
   if (
     !result.available ||
     result.hostKey !== host.hostKey ||
+    actual?.protocols ||
     actual?.definitionId !== definition ||
     actual.definitionRevision !== def.definitionRevision ||
     (actual.addressMode ?? "fixed") !== def.addressMode ||

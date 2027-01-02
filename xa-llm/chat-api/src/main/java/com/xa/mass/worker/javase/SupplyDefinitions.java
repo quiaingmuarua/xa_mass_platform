@@ -3,6 +3,7 @@ package com.xa.mass.worker.javase;
 import static com.xa.mass.worker.javase.ProviderConfig.*;
 
 import com.xa.mass.shortsse.ChatResources;
+import com.xa.mass.worker.javase.ApiProviderConfig.Route;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
 import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
 import java.util.*;
@@ -47,23 +48,37 @@ public final class SupplyDefinitions implements AutoCloseable {
                 model.validateQuery(validateQuery);
                 models.add(model);
             });
+            if (d.apiProviders().values().stream().anyMatch(ApiProvider::shared))
+                models.getFirst().validateShared(validateQuery);
             if (!d.defaultModel().isEmpty() && (!d.actualModels().containsKey(d.defaultModel()) || d.actualModels().get(d.defaultModel()).video())) throw invalid("defaultModel");
             return new Catalog(d, Map.copyOf(names), List.copyOf(models));
         }
     }
-    public record ApiProvider(String displayName, String addressMode, String endpoint, String authentication,
-                              Map<String, String> modelMapping, long definitionRevision, String protocol) {
-        public ApiProvider(String displayName, String addressMode, String endpoint, String authentication,
-                           Map<String,String> modelMapping, long definitionRevision) {
-            this(displayName,addressMode,endpoint,authentication,modelMapping,definitionRevision,"anthropic_messages");
+    public record ApiProvider(String displayName, Map<String, Route> protocols, long definitionRevision) {
+        public ApiProvider {
+            ApiProviderConfig.checkProtocols(protocols);
+            protocols = Map.copyOf(protocols);
         }
-        public boolean video() { return "seedance".equals(protocol); }
-        // Fixed, validated endpoint. The /doubao variant exposes create and detail only.
-        public boolean doubaoVideo() { return video() && endpoint.endsWith(ApiProviderConfig.DOUBAO_TASKS); }
+        public boolean hasVideo() { return protocols.containsKey(ApiProviderConfig.VIDEO); }
+        int textRoutes() { return protocols.size() - (hasVideo() ? 1 : 0); }
+        public boolean shared() { return protocols.size() > 1; }
+        public boolean supports(String protocol, String model) {
+            var route = protocols.get(protocol);
+            return route != null && route.modelMapping().containsKey(model);
+        }
+        public Set<String> modelIds() {
+            if (!shared()) return protocols.values().iterator().next().modelMapping().keySet();
+            var union = new HashSet<String>();
+            protocols.values().forEach(r -> union.addAll(r.modelMapping().keySet()));
+            return Set.copyOf(union);
+        }
+        public Map<String,String> videoMapping() { return protocols.get(ApiProviderConfig.VIDEO).modelMapping(); }
+        public boolean doubaoVideo() {
+            return hasVideo() && protocols.get(ApiProviderConfig.VIDEO).endpoint().getRawPath().endsWith(ApiProviderConfig.DOUBAO_TASKS);
+        }
         public boolean supportsVideoDraft(String model) {
-            return doubaoVideo() && "doubao-seedance-2-5-260628".equals(modelMapping.get(model));
+            return doubaoVideo() && "doubao-seedance-2-5-260628".equals(videoMapping().get(model));
         }
-        public ApiProvider { modelMapping = Map.copyOf(modelMapping); if (protocol == null) protocol = "anthropic_messages"; }
         @Override public String toString() { return "ApiProvider[redacted]"; }
     }
     /** An ordered namespace per maker. Client labels never participate in supply qualification. */
@@ -138,31 +153,66 @@ public final class SupplyDefinitions implements AutoCloseable {
             if (model.displayName != null) label(model.displayName);
             if (!Set.of("chat","video").contains(model.kind)) throw invalid("kind");
         });
-        directory.apiProviders.forEach((id, channel) -> {
-            if (!ApiProviderConfig.validId(id) || channel.definitionRevision < 1 ||
-                    !directory.actualModels.keySet().containsAll(channel.modelMapping.keySet()))
-                throw invalid("apiProvider");
-            label(channel.displayName);
-            if (!Set.of(ApiProviderConfig.MESSAGES, ApiProviderConfig.RESPONSES, "seedance").contains(channel.protocol)
-                    || channel.modelMapping.keySet().stream().anyMatch(model ->
-                    directory.actualModels.get(model).video() != channel.video())) throw invalid("protocol");
-            if (ApiProviderConfig.RESPONSES.equals(channel.protocol) && !"bearer".equals(channel.authentication))
+        directory.apiProviders.forEach((id, channel) -> validateChannel(directory, id, channel));
+    }
+
+    private static void validateChannel(Directory d, String id, ApiProvider channel) {
+        if (!ApiProviderConfig.validId(id) || channel.definitionRevision < 1) throw invalid("apiProvider");
+        label(channel.displayName);
+        channel.protocols.forEach((protocol, route) -> {
+            if (route.modelMapping().keySet().stream().anyMatch(model -> !d.actualModels.containsKey(model)
+                    || d.actualModels.get(model).video() != ApiProviderConfig.VIDEO.equals(protocol))) throw invalid("protocol");
+            ApiProviderConfig.mapping(Map.of("modelMapping", route.modelMapping()));
+            if (!ApiProviderConfig.MESSAGES.equals(protocol) && !"bearer".equals(route.authentication()))
                 throw invalid("authentication");
-            if (channel.video() && (!"fixed".equals(channel.addressMode) || !"bearer".equals(channel.authentication)))
-                throw invalid("video channel");
-            ApiProviderConfig.mapping(Map.of("modelMapping", channel.modelMapping));
-            if ("fixed".equals(channel.addressMode)) {
-                var uri = ApiProviderConfig.endpoint(Map.of("endpoint", channel.endpoint));
-                if (ApiProviderConfig.videoEndpoint(uri) != channel.video()
-                        || ApiProviderConfig.responsesEndpoint(uri) != ApiProviderConfig.RESPONSES.equals(channel.protocol)) throw invalid("protocol");
-                ManagedOrigin.validate(uri);
-            } else if (!"host".equals(channel.addressMode) || channel.endpoint != null) {
-                throw invalid("addressMode");
+            if (route.hostAddress()) {
+                if (route.endpoint() != null || ApiProviderConfig.VIDEO.equals(protocol)) throw invalid("addressMode");
+            } else {
+                if (route.endpoint() == null || !protocol.equals(ApiProviderConfig.protocolOf(route.endpoint())))
+                    throw invalid("protocol");
+                ManagedOrigin.validate(route.endpoint());
             }
-            if (!Set.of("bearer", "x-api-key").contains(channel.authentication)
-                    && !("host".equals(channel.addressMode) && "none".equals(channel.authentication)))
-                throw invalid("authentication");
+            if (!Set.of("bearer", "x-api-key").contains(route.authentication())
+                    && !(route.hostAddress() && "none".equals(route.authentication()))) throw invalid("authentication");
         });
+    }
+
+    private static Route route(Map<?,?> input) {
+        return new Route(text(input.get("addressMode")),
+                input.get("endpoint") == null ? null : ApiProviderConfig.endpoint(input),
+                text(input.get("authentication")), ApiProviderConfig.mapping(input));
+    }
+
+    // Review and commit resolve exactly the same append-only change.
+    static ApiProvider proposal(Directory directory, String id, Map<String,Object> input) {
+        var old = directory.apiProviders.get(id);
+        var routes = new TreeMap<String,Route>();
+        if (input.containsKey("protocols")) {
+            fields(input, "revision", "operation", "id", "displayName", "protocols");
+            if (!(input.get("protocols") instanceof Map<?,?> protocols)) throw invalid("protocols");
+            protocols.forEach((name, value) -> {
+                if (!(value instanceof Map<?,?> spec)) throw invalid("protocol");
+                fields(spec, "addressMode", "endpoint", "authentication", "modelMapping");
+                routes.put(text(name), route(spec));
+            });
+        } else {
+            fields(input, "revision", "operation", "id", "displayName", "addressMode",
+                    "endpoint", "authentication", "modelMapping", "protocol");
+            if (old != null && old.shared()) throw new Failure(409, "fixed_target");
+            var protocol = text(input.getOrDefault("protocol", old == null ? ApiProviderConfig.MESSAGES
+                    : old.protocols.keySet().iterator().next()));
+            routes.put(protocol, route(input));
+        }
+        if (old != null) old.protocols.forEach((name, prior) -> {
+            var next = routes.get(name);
+            if (!prior.sameTarget(next)) throw new Failure(409, "fixed_target");
+            if (!next.modelMapping().entrySet().containsAll(prior.modelMapping().entrySet()))
+                throw new Failure(409, "append_only");
+        });
+        long revision = old == null ? 1 : old.definitionRevision + (old.protocols.equals(routes) ? 0 : 1);
+        var next = new ApiProvider(label(input.get("displayName")), routes, revision);
+        validateChannel(directory, id, next);
+        return next;
     }
 
     /** Catalog presentation only. Never consult storage on the inference path. */
@@ -207,16 +257,24 @@ public final class SupplyDefinitions implements AutoCloseable {
         if (c == null) throw new Failure(404, "unknown_definition");
         if (!Long.valueOf(c.definitionRevision).equals(input.get("definitionRevision")))
             throw new Failure(409, "revision_conflict");
-        boolean local = "host".equals(c.addressMode);
-        if (previous != null && previous.hostAddress != local) throw new Failure(409, "fixed_target");
-        if (input.containsKey("endpoint") != (local && previous == null))
-            throw new Failure(400, local ? "host_address" : "fixed_target");
-        var endpoint = !local ? java.net.URI.create(c.endpoint)
-                : previous != null ? previous.endpoint : ApiProviderConfig.endpoint(input);
-        var target = new ApiProviderConfig(localId, endpoint, c.authentication,
-                c.modelMapping, id, c.definitionRevision, local);
-        if (!c.protocol.equals(target.protocol())) throw invalid("protocol");
-        return target;
+        if (!(input.getOrDefault("endpoints", Map.of()) instanceof Map<?,?> supplied)) throw invalid("endpoints");
+        var endpoints = new HashMap<Object,Object>(supplied);
+        if (input.containsKey("endpoint")) {
+            if (c.shared() || input.containsKey("endpoints")) throw invalid("endpoint");
+            endpoints.put(c.protocols.keySet().iterator().next(), input.get("endpoint"));
+        }
+        var routes = new TreeMap<String,Route>();
+        c.protocols.forEach((protocol, route) -> {
+            var prior = previous == null ? null : previous.protocols.get(protocol);
+            if (prior != null && prior.hostAddress() != route.hostAddress()) throw new Failure(409, "fixed_target");
+            if (!route.hostAddress()) routes.put(protocol, route);
+            else if (prior == null && !endpoints.containsKey(protocol)) throw new Failure(400, "host_address");
+            else routes.put(protocol, new Route("host", prior != null ? prior.endpoint() :
+                    ApiProviderConfig.endpoint(Map.of("endpoint", text(endpoints.remove(protocol)))),
+                    route.authentication(), route.modelMapping()));
+        });
+        if (!endpoints.isEmpty()) throw new Failure(400, "fixed_target");
+        return new ApiProviderConfig(localId, routes, id, c.definitionRevision);
     }
 
     public Directory change(Kind kind, Map<String, Object> input) {
@@ -237,7 +295,7 @@ public final class SupplyDefinitions implements AutoCloseable {
                     if (kind != Kind.MODEL) throw invalid("operation");
                     fields(input, "revision", "operation", "id");
                     if (!exists) throw new Failure(404, "unknown_definition");
-                    if (current.apiProviders.values().stream().anyMatch(p -> p.modelMapping.containsKey(id)))
+                    if (current.apiProviders.values().stream().anyMatch(p -> p.modelIds().contains(id)))
                         throw new Failure(409, "model_in_channel");
                     if (current.desktopMappings.values().stream().anyMatch(m -> m.models.containsValue(id)))
                         throw new Failure(409, "model_in_desktop");
@@ -276,24 +334,7 @@ public final class SupplyDefinitions implements AutoCloseable {
                         else if (preferred.equals(id)) preferred = "";
                     }
                 }
-                case CHANNEL -> {
-                    fields(input, "revision", "operation", "id", "displayName", "addressMode",
-                            "endpoint", "authentication", "modelMapping", "protocol");
-                    var mode = text(input.get("addressMode"));
-                    var auth = text(input.get("authentication"));
-                    String endpoint = input.containsKey("endpoint") ? text(input.get("endpoint")) : null;
-                    if (mode.equals("fixed") && endpoint == null) throw invalid("endpoint");
-                    var mapping = ApiProviderConfig.mapping(input);
-                    var old = channels.get(id);
-                    String protocol = text(input.getOrDefault("protocol", old == null ? "anthropic_messages" : old.protocol));
-                    if (old != null && !protocol.equals(old.protocol)) throw new Failure(409, "fixed_target");
-                    if (old != null && (!Objects.equals(old.endpoint, endpoint) || !old.addressMode.equals(mode)
-                            || !old.authentication.equals(auth))) throw new Failure(409, "fixed_target");
-                    if (old != null && !mapping.entrySet().containsAll(old.modelMapping.entrySet()))
-                        throw new Failure(409, "append_only");
-                    long revision = old == null ? 1 : old.definitionRevision + (old.modelMapping.equals(mapping) ? 0 : 1);
-                    channels.put(id, new ApiProvider(label(input.get("displayName")), mode, endpoint, auth, mapping, revision, protocol));
-                }
+                case CHANNEL -> channels.put(id, proposal(current, id, input));
             }
             boolean presentation = exists && (kind == Kind.MAKER || kind == Kind.MODEL);
             if (presentation && !Long.valueOf(current.profileRevision).equals(input.getOrDefault("profileRevision", 0L)))

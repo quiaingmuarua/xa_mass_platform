@@ -45,7 +45,8 @@ public final class ModelController {
                           @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean requireQualifiedChannels,
                           @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, List<String>> desktopAliases,
                           @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> videoModels,
-                          @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean videoEnabled) {}
+                          @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean videoEnabled,
+                          @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String,List<String>> modelsByProtocol) {}
     public record ModelInfo(String type, String id, @JsonProperty("display_name") String displayName,
                             @JsonProperty("created_at") String createdAt, String lifecycle) {
         static ModelInfo named(String name, String actual) {
@@ -134,18 +135,19 @@ public final class ModelController {
     public Catalog catalog(@Parameter(hidden = true) TaskCaller caller) {
         authorize(caller);
         var live = channel.consumption == null ? null : channel.consumption.catalog();
-        var allowed = live == null || caller.allowed("projects.manage", ChatChannel.PROJECT) ? null
-                : channel.consumption.allowedModels(caller.userId(), live.directory());
         boolean video = channel.videoAvailable;
+        var capabilities = new LinkedHashMap<String, List<String>>();
+        if (live != null) capabilities.putAll(channel.consumption.modelsByProtocol(caller.userId(), live.directory()));
+        if (!video) capabilities.remove("seedance");
+        var allowed = live == null || caller.allowed("projects.manage", ChatChannel.PROJECT) ? null
+                : capabilities.values().stream().flatMap(List::stream).collect(java.util.stream.Collectors.toSet());
         var visible = (live == null ? channel.resources.models() : live.models()).stream()
                  .filter(m -> (allowed == null || allowed.contains(m.modelId()))
                         && (video || live==null || !live.directory().actualModels().get(m.modelId()).video())).toList();
         var models = visible.stream().map(ChatResources.Model::modelId).toList();
         var videos = live == null ? List.<String>of() : models.stream().filter(id ->
                 live.directory().actualModels().get(id).video()).toList();
-        var messages = live == null || live.directory().apiProviders().values().stream()
-                .noneMatch(c -> "openai_responses".equals(c.protocol())) ? null
-                : channel.consumption.playgroundModels(caller.userId(), live.directory());
+        var messages = live == null ? null : java.util.Set.copyOf(capabilities.getOrDefault("anthropic_messages", List.of()));
         var playground = visible.stream().filter(m -> !videos.contains(m.modelId())
                         && (messages == null || messages.contains(m.modelId())))
                 .map(ChatResources.Model::modelId).toList();
@@ -183,7 +185,7 @@ public final class ModelController {
         boolean create = directory.canCreateMember(caller);
         return new Catalog(true, models, playground, models.contains(preferred) ? preferred :
                 playground.stream().findFirst().orElseGet(() -> models.stream().filter(id -> !videos.contains(id)).findFirst().orElse("")), aliases, providers, modelNames, profiles, providerNames,
-                create, channel.consumption != null, channel.consumption != null, desktopAliases, videos, video);
+                create, channel.consumption != null, channel.consumption != null, desktopAliases, videos, video, capabilities);
     }
 
     @Operation(summary = "List authorized Messages models and their exact aliases",

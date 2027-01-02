@@ -1,6 +1,8 @@
 import { createApp, nextTick } from "vue";
 import { expect, it, vi } from "vitest";
 import { createDemo } from "@/llm/preview/data";
+import { directorySchema, channelDraft } from "@/llm/supply/definitions";
+import { managementSchema } from "@/llm/supply/managed";
 import { asManager } from "./preview-manager";
 import { loadPolicy } from "@/llm/consumption/policy";
 import GroupGrants from "@/llm/consumption/GroupMembers.vue";
@@ -11,6 +13,8 @@ import {
   coversService,
   type GroupDraft
 } from "@/llm/consumption/groups";
+import { playgroundChannel } from "@/llm/consumption/keys";
+import { supports } from "@/llm/consumption/access";
 import { issued, type PersonalKey } from "@/llm/consumption/keys";
 
 function mountGrants(live: Awaited<ReturnType<typeof loadPolicy>>, user?: string) {
@@ -89,6 +93,75 @@ function setup() {
       );
   return { demo, group, user, issue, mine, assign, stream };
 }
+it("projects each native model pair while choosing one channel per maker", () => {
+  const demo = createDemo({ strict: true });
+  const selected = demo.choicesFor("first");
+  const personal = issued.parse(
+    demo.consumer("first", "/keys", {
+      name: "native",
+      assignments: { DeepSeek: "direct" }
+    })
+  ).key;
+  expect(selected.direct.modelsByProtocol).toEqual({
+    anthropic_messages: [flash, pro],
+    openai_responses: [flash]
+  });
+  expect(supports(selected.direct, flash, "openai_responses")).toBe(true);
+  expect(supports(selected.direct, pro, "openai_responses")).toBe(false);
+  expect(playgroundChannel(personal, selected, pro)).toBe("direct");
+  const mixed = {
+    direct: {
+      ...selected.direct,
+      modelsByProtocol: { anthropic_messages: [flash], openai_responses: [pro] }
+    }
+  };
+  expect(playgroundChannel(personal, mixed, pro)).toBeUndefined();
+  expect(playgroundChannel(personal, mixed, flash)).toBe("direct");
+  const host = demo.managed();
+  expect(host.providers["direct-01"].modelsByProtocol?.openai_responses).toEqual([
+    flash
+  ]);
+  expect(
+    host.providers["direct-02"].modelsByProtocol?.openai_responses
+  ).toBeUndefined();
+});
+it("accepts a shared three-route definition, but requires separate accounts for text and video", () => {
+  const demo = createDemo({ strict: true });
+  const dir = demo.data.value.directory;
+  const { endpoint, modelMapping, authentication, addressMode } =
+    dir.apiProviders.video;
+  const video = { endpoint, modelMapping, authentication, addressMode };
+  const film = Object.keys(modelMapping)[0];
+  const both = dir.apiProviders.direct.protocols!;
+  const protocols = { ...both, seedance: video };
+  dir.apiProviders.direct.protocols = protocols;
+  const current = directorySchema.parse(dir).apiProviders.direct;
+  expect(current.protocols?.seedance?.modelMapping).toEqual(modelMapping);
+  expect(() => channelDraft("direct", current)).toThrow();
+  dir.apiProviders.direct.protocols = {
+    openai_responses: both.openai_responses,
+    seedance: video
+  };
+  expect(directorySchema.safeParse(dir).success).toBe(true);
+  dir.apiProviders.direct.protocols = {
+    ...both,
+    seedance: { ...video, modelMapping: { [flash]: "wrong-kind" } }
+  };
+  expect(directorySchema.safeParse(dir).success).toBe(false);
+  const host = demo.managed();
+  host.apiProviders.direct.protocols = {
+    ...host.apiProviders.direct.protocols,
+    seedance: { ...video, endpoint: endpoint! }
+  };
+  const videoAccount = host.providers["video-01"];
+  videoAccount.apiProvider = "direct";
+  videoAccount.modelsByProtocol = { seedance: [film] };
+  expect(managementSchema.safeParse(host).success).toBe(true);
+  videoAccount.models.push(flash);
+  videoAccount.modelsByProtocol.anthropic_messages = [flash];
+  expect(managementSchema.safeParse(host).success).toBe(false);
+});
+
 it("grants the same model on an idle Codex channel without giving it Playground access", async () => {
   const { demo, user, stream, assign } = setup();
   const channel = "deepseek-responses";
@@ -96,7 +169,7 @@ it("grants the same model on an idle Codex channel without giving it Playground 
   assign("coding");
   expect(demo.data.value.instances.some((i) => i.channel === channel)).toBe(false);
   expect(demo.choicesFor(user)[channel]).toMatchObject({
-    protocol: "openai_responses",
+    modelsByProtocol: { openai_responses: [flash] },
     models: { [flash]: "DeepSeek" }
   });
   const key = issued.parse(
@@ -271,6 +344,7 @@ it("a group is an allow-list of individual models, even for a shared channel", a
   expect(demo.choicesFor(user)).toEqual({
     aggregator: {
       displayName: "aggregator",
+      modelsByProtocol: { anthropic_messages: [flash] },
       multiplier: "1.0000",
       models: { [flash]: "DeepSeek" }
     }

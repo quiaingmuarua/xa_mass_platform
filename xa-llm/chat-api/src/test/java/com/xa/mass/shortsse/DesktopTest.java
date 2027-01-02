@@ -45,8 +45,9 @@ class DesktopTest {
         for (String target : mappings.values())
             registered.put(target,new SupplyDefinitions.ActualModel(null,"maker",List.of()));
         var directory = new SupplyDefinitions.Directory(3,1L,Map.of("maker",new SupplyDefinitions.Maker("Maker")),
-                registered,Map.of("global",new SupplyDefinitions.ApiProvider("G","host",null,"none",
-                Map.of("flash","a","coding","b","hidden","c","retired","d"),1L)),true,
+                registered,Map.of("global",new SupplyDefinitions.ApiProvider("G",Map.of("anthropic_messages",
+                new com.xa.mass.worker.javase.ApiProviderConfig.Route("host",null,"none",
+                        Map.of("flash","a","coding","b","hidden","c","retired","d"))),1L)),true,
                 Map.of("maker",new SupplyDefinitions.DesktopMapping(true,mappings)), "flash", 0);
         var names = new HashMap<String,ChatResources.Model>();
         resources.models().forEach(m -> {names.put(m.modelId(),m);m.aliases().forEach(a -> names.put(a,m));});
@@ -62,7 +63,9 @@ class DesktopTest {
             if (verified!=null) verified.accept(scope.key());
             return scope;
         });
-        when(access.allowedModels("alice",directory)).thenReturn(Set.of("flash","coding"));
+        when(access.modelsByProtocol("alice", directory)).thenReturn(Map.of(
+                "anthropic_messages", List.of("flash", "coding"),
+                "openai_responses", List.of("flash"), "seedance", List.of("video-offline")));
         request.setAttribute(AccessKeyFilter.APPLICATION_KEY,"key");
     }
 
@@ -76,6 +79,7 @@ class DesktopTest {
         assertThat(last.data()).extracting(ModelController.ModelInfo::id).containsExactly("a");
         assertThat(catalog.models(caller,request,response,100,null,null).data())
                 .extracting(ModelController.ModelInfo::id).containsExactly("flash","native","retired","coding");
+        assertThat(catalog.catalog(caller).modelsByProtocol()).containsOnlyKeys("anthropic_messages", "openai_responses");
         assertThat(catalog.catalog(caller).desktopAliases()).doesNotContainKeys("hidden","retired");
         request.addHeader("User-Agent","claude-cli/1.0");
         request.addHeader("x-claude-code-session-id","session");

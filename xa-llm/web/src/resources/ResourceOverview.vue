@@ -156,7 +156,17 @@ const issues = computed(() => {
           class="cover-row"
           :to="resourceLink('models', undefined, m.id)"
         >
-          <span>{{ m.id }}</span
+          <span
+            >{{ m.id }}
+            <small
+              v-if="m.protocolSamples?.has('Responses')"
+              class="protocol-samples"
+              >{{
+                [...m.protocolSamples]
+                  .map(([name, count]) => name + " " + count)
+                  .join(" · ")
+              }}</small
+            > </span
           ><span>{{ m.channels.size || "—" }}</span
           ><span>{{ m.instances.length || "—" }}</span>
           <span
@@ -170,6 +180,16 @@ const issues = computed(() => {
             >{{ m.samples || "—" }}</span
           >
         </router-link>
+        <p
+          v-if="coverage.some((m) => m.protocolSamples?.has('Responses'))"
+          class="llm-foot"
+        >
+          同一 Worker
+          可覆盖多个协议。分项只统计明确声明该能力的样本，不能相加。<router-link
+            to="/llm/scheduling"
+            >查看 Ready 库存</router-link
+          >
+        </p>
       </div>
       <div class="overview-side">
         <section class="llm-panel">
@@ -299,6 +319,11 @@ const issues = computed(() => {
   </template>
 </template>
 <style scoped>
+.protocol-samples {
+  display: block;
+  font-weight: 400;
+  color: var(--rv-text-secondary);
+}
 .definition-totals {
   display: flex;
   align-items: center;

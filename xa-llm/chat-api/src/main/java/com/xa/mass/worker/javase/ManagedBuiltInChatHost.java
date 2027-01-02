@@ -37,13 +37,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
     private volatile Snapshot saved;
     private volatile boolean available;
 
-    public record Channel(String endpoint, String authentication, Map<String, String> modelMapping,
-                          @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                          String definitionId,
-                          @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                          Long definitionRevision,
-                          @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                          String addressMode) {
+    public record Channel(String definitionId, Long definitionRevision, Map<String,ApiProviderConfig.Route> protocols) {
         @Override public String toString() { return "Channel[redacted]"; }
     }
     public record Instance(String apiProvider, String usageType, List<String> models, int maxParallel,
@@ -52,7 +46,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                            String restriction,
                            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                           VideoStatus video) {}
+                           VideoStatus video, Map<String,List<String>> modelsByProtocol) {}
     public record VideoStatus(boolean stopped, int queued, int running, int uncertain, Long checkedAt,
                               int largestBatch, long ignoredResults) {
         // Disabling credentials also stops lookups. Preserve the last known states in the task ledger.
@@ -78,15 +72,15 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         if (instance == null || !current.enabled(id) ||
                 create && Boolean.TRUE.equals(current.specs.get(id).get("stopVideo"))) return false;
         var provider = instance.upstream();
-        return provider.channel.video() && definition.equals(provider.channel.definitionId)
+        return provider.video() && definition.equals(provider.channel.definitionId)
                 && provider.models().contains(model) && consumption.trusted(provider);
     }
 
     /** Only the reviewed Ark origin documents queue cancellation. Compatible relays may delete terminal tasks only. */
     public boolean cancelsQueuedVideo(String id) {
         var instance = saved.providers.get(id);
-        return instance != null && instance.upstream().channel.video() && !instance.upstream().channel.singleVideoLookup()
-                && "ark.cn-beijing.volces.com".equalsIgnoreCase(instance.upstream().channel.endpoint.getHost());
+        return instance != null && instance.upstream().video() && !instance.upstream().singleVideoLookup()
+                && "ark.cn-beijing.volces.com".equalsIgnoreCase(instance.upstream().videoRoute().endpoint().getHost());
     }
 
     public Set<String> videoInstances(String definition, String model) {
@@ -97,8 +91,8 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
     }
 
     private void checkVideoDrained(String id) {
-        var channel = saved.providers.get(id).upstream().channel;
-        if (!channel.video()) return;
+        var upstream = saved.providers.get(id).upstream();
+        if (!upstream.video()) return;
         try {
             // A create intent precedes dispatch. An unresolved intent without a confirmed account fences
             // retirement for its channel. The instance is already disabled and drained before this check.
@@ -108,7 +102,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                     state IN ('submitting','uncertain','queued','running') AND
                     (host IS NULL OR (host=? AND instance=?)) LIMIT 1
                     """)) {
-                    q.setString(1, channel.definitionId);
+                    q.setString(1, upstream.channel.definitionId);
                     q.setString(2, host);
                     q.setString(3, id);
                     try (var r = q.executeQuery()) { return r.next(); }
@@ -185,8 +179,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
 
     static Map<String, Channel> channels(Map<String, ApiProviderConfig> channels) {
         var result = new TreeMap<String, Channel>();
-        channels.forEach((id, c) -> result.put(id, new Channel(c.endpoint.toASCIIString(), c.authentication,
-                c.modelMapping, c.definitionId, c.definitionRevision, c.hostAddress ? "host" : null)));
+        channels.forEach((id, c) -> result.put(id, new Channel(c.definitionId, c.definitionRevision, c.protocols)));
         return result;
     }
 
@@ -197,12 +190,13 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
     private Snapshot snapshot(long version, Map<String, ApiProviderConfig> channels,
                               Map<String, Map<String, Object>> specs, Set<String> retired) {
         if (!Collections.disjoint(retired, specs.keySet())) throw new Failure(409, "retired");
-        channels.values().forEach(c -> ManagedOrigin.validate(c.endpoint, c.hostAddress));
+        channels.values().forEach(c -> c.protocols.values()
+                .forEach(route -> ManagedOrigin.validate(route.endpoint(), route.hostAddress())));
         var providers = new LinkedHashMap<String, ProviderConfig>();
         int total = 0;
         for (var e : specs.entrySet()) {
             var p = e.getValue();
-            fields(p, "apiProvider", "models", "maxParallel", "apiKey", "usageType", "enabled", "quota", "quotaBinding", "stopVideo");
+            fields(p, "apiProvider", "modelsByProtocol", "maxParallel", "apiKey", "usageType", "enabled", "quota", "quotaBinding", "stopVideo");
             if (!p.containsKey("apiProvider") || !(p.get("enabled") instanceof Boolean)) throw invalid("instance");
             var prior = saved == null ? null : saved.providers.get(e.getKey());
             var config = prior != null && saved.specs.get(e.getKey()).equals(p)
@@ -262,8 +256,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
 
     private void install(String id) {
         requireTrusted(saved.providers.get(id));
-        var channel = saved.providers.get(id).upstream().channel;
-        var http = origin.client(channel.endpoint, channel.hostAddress);
+        var http = origin.client(saved.providers.get(id).upstream());
         var workers = BuiltInChatHost.workers(resources.workerGroupId(), host, id, saved.providers.get(id), http, consumption);
         try {
             routes.install(workers, () -> MessagesProvider.close(http));
@@ -303,16 +296,18 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
             var instance = p.upstream().declaration(p.count());
             var c = p.upstream().channel;
             String restriction = strict && !consumption.trusted(p.upstream()) ? "channel_unqualified"
-                    : origin.restriction(c.endpoint, c.hostAddress);
+                    : p.upstream().modelsByProtocol.keySet().stream().sorted().map(c.protocols::get)
+                            .map(r -> origin.restriction(r.endpoint(), r.hostAddress())).filter(Objects::nonNull)
+                            .findFirst().orElse(null);
             if (restriction == null && enabled && running.accepting() == 0) restriction = blocked.get(id);
             instances.put(id, new Instance(instance.apiProvider(), instance.usageType(), instance.models(), p.count(),
                     instance.credentialConfigured(), enabled, running.accepting(), running.active(), state,
-                    verifying.contains(id), p.quota(), restriction, c.video()
-                    ? videoStatus.apply(id, Boolean.TRUE.equals(current.specs.get(id).get("stopVideo"))).visible(enabled) : null));
+                    verifying.contains(id), p.quota(), restriction, p.upstream().video()
+                    ? videoStatus.apply(id, Boolean.TRUE.equals(current.specs.get(id).get("stopVideo"))).visible(enabled) : null, instance.modelsByProtocol()));
         });
         var presets = new TreeMap<>(QuotaSettings.TARGETS);
         for (var channel : current.channels.values()) {
-            if (quotas.magpieAllowed(channel)) presets.put(ManagedOrigin.origin(channel.endpoint) + "/v1/messages", "magpie");
+            if (quotas.magpieAllowed(channel)) presets.put(ManagedOrigin.origin(channel.single().endpoint()) + "/v1/messages", "magpie");
         }
         return new View(host, current.revision, true, current.capturedAt, channels(current.channels), instances,
                 quotas.officialEnabled(), presets, quotas.thresholds(), origin.access().setting(), strict, current.retired);
@@ -351,7 +346,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
 
     public Object apply(Operation op, String id, Map<String, Object> input, SupplyDefinitions definitions) {
         if (!writing.compareAndSet(false, true)) throw new Failure(409, "management_busy");
-        String model;
+        String model, protocol;
         ProviderConfig verifyingProvider;
         try {
             checkStore();
@@ -361,7 +356,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
             if (revision != saved.revision) throw new Failure(409, "revision_conflict");
             if (op == Operation.CHANNEL || op == Operation.CREATE || op == Operation.REFERENCE) id = text(input.get("id"));
             if (!ApiProviderConfig.validId(id)) throw invalid("id");
-            if (strict && (op == Operation.ADOPT || op == Operation.CHANNEL))
+            if (strict && (op == Operation.ADOPT && !input.containsKey("currentDefinitionRevision") || op == Operation.CHANNEL))
                 throw new Failure(409, "immutable_instance");
             if (op == Operation.REFERENCE || op == Operation.LINK || op == Operation.ADOPT) {
                 if (definitions == null) throw new Failure(404, "definitions_disabled");
@@ -385,7 +380,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                 raw.remove("revision");
                 raw.remove("id");
                 var channel = ApiProviderConfig.read(Map.of("apiProviders", Map.of(id, raw))).get(id);
-                origin.check(channel.endpoint, false);
+                origin.check(channel.single().endpoint(), false);
                 var channels = new LinkedHashMap<>(saved.channels);
                 channels.put(id, channel);
                 save(snapshot(revision + 1, channels, saved.specs), null);
@@ -411,7 +406,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                 publishQuotas();
                 return view();
             }
-            if (op == Operation.CONFIGURE && saved.providers.get(id).upstream().channel.video()) {
+            if (op == Operation.CONFIGURE && saved.providers.get(id).upstream().video()) {
                 // A replacement credential may address a different upstream account. Never rebind old IDs.
                 if (input.containsKey("apiKey")) throw new Failure(409, "video_account_immutable");
                 if (input.containsKey("stopVideo")) {
@@ -428,7 +423,11 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
             }
             if (strict && op == Operation.CONFIGURE) {
                 var keys = input.keySet();
-                if (!keys.equals(Set.of("revision", "maxParallel")) && !keys.equals(Set.of("revision", "apiKey"))
+                boolean selection = keys.equals(Set.of("revision", "modelsByProtocol"))
+                        && !saved.providers.get(id).upstream().video();
+                if (selection && (saved.enabled(id) || route.active() != 0 || route.accepting() != 0))
+                    throw new Failure(409, "busy");
+                if (!selection && !keys.equals(Set.of("revision", "maxParallel")) && !keys.equals(Set.of("revision", "apiKey"))
                         && !keys.equals(Set.of("revision", "quota")) && !keys.equals(Set.of("revision", "quota", "confirmation")))
                     throw new Failure(409, "immutable_instance");
             }
@@ -438,15 +437,18 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                 finally { publishQuotas(); }
                 return view();
             }
-            fields(input, "revision", "model");
+            fields(input, "revision", "model", "protocol");
             model = text(input.get("model"));
             verifyingProvider = saved.providers.get(id);
-            if (saved.enabled(id) || !verifyingProvider.upstream().models().contains(model))
+            var selection = verifyingProvider.upstream().modelsByProtocol;
+            protocol = input.containsKey("protocol") ? text(input.get("protocol"))
+                    : selection.size() == 1 ? selection.keySet().iterator().next() : "";
+            if (saved.enabled(id) || !selection.getOrDefault(protocol,List.of()).contains(model))
                 throw new Failure(409, "not_verifiable");
             verifying.add(id);
         } finally { writing.set(false); }
-        var target = verifyingProvider.upstream().channel;
-        try { return verify(verifyingProvider, model, origin.client(target.endpoint, target.hostAddress)); }
+        var target = verifyingProvider.upstream().channel.protocols.get(protocol);
+        try { return verify(verifyingProvider, protocol, model, origin.client(target.endpoint(), target.hostAddress())); }
         finally { verifying.remove(id); }
     }
 
@@ -456,20 +458,29 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         var specs = new LinkedHashMap<>(saved.specs);
         switch (op) {
             case REFERENCE -> {
-                fields(input, "id", "revision", "definitionId", "definitionRevision", "endpoint");
+                fields(input, "id", "revision", "definitionId", "definitionRevision", "endpoint", "endpoints");
                 if (previous != null) throw new Failure(409, "duplicate");
             }
             case LINK -> fields(input, "revision", "definitionId", "definitionRevision");
             case ADOPT -> fields(input, "revision", "definitionId", "definitionRevision",
-                    "currentDefinitionRevision", "modelsByProvider");
+                    "currentDefinitionRevision", "modelsByProvider", "endpoints");
             default -> throw invalid("operation");
         }
         if (op != Operation.REFERENCE && previous == null) throw new Failure(404, "unknown_channel");
         var target = definitions.reference(id, input, previous);
-        if (op == Operation.REFERENCE) origin.check(target.endpoint, target.hostAddress);
-        else {
-            if (!previous.endpoint.toASCIIString().equals(target.endpoint.toASCIIString())
-                    || !previous.authentication.equals(target.authentication)) throw new Failure(409, "fixed_target");
+        if (op == Operation.ADOPT && strict && (target.protocols.keySet().equals(Set.of(ApiProviderConfig.VIDEO))
+                || input.containsKey("modelsByProvider")))
+            throw new Failure(409, "immutable_instance");
+        target.protocols.forEach((name, route) -> {
+            if (previous == null || !previous.protocols.containsKey(name))
+                origin.check(route.endpoint(), route.hostAddress());
+        });
+        if (op != Operation.REFERENCE) {
+            previous.protocols.forEach((name, prior) -> {
+                var next = target.protocols.get(name);
+                if (!prior.sameTarget(next) || !next.modelMapping().entrySet().containsAll(prior.modelMapping().entrySet()))
+                    throw new Failure(409, "fixed_target");
+            });
             if (op == Operation.LINK) {
                 if (consumption != null) for (var entry : specs.entrySet()) {
                     if (!id.equals(entry.getValue().get("apiProvider"))) continue;
@@ -477,7 +488,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                     if (saved.enabled(entry.getKey()) || route.draining() || verifying.contains(entry.getKey()))
                         throw new Failure(409, "busy");
                 }
-                if (previous.definitionId != null || !previous.modelMapping.equals(target.modelMapping))
+                if (previous.definitionId != null || !previous.protocols.equals(target.protocols))
                     throw new Failure(409, "incompatible_channel");
             } else {
                 if (!target.definitionId.equals(previous.definitionId)
@@ -490,6 +501,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                     var route = observe(provider);
                     if (saved.enabled(provider) || route.accepting() != 0 || route.active() != 0
                             || route.draining() || verifying.contains(provider)) throw new Failure(409, "busy");
+                    checkVideoDrained(provider);
                 }
                 if (!(input.getOrDefault("modelsByProvider", Map.of()) instanceof Map<?, ?> changes))
                     throw invalid("modelsByProvider");
@@ -498,7 +510,8 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                     var before = saved.specs.get(provider);
                     if (before == null || !id.equals(before.get("apiProvider"))) throw invalid("provider");
                     var updated = new LinkedHashMap<>(before);
-                    updated.put("models", models(value));
+                    updated.put("modelsByProtocol", scope(target, value instanceof Map<?,?>
+                            ? Map.of("modelsByProtocol", value) : Map.of("models", value)));
                     specs.put(provider, Map.copyOf(updated));
                 });
             }
@@ -508,8 +521,8 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
             var copy = new LinkedHashMap<>(spec);
             copy.remove("quotaBinding");
             copy.put("quota", Map.of("mode", "observe", "source", "magpie"));
-            if (models(spec.get("models")).stream().anyMatch(model -> {
-                String mapped = target.modelMapping.get(model);
+            if (target.protocols.size() != 1 || scope(target, spec).get(ApiProviderConfig.MESSAGES).stream().anyMatch(model -> {
+                String mapped = target.single().modelMapping().get(model);
                 return mapped == null || !mapped.split("/", 2)[0].equals(MagpieAllowance.provider(saved.providers.get(provider).upstream()));
             })) copy.remove("quota");
             return Map.copyOf(copy);
@@ -524,11 +537,11 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         switch (op) {
             case CREATE, CONFIGURE -> {
                 if (op == Operation.CREATE) {
-                    fields(input, "revision", "id", "models", "usageType", "apiProvider", "apiKey", "maxParallel", "quota");
+                    fields(input, "revision", "id", "models", "modelsByProtocol", "usageType", "apiProvider", "apiKey", "maxParallel", "quota");
                     p.put("enabled", false);
                     p.putAll(input);
                 } else {
-                    fields(input, "revision", "models", "usageType", "apiKey", "maxParallel", "quota", "confirmation");
+                    fields(input, "revision", "models", "modelsByProtocol", "usageType", "apiKey", "maxParallel", "quota", "confirmation");
                     p.putAll(InstanceChange.apply(prior, op.name(), input));
                     for (String key : List.of("usageType", "apiKey", "quota"))
                         if (input.containsKey(key)) p.put(key, input.get(key));
@@ -536,10 +549,15 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                 p.remove("revision");
                 p.remove("id");
                 p.remove("confirmation");
+                var channel = saved.channels.get(text(p.get("apiProvider")));
+                if (channel == null) throw invalid("apiProvider");
+                var selected = scope(channel, p);
+                if (prior != null && selected.containsKey(ApiProviderConfig.VIDEO) != saved.providers.get(id).upstream().video())
+                    throw new Failure(409, "immutable_instance");
+                p.put("modelsByProtocol", selected);
+                p.remove("models");
                 if (input.containsKey("quota")) {
                     p.remove("quotaBinding");
-                    var channel = saved.channels.get(text(p.get("apiProvider")));
-                    if (channel == null) throw invalid("apiProvider");
                     var settings = QuotaSettings.read(p, channel);
                     if (settings.magpie() && settings.mode().equals("protect")) {
                         if (!input.keySet().equals(Set.of("revision", "quota", "confirmation")))
@@ -550,7 +568,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                     } else if (input.containsKey("confirmation")) throw invalid("confirmation");
                 } else if (input.containsKey("confirmation")) throw invalid("confirmation");
                 else if (prior != null && saved.providers.get(id).quota().magpie()
-                        && (input.containsKey("apiKey") || !models(p.get("models")).equals(models(prior.get("models"))))) {
+                        && (input.containsKey("apiKey") || !p.get("modelsByProtocol").equals(prior.get("modelsByProtocol")))) {
                     p.remove("quotaBinding");
                     p.put("quota", Map.of("mode", "observe", "source", "magpie"));
                 }
@@ -574,7 +592,8 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         if (op != Operation.DISABLE) requireTrusted(config);
         if (op != Operation.DISABLE) {
             var channel = config.upstream().channel;
-            origin.check(channel.endpoint, channel.hostAddress);
+            config.upstream().modelsByProtocol.keySet().stream().map(channel.protocols::get)
+                    .forEach(r -> origin.check(r.endpoint(), r.hostAddress()));
         }
         if (input.containsKey("quota") && !quotas.enabled(config) && !config.quota().mode().equals("off"))
             throw new Failure(409, config.quota().magpie() ? "magpie_disabled" : "official_disabled");
@@ -605,20 +624,20 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         }
     }
 
-    static Verification verify(ProviderConfig p, String model, okhttp3.OkHttpClient client) {
+    static Verification verify(ProviderConfig p, String protocol, String model, okhttp3.OkHttpClient client) {
         long start = System.nanoTime();
         String upstream = null, reported = null, result = "invalid_response";
         int status = 0;
         try {
             String body = new Gson().toJson(Map.of("model", model, "messages",
                     List.of(Map.of("role", "user", "content", "Reply OK")), "max_tokens", 8));
-            boolean video = p.upstream().channel.video();
-            boolean responses = ApiProviderConfig.RESPONSES.equals(p.upstream().channel.protocol());
+            boolean video = p.upstream().video();
+            boolean responses = ApiProviderConfig.RESPONSES.equals(protocol);
             var request = video ? SeedanceHandler.probe(p.upstream(), model)
                     : responses ? p.upstream().request(Map.of("protocol", ApiProviderConfig.RESPONSES,
                             "responsesBody", new Gson().toJson(Map.of("model", model, "input", "Reply OK",
                                     "stream", true, "store", false, "max_output_tokens", 128))), "")
-                    : p.upstream().request(Map.of("messagesBody", body, "headers",
+                    : p.upstream().request(Map.of("protocol", protocol, "messagesBody", body, "headers",
                     Map.of("anthropic-version", "2023-06-01")), "");
             upstream = request.tag(String.class);
             var call = (video ? ManagedOrigin.singleGet(client, 15) : client).newCall(request);
@@ -638,7 +657,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                         var message = object(response.body().string());
                         if (video) {
                             if (response.header("content-type", "").split(";")[0].trim().equalsIgnoreCase("application/json")) {
-                                if (p.upstream().channel.singleVideoLookup()) {
+                                if (p.upstream().singleVideoLookup()) {
                                     if (message.get("data") instanceof List<?> rows) {
                                         String expected = upstream;
                                         result = rows.stream().anyMatch(row -> row instanceof Map<?,?> item

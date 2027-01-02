@@ -47,6 +47,10 @@ fails startup instead of borrowing Preview bindings. `preview` enables
 configurations. Its programmatic Project owns turn submission and requires the
 Chat event and the Group's enabled Pool and query function. Preview delivery
 starts the independently configured Chat Workers and the local fake upstream.
+The [shared text Pool](../xa-llm/deployment/README.md#resource-admission)
+adds two optional Worker collections for exact protocol/model matching.
+The [assembled test](../xa-llm/acceptance/README.md#shared-text-capacity)
+exercises one managed instance with both native protocols.
 
 The inference composition imports [local streaming RPC](../server_jvm/README.md#local-streaming-rpc)
 with a single private definition for `chat-workers`. Enable

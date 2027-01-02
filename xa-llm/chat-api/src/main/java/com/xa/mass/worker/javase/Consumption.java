@@ -73,7 +73,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     public record Issued(PersonalKey key, String token) {
         @Override public String toString() { return "Issued[redacted]"; }
     }
-    public record EligibleChannel(String displayName, Map<String, String> models, String multiplier, String protocol,
+    public record EligibleChannel(String displayName, Map<String, String> models, String multiplier, Map<String,List<String>> modelsByProtocol,
                                   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                                   Boolean videoDeleteSupported,
                                   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
@@ -389,18 +389,16 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         return new Access(group.name(), true, choices, defaults, authorization(group, d));
     }
 
-    public Set<String> allowedModels(String owner, SupplyDefinitions.Directory d) {
+    public Map<String,List<String>> modelsByProtocol(String owner, SupplyDefinitions.Directory directory) {
         var group = snapshot().state.policy.forUser(owner);
-        return group == null || !group.enabled() ? Set.of() : modelIds(group.choices(d));
-    }
-
-    public Set<String> playgroundModels(String owner, SupplyDefinitions.Directory directory) {
-        var group = snapshot().state.policy.forUser(owner);
-        if (group == null || !group.enabled()) return Set.of();
-        var models = new HashSet<String>();
+        if (group == null || !group.enabled()) return Map.of();
+        var models = new TreeMap<String,Set<String>>();
         for (var offer : group.choices(directory).values())
-            if (ApiProviderConfig.MESSAGES.equals(offer.protocol())) models.addAll(offer.models().keySet());
-        return models;
+            offer.modelsByProtocol().forEach((name, ids) ->
+                    models.computeIfAbsent(name, ignored -> new TreeSet<>()).addAll(ids));
+        var result = new TreeMap<String,List<String>>();
+        models.forEach((name,ids) -> result.put(name,List.copyOf(ids)));
+        return result;
     }
 
     private static Set<String> modelIds(Map<String,EligibleChannel> channels) {
@@ -565,7 +563,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     static String offerRevision(ModelGroups.Group group, SupplyDefinitions.Directory d) {
         var channels = new TreeMap<String,Object>();
         group.choices(d).forEach((channel, choice) -> channels.put(channel,
-                List.of(new TreeMap<>(choice.models()), choice.multiplier())));
+                List.of(new TreeMap<>(choice.models()), new TreeMap<>(choice.modelsByProtocol()), choice.multiplier())));
         return hash(JSON.toJson(List.of(group.groupIdentity(), group.revision(), channels)));
     }
 
@@ -771,41 +769,66 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     }
 
     /** A preview is stateless. Rebuild it from current facts before accepting its confirmation. */
-    public record Expansion(List<String> groups, Set<String> added, int members, int keys, String confirmation) {}
+    public record Expansion(List<String> groups, Set<String> added, int members, int keys, String confirmation,
+                            Map<String,List<String>> addedByProtocol, List<String> upgradeHosts,
+                            List<String> reviewHosts) {}
+
+    private java.util.function.Function<String,List<String>> legacyHosts = ignored -> List.of();
+    public void inspectLegacyHosts(java.util.function.Function<String,List<String>> observe) {
+        legacyHosts = observe;
+    }
 
     public Expansion expansion(Map<String,Object> input) {
-        return withConsumption(() -> {
+        return withPolicy(() -> {
             var state = read();
             var d = definitions.routing();
             version(input, d.revision());
             var id = text(input.get("id"));
             var previous = d.apiProviders().get(id);
             if (previous == null) throw new Failure(404, "unknown_definition");
-            var mapping = new TreeMap<>(ApiProviderConfig.mapping(input));
-            if (!mapping.entrySet().containsAll(previous.modelMapping().entrySet())) throw new Failure(409, "append_only");
-            var added = new TreeSet<>(mapping.keySet());
-            added.removeAll(previous.modelMapping().keySet());
-            var makers = new HashSet<String>();
-            for (String model : added) {
-                var actual = d.actualModels().get(model);
-                if (actual == null) throw invalid("model");
-                makers.add(actual.modelProvider());
-            }
+            var data = new HashMap<>(input);
+            data.remove("confirmation");
+            var next = SupplyDefinitions.proposal(d,id,data);
+            var added = new TreeSet<String>();
+            var additions = new TreeMap<String,List<String>>();
+            var signature = new TreeMap<String,Object>();
+            next.protocols().forEach((protocol, route) -> {
+                var prior = previous.protocols().get(protocol);
+                var ids = new TreeSet<>(route.modelMapping().keySet());
+                if (prior != null) ids.removeAll(prior.modelMapping().keySet());
+                if (!ids.isEmpty()) {
+                    additions.put(protocol,List.copyOf(ids));
+                    added.addAll(ids);
+                }
+                signature.put(protocol,List.of(route.addressMode(),route.hostAddress() ? "" : route.endpoint().toASCIIString(),
+                        route.authentication(),new TreeMap<>(route.modelMapping())));
+            });
             var groups = new TreeMap<String,String>();
+            var makers = new HashMap<String,Set<String>>();
             if (!added.isEmpty()) state.policy.groups().forEach((groupId, group) -> {
                 var grant = group.channels().get(id);
-                if (grant != null && grant.scope().equals("all")) groups.put(groupId, group.name());
+                if (grant == null) return;
+                for (var model : added) if (grant.includes(model)
+                        && (!d.actualModels().get(model).video() || grant.videoEnabled())) {
+                    groups.put(groupId,group.name());
+                    makers.computeIfAbsent(groupId, ignored -> new HashSet<>()).add(d.actualModels().get(model).modelProvider());
+                }
             });
-            var members = new HashSet<String>();
-            state.policy.members().forEach((owner, group) -> {
-                if (groups.containsKey(group)) members.add(owner);
-            });
+            int members = (int) state.policy.members().values().stream().filter(groups::containsKey).count();
             int keys = 0;
-            for (var credential : state.keys.values())
-                if (members.contains(credential.owner) && makers.stream().anyMatch(maker ->
+            for (var credential : state.keys.values()) {
+                var affected = makers.get(state.policy.members().get(credential.owner));
+                if (affected != null && affected.stream().anyMatch(maker ->
                         id.equals(credential.key.assignments.get(maker)))) keys++;
-            var confirmation = hash(JSON.toJson(List.of(state.revision, d.revision(), id, mapping)));
-            return new Expansion(List.copyOf(groups.values()), added, members.size(), keys, confirmation);
+            }
+            var reviews = new TreeSet<String>();
+            if (additions.containsKey(ApiProviderConfig.MESSAGES) || additions.containsKey(ApiProviderConfig.RESPONSES))
+                for (var approval : state.remote.approvals)
+                    if (approval.definitionId.equals(id)) reviews.add(approval.hostKey);
+            var upgrade = next.shared() && !previous.shared() ? legacyHosts.apply(id) : List.<String>of();
+            var confirmation = hash(JSON.toJson(List.of(state.revision, state.remote.revision, d.revision(), id, signature)));
+            return new Expansion(List.copyOf(groups.values()), added, members, keys, confirmation,
+                    additions, upgrade, List.copyOf(reviews));
         });
     }
 
@@ -814,7 +837,10 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             var impact = expansion(input);
             var data = new HashMap<>(input);
             var confirmation = data.remove("confirmation");
-            if ((!impact.groups.isEmpty() || confirmation != null) && !impact.confirmation.equals(confirmation))
+            if (!impact.upgradeHosts.isEmpty()) throw new Failure(409, "host_upgrade_required");
+            boolean newProtocol = !definitions.read().apiProviders().get(input.get("id")).protocols()
+                    .keySet().containsAll(impact.addedByProtocol.keySet());
+            if ((newProtocol || !impact.groups.isEmpty() || confirmation != null) && !impact.confirmation.equals(confirmation))
                 throw new Failure(409, "revision_conflict");
             return definitions.change(SupplyDefinitions.Kind.CHANNEL, data);
         });
@@ -955,31 +981,59 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     }
 
     private ChannelReview review(Map<String, Object> input) {
-        if (!(input.get("review") instanceof Map<?, ?> m)) throw invalid("review");
-        fields(m, "definitionId", "definitionRevision", "addressMode", "authentication",
-                "modelMapping", "endpointDigest", "fingerprint");
-        if (!(m.get("definitionRevision") instanceof Long revision)) throw invalid("review");
-        var r = new ChannelReview(text(m.get("definitionId")), revision, text(m.get("addressMode")),
-                text(m.get("endpointDigest")), text(m.get("authentication")), ApiProviderConfig.mapping(m),
-                text(m.get("fingerprint")));
-        validateReview(text(input.get("definitionId")), r);
-        return r;
+        if (!(input.get("review") instanceof Map<?, ?> m) || !(m.get("definitionRevision") instanceof Long revision))
+            throw invalid("review");
+        var id = text(m.get("definitionId"));
+        var fingerprint = text(m.get("fingerprint"));
+        ChannelReview review;
+        if (m.containsKey("protocols")) {
+            fields(m, "definitionId", "definitionRevision", "protocols", "fingerprint");
+            if (!(m.get("protocols") instanceof Map<?,?> protocols)) throw invalid("review");
+            var routes = new TreeMap<String,ChannelReview.Evidence>();
+            protocols.forEach((name, value) -> {
+                if (!(value instanceof Map<?,?> spec)) throw invalid("review");
+                fields(spec,"addressMode","endpointDigest","authentication","modelMapping");
+                routes.put(text(name),new ChannelReview.Evidence(text(spec.get("addressMode")),
+                        text(spec.get("endpointDigest")),text(spec.get("authentication")),ApiProviderConfig.mapping(spec)));
+            });
+            review = new ChannelReview(id, revision, null, null, null, null, fingerprint, routes);
+        } else {
+            fields(m, "definitionId", "definitionRevision", "addressMode", "authentication",
+                    "modelMapping", "endpointDigest", "fingerprint");
+            review = new ChannelReview(id,revision,text(m.get("addressMode")),text(m.get("endpointDigest")),
+                    text(m.get("authentication")),ApiProviderConfig.mapping(m),fingerprint,null);
+        }
+        validateReview(text(input.get("definitionId")), review);
+        return review;
     }
 
-    private void validateReview(String id, ChannelReview r) {
+    private void validateReview(String id, ChannelReview review) {
         var target = definitions.routing().apiProviders().get(id);
-        if (!id.equals(r.definitionId()) || target == null || target.video() || !r.endpointDigest().matches("[a-f0-9]{64}")
-                || !r.addressMode().equals(target.addressMode()) || !r.authentication().equals(target.authentication())
-                || target.endpoint() != null && !r.endpointDigest().equals(ChannelReview.endpointDigest(java.net.URI.create(target.endpoint())))
-                || !compatible(target, r.definitionRevision(), r.modelMapping())
-                || !ChannelReview.fingerprint(target.protocol(), id, r.definitionRevision(), r.addressMode(), r.endpointDigest(),
-                        r.authentication(), r.modelMapping()).equals(r.fingerprint()))
+        if (!id.equals(review.definitionId()) || target == null || target.textRoutes() == 0
+                || review.routes().containsKey(ApiProviderConfig.VIDEO) || !compatible(target, review)
+                || !ChannelReview.fingerprint(id,review.definitionRevision(),review.routes()).equals(review.fingerprint()))
             throw new Failure(409, "invalid_review");
     }
 
-    private static boolean compatible(SupplyDefinitions.ApiProvider target, long revision, Map<String, String> mapping) {
-        return revision > 0 && (revision == target.definitionRevision() ? mapping.equals(target.modelMapping())
-                : revision < target.definitionRevision() && target.modelMapping().entrySet().containsAll(mapping.entrySet()));
+    // Older adopted snapshots can continue serving exactly what was reviewed.
+    private static boolean compatible(SupplyDefinitions.ApiProvider target, ChannelReview review) {
+        if (review.definitionRevision() <= 0 || review.definitionRevision() > target.definitionRevision()) return false;
+        boolean latest = review.definitionRevision() == target.definitionRevision();
+        var routes = review.routes();
+        // Files and remote approvals can adopt the complete text portion of a mixed template.
+        int expected = routes.containsKey(ApiProviderConfig.VIDEO) ? target.protocols().size() : target.textRoutes();
+        if (latest && routes.size() != expected) return false;
+        for (var entry : routes.entrySet()) {
+            var route = target.protocols().get(entry.getKey());
+            var e = entry.getValue();
+            if (route == null || !e.addressMode().equals(route.addressMode())
+                    || !e.authentication().equals(route.authentication())
+                    || !e.endpointDigest().matches("[a-f0-9]{64}")
+                    || !route.hostAddress() && !ChannelReview.endpointDigest(route.endpoint()).equals(e.endpointDigest())
+                    || e.modelMapping().isEmpty() || latest && !route.modelMapping().equals(e.modelMapping())
+                    || !route.modelMapping().entrySet().containsAll(e.modelMapping().entrySet())) return false;
+        }
+        return true;
     }
 
     public Approvals approvals() { return read().remote; }
@@ -1059,18 +1113,24 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         SupplyDefinitions.ApiProvider target;
         try { target = definitions.routing().apiProviders().get(c.definitionId); }
         catch (Failure unavailable) { return false; }
-        return target != null && target.protocol().equals(c.protocol())
-                && target.authentication().equals(upstream.authenticationMode())
-                && (target.addressMode().equals("host") || c.endpoint.toASCIIString().equals(target.endpoint()))
-                && c.review.addressMode().equals(target.addressMode())
-                && compatible(target, c.definitionRevision, c.modelMapping);
+        if (target == null) return false;
+        if (!c.protocols.keySet().equals(Set.of(ApiProviderConfig.VIDEO))) return compatible(target, c.review);
+        // Video-only snapshots predate protocol maps and never have remote approvals.
+        if (!target.hasVideo()) return false;
+        var route = c.single();
+        var video = target.protocols().get(ApiProviderConfig.VIDEO);
+        return c.definitionRevision <= target.definitionRevision() && video.sameTarget(route)
+                && video.modelMapping().entrySet().containsAll(route.modelMapping().entrySet())
+                && (c.definitionRevision < target.definitionRevision() || video.modelMapping().equals(route.modelMapping()));
     }
 
     @Override public String property() { return PROPERTY; }
 
-    private record Route(String value, long version, Set<String> models, Approval approval,
-                         String videoHost, String videoInstance)
-            implements TaskRpcStreamService.Grant {}
+    private record Route(String value, long version, Map<String,Set<String>> scope, Approval approval,
+                         boolean legacy, String videoHost, String videoInstance)
+            implements TaskRpcStreamService.Grant {
+        boolean supports(String protocol, String model) { return scope.getOrDefault(protocol, Set.of()).contains(model); }
+    }
 
     @Override public TaskRpcStreamService.Grant qualify(boolean local, String providerUser, Map<String, String> facts) {
         var index = current;
@@ -1079,26 +1139,61 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         try {
             var target = definitions.routing().apiProviders().get(id);
             long version = Long.parseLong(facts.get("llm.definitionRevision"));
-            if (target == null || version <= 0 || version > target.definitionRevision() || target.video() && !local)
+            if (target == null || version <= 0 || version > target.definitionRevision() || !local && target.textRoutes() == 0)
                 return null;
+            var fingerprint = text(facts.get(ChannelReview.PROPERTY));
             Approval approval = null;
             if (!local) {
                 approval = index.providers.get(List.of(providerUser, text(facts.get("llm.hostKey")),
                         text(facts.get("llm.apiProvider"))));
-                if (approval == null || !approval.definitionId.equals(id))
+                if (approval == null || !approval.definitionId.equals(id) || approval.review == null
+                        || version != approval.review.definitionRevision() || !fingerprint.equals(approval.review.fingerprint()))
                     return null;
             }
-            var models = MessagesProvider.advertisedModels(facts);
-            String fingerprint = facts.get(ChannelReview.PROPERTY);
-            if (fingerprint == null || !target.modelMapping().keySet().containsAll(models)
-                    || fingerprint.startsWith("v2:") != ApiProviderConfig.RESPONSES.equals(target.protocol())) return null;
-            if (!local && (approval.review == null || version != approval.review.definitionRevision()
-                    || !fingerprint.equals(approval.review.fingerprint())
-                    || !approval.review.modelMapping().keySet().containsAll(models))) return null;
-            return new Route(id, version, Set.copyOf(models), approval,
-                    target.video() ? text(facts.get("llm.hostKey")) : null,
-                    target.video() ? text(facts.get("llm.providerId")) : null);
+            var models = Set.copyOf(MessagesProvider.advertisedModels(facts.get("chat.models")));
+            var scope = new HashMap<String,Set<String>>();
+            addScope(facts,scope,ApiProviderConfig.MESSAGES,ApiProviderConfig.MESSAGES_MODELS);
+            addScope(facts,scope,ApiProviderConfig.RESPONSES,ApiProviderConfig.RESPONSES_MODELS);
+            // Video model IDs are disjoint from text IDs. Only an installed local video
+            // Handler may qualify through this branch, including after a template expands.
+            boolean video = local && scope.isEmpty() && target.hasVideo() && target.videoMapping().keySet().containsAll(models);
+            boolean legacy = scope.isEmpty() && !video;
+            if (video) {
+                scope.put(ApiProviderConfig.VIDEO, models);
+            } else if (legacy) {
+                if (target.shared()) return null;
+                scope.put(target.protocols().keySet().iterator().next(), models);
+            } else if (!models.equals(scope.values().stream().flatMap(Set::stream)
+                    .collect(java.util.stream.Collectors.toSet()))) return null;
+            if (fingerprint.startsWith("v3:")) {
+                if (!target.shared()) return null;
+            } else {
+                var only = fingerprint.startsWith("v2:") ? ApiProviderConfig.RESPONSES
+                        : video ? ApiProviderConfig.VIDEO : ApiProviderConfig.MESSAGES;
+                if (!scope.keySet().equals(Set.of(only))) return null;
+                // Only one adopted route uses a legacy fingerprint. A text-only file
+                // can omit Seedance, but cannot omit another current text route.
+                if (version == target.definitionRevision() && (video ? target.shared() : target.textRoutes() != 1))
+                    return null;
+            }
+            var reviewed = approval == null ? null : approval.review.routes();
+            for (var entry : scope.entrySet()) {
+                var route = target.protocols().get(entry.getKey());
+                if (route == null || !route.modelMapping().keySet().containsAll(entry.getValue())) return null;
+                if (reviewed != null) {
+                    var permitted = reviewed.get(entry.getKey());
+                    if (permitted == null || !permitted.modelMapping().keySet().containsAll(entry.getValue())) return null;
+                }
+            }
+            return new Route(id, version, Map.copyOf(scope), approval, legacy,
+                    video ? text(facts.get("llm.hostKey")) : null,
+                    video ? text(facts.get("llm.providerId")) : null);
         } catch (Failure | IllegalArgumentException invalid) { return null; }
+    }
+
+    private static void addScope(Map<String,String> facts, Map<String,Set<String>> scope, String protocol, String field) {
+        if (facts.containsKey(field))
+            scope.put(protocol, Set.copyOf(MessagesProvider.advertisedModels(facts.get(field))));
     }
 
     /** The grant is signed off by the qualified built-in route, not by the upstream response. */
@@ -1108,7 +1203,7 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         return new TaskRpcStreamService.Guard() {
             @Override public boolean accepts(TaskRpcStreamService.Grant grant) {
                 return grant instanceof Route r && host.equals(r.videoHost) && r.videoInstance != null
-                        && instances.contains(r.videoInstance) && channel.equals(r.value) && r.models.contains(model)
+                        && instances.contains(r.videoInstance) && channel.equals(r.value) && r.supports(ApiProviderConfig.VIDEO,model)
                         && live.test(r.videoInstance) && (creation == null || creation.accepts(r));
             }
             @Override public void delivered(TaskRpcStreamService.Grant grant) {
@@ -1120,7 +1215,8 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
     public final class Selection implements TaskRpcStreamService.Guard {
         private final String owner, model;
         public final PersonalKey key;
-        public final String maker, channel, channelName;
+        public final String maker, channel, channelName, protocol;
+        public final boolean shared;
         private volatile Route actual;
         private KeySpend held;
         private final boolean bearer;
@@ -1130,7 +1226,12 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         }
 
         public Selection(String owner, Scope scope, String model, boolean bearer) {
+            this(owner,scope,model,bearer,ApiProviderConfig.MESSAGES);
+        }
+
+        public Selection(String owner, Scope scope, String model, boolean bearer, String protocol) {
             this.bearer = bearer;
+            this.protocol = protocol;
             this.owner = owner;
             this.model = model;
             key = scope.key;
@@ -1138,15 +1239,20 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
             channel = scope.channel(model);
             if (channel == null) throw new Failure(403, "channel_denied");
             // Capture the already-authorized label alongside the ID. Later edits do not relabel past calls.
-            channelName = scope.directory().apiProviders().get(channel).displayName();
+            var target = scope.directory().apiProviders().get(channel);
+            if (!target.supports(protocol,model)) throw new Failure(403, "protocol_mismatch");
+            shared = target.shared();
+            channelName = target.displayName();
         }
 
         private ModelGroups.Group authorized(Snapshot index) {
             var credential = index.state.keys.get(key.keyId);
-            if (credential == null || !owner.equals(credential.owner)) return null;
+            if (credential == null || !owner.equals(credential.owner) || !credential.key.enabled || expired(credential.key)
+                    || bearer && credential.key.secretRevision != key.secretRevision) return null;
             var fresh = new Scope(credential.key,
                     index.state.policy.forUser(owner), definitions.catalog());
-            return channel.equals(fresh.channel(model)) ? fresh.group : null;
+            return channel.equals(fresh.channel(model))
+                    && fresh.directory().apiProviders().get(channel).supports(protocol,model) ? fresh.group : null;
         }
 
         /** A slow client may still be uploading the body at revocation time. */
@@ -1196,10 +1302,11 @@ public final class Consumption implements ProjectEnrollment, ApplicationKey, Tas
         }
 
         @Override public boolean accepts(TaskRpcStreamService.Grant grant) {
-            if (!(grant instanceof Route r) || channel != null && !channel.equals(r.value) || !r.models.contains(model)) return false;
+            if (!(grant instanceof Route r) || !channel.equals(r.value) || !r.supports(protocol,model)) return false;
             var index = current;
             try {
-                if (index == null || authorized(index) == null) return false;
+                if (index == null || authorized(index) == null
+                        || r.legacy && definitions.routing().apiProviders().get(channel).shared()) return false;
             } catch (Failure unavailable) { return false; }
             var a = r.approval;
             // Object identity fences a removed approval even if an identical tuple is re-added later.

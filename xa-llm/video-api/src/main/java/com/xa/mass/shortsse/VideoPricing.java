@@ -29,9 +29,9 @@ public final class VideoPricing {
     static Catalogue catalogue(com.xa.mass.worker.javase.SupplyDefinitions.Directory d) {
         var channels=new java.util.TreeMap<String,Map<String,Tariff>>();
         d.apiProviders().forEach((id,channel)->{
-            if (!channel.video()) return;
+            if (!channel.hasVideo()) return;
             var entries=new java.util.TreeMap<String,Tariff>();
-            channel.modelMapping().forEach((actual,upstream)->{
+            channel.videoMapping().forEach((actual,upstream)->{
                 if (!priced(actual,upstream)) return;
                 var card=CARDS.get(upstream);
                 entries.put(actual,new Tariff(upstream,card.low,card.full,card.ultra,channel.supportsVideoDraft(actual)));

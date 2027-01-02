@@ -4,6 +4,7 @@ import com.xa.mass.server.api.ApiTags;
 import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.worker.javase.Consumption;
+import com.xa.mass.worker.javase.ApiProviderConfig;
 import com.xa.mass.worker.javase.ModelGroups;
 import com.xa.mass.worker.javase.Consumption.*;
 import com.xa.mass.server.api.AccessKeyFilter;
@@ -87,18 +88,20 @@ public final class ConsumptionController {
     @Capability("chat.use")
     @GetMapping("/consumption")
     @Operation(summary = "Read own group, channel multipliers and eligible model prices",
-            description = "Messages point prices per million tokens. Video uses /usage/videos/quote. Source currency is informational. Final prices use admission-time terms. Requires chat.use and chat Project.")
+            description = "Text protocol prices per million tokens. Video uses /usage/videos/quote. Source currency is informational. Final prices use admission-time terms. Requires chat.use and chat Project.")
     @ApiResponse(responseCode = "200", description = "Success")
     public Offers channels(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) {
         SupplyController.consumer(caller, request, response);
         var access = enabled().access(caller.userId());
         var prices = new TreeMap<String,UsagePricing.Price>();
-        // Messages has one four-token tariff. Video requires actual request parameters.
-        for (var channel:access.channels().values()) {
-            if (channel.videoDeleteSupported()!=null) continue;
-            channel.models().forEach((model,maker) ->
-                    prices.computeIfAbsent(model, id -> reference.price(maker, id)));
+        // A single channel can price text tokens and quote video generation separately.
+        for (var channel : access.channels().values()) {
+            channel.modelsByProtocol().forEach((protocol, models) -> {
+                if (!ApiProviderConfig.VIDEO.equals(protocol))
+                    for (var model : models)
+                        prices.computeIfAbsent(model, id -> reference.price(channel.models().get(id), id));
+            });
         }
         return new Offers(access, prices);
     }

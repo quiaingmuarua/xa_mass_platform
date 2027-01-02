@@ -11,9 +11,9 @@ import static org.assertj.core.api.Assertions.*;
 class SeedanceProtocolTest {
     private static final String DRAFT_MODEL = "doubao-seedance-2-5-260628";
     private static ApiProvider provider(String prefix, String upstream) {
-        return new ApiProvider("Video", "fixed",
-                "https://video.example.org" + prefix + "/api/v3/contents/generations/tasks",
-                "bearer", Map.of("real", upstream), 1, "seedance");
+        return new ApiProvider("Video", Map.of("seedance", new com.xa.mass.worker.javase.ApiProviderConfig.Route(
+                "fixed", java.net.URI.create("https://video.example.org" + prefix + "/api/v3/contents/generations/tasks"),
+                "bearer", Map.of("real", upstream))), 1);
     }
 
     private SeedanceProtocol.Input read(String raw) {

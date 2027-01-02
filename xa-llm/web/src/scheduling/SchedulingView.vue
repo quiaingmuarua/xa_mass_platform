@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { textDimensions } from "../shared/protocols";
 import { computed } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { Clock, VideoPause, CircleCheck } from "@element-plus/icons-vue";
@@ -6,6 +7,7 @@ import {
   clock,
   deliverySource,
   modelBuckets,
+  parseModels,
   targetText,
   type Configuration,
   type Observation
@@ -45,6 +47,16 @@ const stock = computed(() => {
       )
     : undefined;
 });
+const protocolReady = computed(() =>
+  textDimensions.flatMap(({ name, dimension }) => {
+    const visible = buckets.value.filter((b) =>
+      parseModels(b.dimensions[dimension]).includes(model.value.modelId)
+    );
+    return visible.length
+      ? [name + " " + visible.reduce((n, b) => n + b.readyEntries, 0)]
+      : [];
+  })
+);
 const candidates = computed(() => {
   if (!props.canViewDimensions) return pool.value?.samples;
   const keys = new Set(buckets.value.map((b) => b.bucketKey));
@@ -135,6 +147,10 @@ function choose(event: Event) {
           ? "观测已截断，仅汇总返回的 Bucket 和样本。"
           : "明细已截断，库存取全池汇总。"
       }}</span>
+    </p>
+    <p v-if="protocolReady.length" class="llm-foot">
+      已观测的协议维度覆盖 Ready 候选 ·
+      {{ protocolReady.join(" · ") }}。同一候选可重复覆盖，实际执行还需匹配授权渠道。
     </p>
     <div class="llm-metrics compact">
       <div>

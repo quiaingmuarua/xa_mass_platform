@@ -1,3 +1,4 @@
+import { modelIds } from "../supply/summary";
 import { shallowRef, type ShallowRef } from "vue";
 import type { Choices, PersonalKey } from "../consumption/keys";
 import {
@@ -136,29 +137,35 @@ export function createGroupAccess(
     const dir = data.value.directory;
     const result: Choices = Object.create(null);
     if (!group?.enabled) return result;
-    for (const { channel: id, models, multiplier } of grants(group, dir).filter(
-      (g) => !g.stopped
-    )) {
+    for (const { channel: id, active: models, multiplier } of grants(group, dir)) {
       const channel = dir.apiProviders[id];
       if (!channel) continue;
+      const choices = Object.create(null);
+      const available = new Set(modelIds(channel));
+      const routes = channel.protocols ?? {
+        [channel.protocol ?? "anthropic_messages"]: channel
+      };
       for (const model of models) {
         const maker = dir.actualModels[model]?.modelProvider;
-        if (!maker || !Object.hasOwn(channel.modelMapping, model)) continue;
+        if (!maker || !available.has(model)) continue;
+        for (const [name, route] of Object.entries(routes))
+          if (Object.hasOwn(route.modelMapping, model))
+            (choices[name] ??= []).push(model);
         (result[id] ??= {
           displayName: channel.displayName,
-          protocol: channel.protocol,
-          ...(channel.protocol === "seedance"
-            ? { videoDeleteSupported: !singleVideoLookup(channel.endpoint) }
-            : {}),
+          modelsByProtocol: choices,
           multiplier,
           models: Object.create(null)
         }).models[model] = maker;
-        if (
-          channel.protocol === "seedance" &&
-          singleVideoLookup(channel.endpoint) &&
-          channel.modelMapping[model] === "doubao-seedance-2-5-260628"
-        )
-          (result[id].videoDraftModels ??= []).push(model);
+        const video = routes.seedance;
+        if (video?.modelMapping[model]) {
+          result[id].videoDeleteSupported = !singleVideoLookup(video.endpoint);
+          if (
+            singleVideoLookup(video.endpoint) &&
+            video.modelMapping[model] === "doubao-seedance-2-5-260628"
+          )
+            (result[id].videoDraftModels ??= []).push(model);
+        }
       }
     }
     return result;

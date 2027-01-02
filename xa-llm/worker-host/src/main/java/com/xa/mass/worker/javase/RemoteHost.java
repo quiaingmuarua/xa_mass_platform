@@ -149,7 +149,7 @@ final class RemoteHost implements AutoCloseable {
         String state = InstanceChange.state(file.enabled(id), count, p.maxParallel(),
                 live != null && live.retiring, live != null && live.thread.isAlive() && !live.failed);
         return new RemoteInstance(p.apiProvider(), p.authentication(), p.usageType(), p.models(), p.maxParallel(),
-                p.credentialConfigured(), file.enabled(id), state, count, live == null ? 0 : live.drain.active(), file.restriction(id));
+                p.credentialConfigured(), file.enabled(id), state, count, live == null ? 0 : live.drain.active(), file.restriction(id), p.modelsByProtocol());
     }
 
     private Reply reply(Map<String, SupplySummary.SupplyChannel> channels, Map<String, RemoteInstance> instances,

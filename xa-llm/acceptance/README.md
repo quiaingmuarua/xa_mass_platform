@@ -76,6 +76,27 @@ receives a near-8-MiB synthetic Base64 field to check private delivery and rejec
 the encoded request size, not the supplier's image decoder. It never needs
 external credentials.
 
+The ordinary isolated fixture resolves `ark.cn-beijing.volces.com` to the
+local TLS supplier inside a network namespace without external routes.
+One channel follows the [Ark text API examples](https://console.volcengine.com/ark/region:cn-beijing/docs/choose-api)
+and [video API examples](https://console.volcengine.com/ark/region:cn-beijing/docs/video-generation-tutorial).
+All upstream credentials are generated for the test.
+
+| Upstream path | Only accepted credential | Model mapping |
+| --- | --- | --- |
+| `/api/compatible/v1/messages` | Text account in `x-api-key` | `lab-text` → `native-m` |
+| `/api/v3/responses` | Same text account in `Authorization: Bearer` | `lab-text` → `native-r` |
+| `/api/v3/contents/generations/tasks` | Original video account in `Authorization: Bearer` | Includes `lab-video` → `doubao-seedance-2-5-260628` |
+
+Reject duplicate or mixed authentication headers. Compare the observed
+text requests with both Usage receipts for the same personal Key and
+Worker while video is paused. Check text prices separately from video
+quotes. After restart, verify video lookup and deletion against the original
+accounts. The same path on a relay cannot cancel queued tasks. Video
+operations must leave the two text rows and zero observation-mode debit
+unchanged. This tests routing with synthetic models and grants. Live and
+scale modes retain their own topology.
+
 For a separate controlled study add `--scale 100 --accounts 1 --stock 112
 --submitters 2 --rate 4` or `--scale 1000 --accounts 10 --stock 112
 --submitters 4 --rate 16`. The script creates 100 chat replicas, one video
@@ -1186,14 +1207,37 @@ Check all twelve connections and Redis privacy. The Chat Provider artifact
 retains `simulator.json`. Keep the HTTPS quota fixture above as a separate
 control. This run makes no claims about real Magpie or paid accounts.
 
+### Shared text capacity
+
+From the repository root use Java 21, a test Redis URL in `XA_MASS_REDIS_URL`
+and PostgreSQL 17 binaries in `XA_TEST_PG_BIN`. Run
+`./gradlew :server_boot_jvm:sharedTextWorkersTest` for the ordinary
+[Runtime Boundary](../../doc/testing/proof-registry.md#runtime_boundary)
+case. A managed Host serves a single Key and a controlled streaming HTTP
+origin. Observe the same Worker across both protocols, active exclusion,
+cancellation, failure and the mixed-instance model restrictions.
+
+For the independent experiment append `-PxaLlmTextCapacity=100`. It holds
+100 Messages, 100 Responses, then 50/50 and 80/20 mixed waves. Verify
+the same 100 distinct identities and simultaneous upstream calls each
+time. Test-only admission and refill budgets allow request 101 to submit.
+Require a real unbound wait in the unchanged five-second window, no extra
+origin execution and no extra debit. Inspect the JUnit output in
+`server_boot_jvm/build/test-results/sharedTextWorkersTest`. The binding
+deadline and Item expiry can race. An early HTTP limit or an upstream
+error cannot serve as capacity evidence. This run measures resource
+exclusion, without making a throughput claim.
+
 ### Consumer repair
 
 [Provisioning](repair_task.py) starts one candidate Runtime, private Redis
 and two independent copies of the same SDK-built Host. The fixture enables
 personal consumption and affinity with a 60-second execution lease. Binding
-still has a five-second deadline. Each Host offers one Messages seat on X
-(p1), one on Y (p2) and a Responses seat (p3) for the same actual model. One member with two personal keys moves from X to Y for truncation
-and JSON, then back to X. After the origin verifies the original key's
+still has a five-second deadline. Each Host offers one shared Messages and Responses Worker on X
+(p1) and one Messages-only Worker on Y (p2) for the same actual model.
+X also defines a video mapping. The two external Hosts adopt and
+approve only the two text routes. The member uses one Key for both text protocols on X. A second Key selects Y.
+Move the member to the restricted group for truncation and JSON, then back to X. After the origin verifies the original key's
 JSON request reached Y, hold that response through the final X turn.
 Only already delivered work continues on Y. Check its completion and Usage
 before accepting the verdict.
@@ -1201,8 +1245,8 @@ before accepting the verdict.
 A [parked Task](../../kernel_pacer_jvm/doc/dispatch/assignment-dispatch-scheduling.md#candidate-generation-boundary)
 creates no refill demand. Waiting for all seats after the last request exits
 can therefore stall indefinitely. The in-flight JSON call keeps the Task
-active. The shared watermark is five, matching the two X seats, the
-other Y seat and both Responses seats when X is idle. Before both the parallel hold and final return,
+active. The shared watermark is three, matching the two X seats and the
+other Y seat when X is idle. Before both the parallel hold and final return,
 require exactly those identities ready together in one observation. A
 permanent shortage could recycle an idle X candidate before selection.
 During deliberate contention, check the seat needed next. No observation
@@ -1246,9 +1290,10 @@ Hosts between phases can leave the old candidates occupying the entire
 shared pool until reclamation. That experiment cannot establish the new
 protocol's behavior.
 
-After the seven Messages, authorize a second protocol for the same member.
-Reject both crossed Keys before submission. Verify that Messages discovery
-does not expose the Responses-only Key's models. On an independent copy
+After the seven Messages, reject a Responses call on Y before submission.
+Use the same X Key, Host credentials and recorded Worker IDs for Codex.
+Require the protocol-specific upstream model even where both routes
+map the same actual model. On an independent copy
 of the broken project, the [scripted model](java/src/main/java/com/xa/mass/llm/check/CodexTask.java)
 first ends immediately after a complete `apply_patch` item. Require one
 origin call, a failed CLI and no edit. The successful session then requires
@@ -1266,7 +1311,8 @@ the CLI's raw events nor private work files belong in artifacts.
 
 The independent Release consumer runs one native Responses stream alongside
 its SDK checks. Withhold the terminal until the consumer reads text through
-the HTTPS ingress. Both receipts are required by the release verifier. No live
+the HTTPS ingress. The release verifier requires the Responses receipt
+to confirm that the same Worker served both protocols (`sameKeyAndWorkers`). No live
 provider account, credential or model-quality conclusion is involved.
 
 ### Protocol and deployment receipts

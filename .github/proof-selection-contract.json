@@ -303,7 +303,7 @@
     },
     {
       "path": "xa-llm/deployment/runtime.yaml",
-      "lanes": ["chat_provider", "runtime_distribution"],
+      "lanes": ["chat_provider", "runtime_boundary", "runtime_distribution"],
       "reason": "The consumer Runtime packages the model overlay and the Host proof exercises it."
     },
     {
@@ -390,6 +390,11 @@
       "path": "xa-llm/worker-host/packaging/chat_host_release.py",
       "lanes": ["chat_provider", "product_coexistence", "runtime_distribution"],
       "reason": "The standalone Host producer preserves its distribution and candidate consumers."
+    },
+    {
+      "path": "server_boot_jvm/src/test/java/com/xa/mass/serverboot/SharedTextWorkersTest.java",
+      "lanes": ["runtime_boundary"],
+      "reason": "One installed Worker exercises both native protocols and exact pair isolation."
     },
     {
       "path": "scenarios/short-sse-jvm/src/test/python/acceptance.py",

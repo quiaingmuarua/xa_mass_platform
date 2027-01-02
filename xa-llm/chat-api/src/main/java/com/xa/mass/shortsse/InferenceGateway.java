@@ -101,12 +101,13 @@ final class InferenceGateway {
                 }
                 // Only retain names that resolved in the request catalog, never arbitrary input.
                 if (call != null) call.requestedModel = model;
-                String denial = ClientModels.denial(resource, scope, output.responses ? ApiProviderConfig.RESPONSES : ApiProviderConfig.MESSAGES);
+                String protocol = output.responses ? ApiProviderConfig.RESPONSES : ApiProviderConfig.MESSAGES;
+                String denial = ClientModels.denial(resource, scope, protocol);
                 if (denial != null) {
                     output.deny(denial);
                     return;
                 }
-                assignment = channel.consumption.new Selection(caller.userId(), scope, resource.modelId(), !playground);
+                assignment = channel.consumption.new Selection(caller.userId(), scope, resource.modelId(), !playground, protocol);
                 if (playground &&
                         !Collections.list(request.getHeaders("X-XA-Expected-Channel")).equals(List.of(assignment.channel))) {
                     output.deny("channel_changed");
@@ -146,7 +147,7 @@ final class InferenceGateway {
                 String affinity = caller.identityKey() + "|" + assignment.key.keyId() + "|" + assignment.channel;
                 var selection = preferences.select(resource, affinity, request, output.responses);
                 var item = new TaskItemRequest(UUID.randomUUID().toString(), ChatChannel.EVENT, Map.of(),
-                    null, 5_000L, resource.selector(selection.preferred(), assignment.channel));
+                    null, 5_000L, resource.selector(selection.preferred(), assignment.channel, assignment.shared ? assignment.protocol : null));
                 try (var use = channel.acquire()) {
                     var execution = executions.submit(channel.service, ChatChannel.PROJECT, caller, UUID.randomUUID(),
                             use.taskId(), item, () -> admission.transfer(input, assignment),

@@ -28,7 +28,7 @@ record BuiltInHostConfig(SupplySummary supply, Map<String, ProviderConfig> provi
             for (var entry : declarations.entrySet()) {
                 String id = text(entry.getKey());
                 if (!(entry.getValue() instanceof Map<?, ?> p)) throw invalid("providers");
-                fields(p, "apiProvider", "usageType", "endpoint", "models", "maxParallel", "apiKeyFile", "authentication", "quota");
+                fields(p, "apiProvider", "usageType", "endpoint", "models", "modelsByProtocol", "maxParallel", "apiKeyFile", "authentication", "quota");
                 var provider = ProviderConfig.read(file, host, id, p, channels, total);
                 if (Boolean.TRUE.equals(config.get("requireQualifiedChannels")) && provider.upstream().channel.review == null)
                     throw invalid("unbound channel");

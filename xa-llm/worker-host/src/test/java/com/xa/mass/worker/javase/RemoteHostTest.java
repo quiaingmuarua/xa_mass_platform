@@ -42,6 +42,34 @@ class RemoteHostTest {
                 "expectedRevision",1L,"models",List.of("pro"),"maxParallel",3L));
     }
 
+    @Test void explicitAnonymousRouteCanBeManagedWithoutActivatingTheCredentialedRoute() throws Exception {
+        var file = config(Map.of("apiProvider","relay", "enabled",false, "maxParallel",1,
+                "modelsByProtocol",Map.of("anthropic_messages",List.of("flash"))));
+        var input = Jsons.parseObject(Files.readString(file));
+        var anonymous = Map.of("addressMode","host", "endpoint","http://127.0.0.1:8080/v1/messages",
+                "authentication","none", "modelMapping",Map.of("flash","flash","pro","pro"));
+        var secured = Map.of("endpoint","https://private.example.test/responses",
+                "authentication","bearer", "modelMapping",Map.of("flash","flash"));
+        var spec = new HashMap<>(input);
+        spec.put("requireQualifiedChannels", true);
+        spec.put("apiProviders", Map.of("relay", Map.of("definitionId","direct", "definitionRevision",1,
+                "protocols",Map.of("anthropic_messages",anonymous,"openai_responses",secured))));
+        Files.writeString(file, Jsons.toJson(spec));
+        try (var host = new RemoteHost(file)) {
+            var request = change(host);
+            request.remove("maxParallel");
+            request.remove("models");
+            request.put("modelsByProtocol",Map.of("openai_responses",List.of("flash")));
+            var before = Files.readString(file);
+            assertTrue(host.handle(request).contains("invalid_configuration"));
+            assertEquals(before, Files.readString(file));
+            request.put("modelsByProtocol",Map.of("anthropic_messages",List.of("pro")));
+            assertFalse(host.handle(request).contains("error"));
+        }
+        var scope = ChatHostConfig.read(file).supply().providers().get("first").modelsByProtocol();
+        assertEquals(Map.of("anthropic_messages", List.of("pro")),scope);
+    }
+
     @Test void lostReceiptCannotRepeatAnEditOrOverruleRestart() throws Exception {
         var file = config(instance());
         Map<String,Object> request;

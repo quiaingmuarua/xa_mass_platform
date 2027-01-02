@@ -138,7 +138,7 @@ const services = computed(() => {
       domain: endpoint?.split("/")[2] ?? "",
       outdated:
         definition && definition.definitionRevision !== declaration?.definitionRevision,
-      canAdd,
+      canAdd: canAdd && !declaration?.protocols,
       canRemove: canAdd && !inUse.has(id),
       declaration,
       rows: [] as ReturnType<typeof account>[],
@@ -322,7 +322,9 @@ function toggle(key: string) {
               <Plus />添加账号
             </button>
             <button
-              v-else-if="configure && g.declaration && !g.local"
+              v-else-if="
+                configure && g.declaration && !g.declaration.protocols && !g.local
+              "
               class="llm-text add"
               @click="$emit('configure', g.h, g.id)"
             >

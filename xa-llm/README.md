@@ -244,13 +244,13 @@ unset. The gateway rejects mixed credentials.
 
 | Operation under `/api/v1/llm` with platform login | Effect |
 | --- | --- |
-| GET `/consumption` | Own group name, enabled state, eligible channels with multipliers, and `prices` by authorized actual model ID. A missing reference has revision 0 and no rates. No other groups or supply details. |
+| GET `/consumption` | Own group name, enabled state, eligible channels with per-model `modelsByProtocol` grants and multipliers, and `prices` by authorized actual model ID. A missing reference has revision 0 and no rates. No other groups or supply details. |
 | GET / POST `/keys` | List saved assignments and lost makers or issue with `name`, `assignments` (maker to channel) and the current `authorization` from `/consumption`. Issuance returns the secret once. |
 | POST `/keys/{keyId}/configure` | Send the current revision and changed fields. To change routes also send the complete assignments and current authorization. The credential and usage identity stay unchanged. |
 | POST `/keys/{keyId}/enabled` | Send `revision` and `enabled` to pause or resume. |
 | POST `/keys/{keyId}/reset` | Send `revision` to replace the secret. Save the new token immediately. |
 | POST `/keys/{keyId}/revoke` | Send the current key revision with your platform login to permanently revoke one of your keys. Returns 204. |
-| POST `/playground/messages` | Standard Messages with `X-XA-Consumption-Key-Id` identifying a key you own and `X-XA-Expected-Channel` matching the reviewed destination. The selected channel must use Messages. |
+| POST `/playground/messages` | Standard Messages with `X-XA-Consumption-Key-Id` identifying a key you own and `X-XA-Expected-Channel` matching the reviewed destination. The selected channel must offer Messages for that actual model. |
 | GET `/consumption/groups` | Managers of Project `chat` read groups, their immutable `groupIdentity`, multipliers, members, Key counts and policy and definition revisions. |
 | POST `/consumption/groups/review` | Submit both revisions and either a group draft or a user ID and group ID. Empty group ID clears membership. Check `multipliers`, `priceKeys`, authorization changes and `reconfigureKeys` before applying. |
 | POST `/consumption/groups` | Apply the identical request with the reviewed confirmation. Reload on conflict or uncertain result. |
@@ -341,10 +341,12 @@ terminal receipts for the outcome. Host-local provider details still require
 ## Codex and Responses
 
 Use one registered chat model, a personal `xllm_` Key and a group grant for a
-[native Responses channel](deployment/README.md#responses-supply). For the
-same maker, use separate Keys to select Messages and Responses concurrently.
-The model stays visible without a live Provider. Use `/v1/models`, Desktop and
-Playground only with a Messages channel.
+[native Responses channel](deployment/README.md#responses-supply). When a channel maps the model for both
+text protocols, use the same Key for Claude Code and Codex. Each Key still selects
+one channel per maker. Separate channels still need separate Keys for
+concurrent use. Supply can be offline without hiding a grant. `/v1/models`,
+Desktop and Playground expose only models with a Messages mapping on
+the selected channel. Neither client can switch protocols on failure.
 
 Set `XA_LLM_API_KEY` in the client's environment. In a private Codex home use
 the following `config.toml`, substituting the authorized model and portal.
@@ -872,7 +874,11 @@ choose **添加 API 渠道**. Choose **固定公网地址** for a public HTTPS s
 Use **核对并扩展渠道模型** to review a channel with a limited mapping.
 Account model choices reflect the current Host and channel configuration.
 The public reference cannot confirm a particular subscription's scope.
-Check the displayed protocol, actual models, their makers and
+Use the [management API](deployment/README.md#responses-supply) to
+create or extend a dual-protocol channel and change its instance scope.
+The single-protocol editor cannot overwrite those definitions. One channel
+may also expose video through a separate managed instance.
+Check the displayed protocols, actual models, their makers and
 upstream names. **保存渠道** registers the channel independently and selects
 it in the account form. Cancelling the account leaves that channel available.
 **保存账号** applies any required Host association and checks the returned
@@ -1627,12 +1633,28 @@ by at most 127 bytes in the outbound HTTP body. The Runtime still meters raw
 and alias-resolved input before private handoff. A different name reported by an upstream remains visible in the
 Playground and does not establish model equivalence.
 
-Each Provider declares a nonempty `models` array of up to 100 distinct model IDs.
-Every replica of that instance advertises the same JSON array in
-`chat.models`. The Host checks the actual request model before invoking the origin.
+One channel template can map any combination of Messages, Responses and
+[Seedance](video-api/README.md#enable-a-video-channel). Text and video
+use separate instances under that same channel ID. The video switch applies
+only to video models. Pausing generation keeps existing tasks accessible
+and leaves granted text models usable.
+
+Each text instance holds one upstream credential and one `maxParallel` budget.
+Its `modelsByProtocol` lists the actual models enabled on each native route.
+Every replica advertises the same exact pairs as JSON arrays in
+`chat.messages.models` and/or `chat.responses.models`. The Host derives
+`chat.models` from their union (at most 100 distinct actual models).
+
 [TARGET collection matching](../worker_matching_jvm/README.md#target-collection-dimensions)
-checks membership in `chat.models`. The required `apiProvider` dimension
-matches the Server-qualified channel. At startup XA LLM validates the
+requires the actual model in `chat.models` and the Server-qualified channel
+in `apiProvider`. For a multi-protocol channel a text call also requires membership in
+the requested `messagesModel` or `responsesModel` dimension. A Worker offering
+Messages for Flash and Pro and Responses for Flash can never serve
+Responses for Pro. Previously approved single-protocol Workers can continue
+using their original model dimension. A protocol expansion requires an
+upgraded Host. The Server checks the current grant and actual Worker again
+before private delivery. The Host uses the specified route and checks the
+instance scope before sending credentials. At startup XA LLM validates the
 [query binding](deployment/README.md#resource-admission) and shared refill
 target. The model library also validates queries on catalog updates.
 Discovery and configuration reads leave the RPC Task

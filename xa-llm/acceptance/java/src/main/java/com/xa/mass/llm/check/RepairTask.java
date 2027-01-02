@@ -19,7 +19,7 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 
 /** A single user, two keys selecting independent channels in the same user group, and a real edit between three Messages calls. */
 final class RepairTask {
-    static final Set<String> SEATS = Set.of("a1", "a2", "a3", "b1", "b2", "b3");
+    static final Set<String> SEATS = Set.of("a1", "a2", "b1", "b2");
     static final Set<String> Y = Set.of("a2", "b2");
     interface Pool { JsonObject read() throws Exception; }
 
@@ -59,6 +59,7 @@ final class RepairTask {
             var id = row.get("workerId").getAsString();
             require(seen.add(id) && row.get("endpointManagerId").getAsString().equals("runtime-websocket")
                     && workers.entrySet().stream().anyMatch(e -> e.getValue().equals(id)
+                    && p.has("chat.messages.models") && p.has("chat.responses.models") != Y.contains(e.getKey())
                     && provider(e.getKey()).equals(p.get("llm.hostKey").getAsString() + "/" + p.get("llm.providerId").getAsString())),
                     "worker_identity");
         }

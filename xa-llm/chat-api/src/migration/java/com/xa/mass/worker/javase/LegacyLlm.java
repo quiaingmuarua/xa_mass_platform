@@ -56,7 +56,7 @@ public final class LegacyLlm {
             directory = result.directory();
             original = result.state();
         } else {
-            directory = JSON.fromJson(new String(catalog,StandardCharsets.UTF_8),SupplyDefinitions.Directory.class);
+            directory = CatalogMigration.directory(JSON.fromJson(new String(catalog,StandardCharsets.UTF_8),com.google.gson.JsonObject.class));
             original = credentials == null ? new Consumption.State(4,0,ModelGroups.EMPTY,Map.of(),
                     new Consumption.Approvals(0,List.of())) :
                     JSON.fromJson(new String(credentials,StandardCharsets.UTF_8),Consumption.State.class);
@@ -77,7 +77,7 @@ public final class LegacyLlm {
             var group = state.policy().forUser(k.owner());
             k.key().assignments().forEach((maker,provider) -> {
                 if (group == null || !directory.apiProviders().containsKey(provider) ||
-                        directory.apiProviders().get(provider).modelMapping().keySet().stream().noneMatch(model ->
+                        directory.apiProviders().get(provider).modelIds().stream().noneMatch(model ->
                         group.covers(provider,model,directory) && directory.actualModels().get(model).modelProvider().equals(maker)))
                     throw invalid("personal key selection");
             });
@@ -100,7 +100,9 @@ public final class LegacyLlm {
             var provider = directory.apiProviders().get(channel.definitionId);
             if (provider == null || channel.definitionRevision == null ||
                     provider.definitionRevision() < channel.definitionRevision ||
-                    !provider.modelMapping().entrySet().containsAll(channel.modelMapping.entrySet()))
+                    !provider.protocols().keySet().equals(channel.protocols.keySet()) ||
+                    !provider.protocols().values().iterator().next().modelMapping().entrySet()
+                            .containsAll(channel.single().modelMapping().entrySet()))
                 throw invalid("unverified source channel");
         }
         var retired = new HashSet<String>();
@@ -127,7 +129,8 @@ public final class LegacyLlm {
                 throw invalid("instance");
             // The old Worker and InstanceRows both validate and sort this set.
             // Keep the encrypted input and its review digest byte-exact.
-            spec.put("models", models(spec.get("models")));
+            spec.put("modelsByProtocol",scope(channels.get(spec.get("apiProvider")), spec));
+            spec.remove("models");
             var config = configured(host,id,spec,channels,allocated,(String)spec.get("apiKey"));
             allocated += config.count();
             specs.put(id,Map.copyOf(spec));

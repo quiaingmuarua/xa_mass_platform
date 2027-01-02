@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { mappings, nativeName, modelIds } from "./summary";
 import { computed, ref, watch } from "vue";
 import { ElDrawer, ElMessage } from "element-plus";
 import { ArrowRight, Plus, Search } from "@element-plus/icons-vue";
@@ -52,11 +53,12 @@ const selected = computed(() =>
 );
 const current = computed(() => props.directory.apiProviders[selected.value]);
 const mappingRows = computed(() =>
-  Object.entries(current.value?.modelMapping ?? {}).map(([modelId, upstream]) => {
+  mappings(current.value).map(({ id: modelId, upstream, protocol }) => {
     const maker = props.directory.actualModels[modelId].modelProvider;
     const entry = maker ? props.directory.desktopMappings?.[maker] : undefined;
     return {
       id: modelId,
+      protocol,
       upstream,
       maker: maker ? props.directory.modelProviders[maker].displayName : undefined,
       path: maker ? "/desktop/" + maker : undefined,
@@ -69,14 +71,17 @@ const mappingRows = computed(() =>
 const rows = computed(() =>
   Object.entries(props.directory.apiProviders).filter(
     ([key, c]) =>
-      (!filter.value || c.addressMode === filter.value) &&
-      (!published.value || c.authentication === published.value) &&
+      Object.values(c.protocols ?? { single: c }).some(
+        (r) =>
+          (!filter.value || r.addressMode === filter.value) &&
+          (!published.value || r.authentication === published.value)
+      ) &&
       (!search.value ||
         [
           key,
           c.displayName,
-          ...Object.values(c.modelMapping),
-          ...Object.keys(c.modelMapping).flatMap((modelId) => [
+          ...mappings(c).map((r) => r.upstream),
+          ...modelIds(c).flatMap((modelId) => [
             modelId,
             props.directory.actualModels[modelId].displayName ?? "",
             ...(desktopNames.value.get(modelId) ?? [])
@@ -174,13 +179,28 @@ watch(
       >
         <div>
           <b>{{ v.displayName || key }}</b>
-          <small v-if="v.protocol === 'openai_responses'">OpenAI Responses</small>
+          <small v-if="v.protocols">{{
+            Object.keys(v.protocols).map(nativeName).join(" · ")
+          }}</small>
+          <small v-else-if="v.protocol === 'openai_responses'">OpenAI Responses</small>
         </div>
-        <span
+        <span v-if="v.protocols">
+          <small v-for="[name, native] in Object.entries(v.protocols)" :key="name">
+            {{ nativeName(name) }} ·
+            {{
+              native.addressMode === "host"
+                ? "由 Host 指定"
+                : native.endpoint?.split("/")[2]
+            }}
+            ·
+            {{ authenticationLabel(native.authentication) }}
+          </small>
+        </span>
+        <span v-else
           >{{ v.addressMode === "host" ? "由 Host 指定" : v.endpoint?.split("/")[2]
           }}<small>{{ authenticationLabel(v.authentication) }}</small></span
         >
-        <span>{{ Object.keys(v.modelMapping).length }} 个模型</span>
+        <span>{{ modelIds(v).length }} 个模型</span>
         <ArrowRight
       /></router-link>
       <p v-if="!rows.length" class="llm-empty">暂无匹配的{{ label }}</p>
@@ -225,37 +245,48 @@ watch(
           <small>{{ selected }}</small>
           <h2>{{ current.displayName || selected }}</h2>
         </div>
-        <button class="llm-button" @click="open(selected)">编辑渠道和模型映射</button>
-        <span v-if="checking" role="status">正在确认接入方式…</span>
-        <button
-          v-else-if="online"
-          type="button"
-          class="solid-action"
-          @click="
-            emit('account', {
-              definition: selected,
-              models:
-                createdChannel === selected
-                  ? Object.keys(current.modelMapping)
-                  : undefined
-            })
-          "
-        >
-          为此渠道添加账号
-        </button>
-        <button
-          v-if="!checking"
-          :class="online ? 'llm-button' : 'solid-action'"
-          @click="emit('configure', selected)"
-        >
-          生成独立 Host 配置
-        </button>
-        <small v-if="!checking && !online && !hostNotice"
-          >当前使用文件部署。上游凭据仅保存在目标主机。</small
-        >
-        <p v-if="hostNotice" role="status">{{ hostNotice }}</p>
+        <p v-if="current.protocols">
+          同一实例的文本协议共享并发，视频使用独立实例。请通过管理 API 修改多协议配置。
+        </p>
+        <template v-else>
+          <button class="llm-button" @click="open(selected)">编辑渠道和模型映射</button>
+          <span v-if="checking" role="status">正在确认接入方式…</span>
+          <button
+            v-else-if="online"
+            type="button"
+            class="solid-action"
+            @click="
+              emit('account', {
+                definition: selected,
+                models: createdChannel === selected ? modelIds(current) : undefined
+              })
+            "
+          >
+            为此渠道添加账号
+          </button>
+          <button
+            v-if="!checking"
+            :class="online ? 'llm-button' : 'solid-action'"
+            @click="emit('configure', selected)"
+          >
+            生成独立 Host 配置
+          </button>
+          <small v-if="!checking && !online && !hostNotice"
+            >当前使用文件部署。上游凭据仅保存在目标主机。</small
+          >
+          <p v-if="hostNotice" role="status">{{ hostNotice }}</p>
+        </template>
         <h3>渠道配置 · v{{ current.definitionRevision }}</h3>
-        <span
+        <template v-if="current.protocols">
+          <span
+            v-for="[protocol, native] in Object.entries(current.protocols)"
+            :key="protocol"
+          >
+            {{ nativeName(protocol) }} · {{ native.endpoint || "由 Host 指定" }} ·
+            {{ authenticationLabel(native.authentication) }}
+          </span>
+        </template>
+        <span v-else
           ><span v-if="current.protocol === 'openai_responses'"
             >OpenAI Responses · </span
           >{{ current.endpoint || "由 Host 选择并确认本地目标" }} ·
@@ -265,23 +296,30 @@ watch(
           <h3>模型名称对照</h3>
           <router-link
             v-if="
-              current.protocol !== 'openai_responses' &&
-              mappingRows.some((r) => r.maker)
+              mappingRows.some((r) => r.protocol === 'anthropic_messages' && r.maker)
             "
             class="llm-button"
             replace
             :to="desktopLink(selected)"
             >入口地址与开关</router-link
           >
-          <small v-else>请先为实际模型登记厂商，再配置兼容入口。</small>
+          <small
+            v-else-if="
+              current.protocol !== 'openai_responses' && current.protocol !== 'seedance'
+            "
+            >请先为实际模型登记厂商，再配置兼容入口。</small
+          >
         </div>
         <div class="channel-names">
           <div class="name-row name-labels">
             <b>客户端请求名</b><b>实际模型</b><b>上游请求模型</b>
           </div>
-          <div v-for="r in mappingRows" :key="r.id" class="name-row">
+          <div v-for="r in mappingRows" :key="r.protocol + r.id" class="name-row">
             <div data-label="客户端请求名">
-              <template v-if="r.names">
+              <span v-if="r.protocol !== 'anthropic_messages'">{{
+                nativeName(r.protocol)
+              }}</span>
+              <template v-else-if="r.names">
                 <button
                   type="button"
                   class="llm-text"
@@ -309,6 +347,7 @@ watch(
               <small v-else>{{ r.maker ? "入口名称已满" : "未指定厂商" }}</small>
             </div>
             <div data-label="实际模型">
+              <small v-if="current.protocols">{{ nativeName(r.protocol) }}</small>
               <router-link :to="resourceLink('actual-models', undefined, r.id)">{{
                 r.id
               }}</router-link>
@@ -336,7 +375,7 @@ watch(
               create: true,
               service: {
                 channel: selected,
-                models: Object.keys(current.modelMapping)
+                models: modelIds(current)
               }
             })
           "

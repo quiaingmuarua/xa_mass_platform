@@ -34,7 +34,17 @@ def approve_host(host, user):
     approve_file(host.module, host.run, user, command, host.dir)
 
 
-def quota_key(api, run, witness, models, *, owner="root1", login=None, channel="metered", auth="bearer"):
+def text_protocols(mapping, endpoint=None):
+    result = {"anthropic_messages": dict(addressMode="host", authentication="bearer", modelMapping=mapping),
+              "openai_responses": dict(addressMode="host", authentication="bearer",
+                                      modelMapping={model: "upstream/" + model for model in mapping})}
+    if endpoint:
+        result["anthropic_messages"]["endpoint"] = endpoint
+        result["openai_responses"]["endpoint"] = endpoint.removesuffix("/messages") + "/responses"
+    return result
+
+
+def quota_key(api, run, witness, models, *, owner="root1", login=None, channel="metered", auth="bearer", protocols=None):
     """Both suppliers share the same eligible channel. Borrowing still uses real Worker selection."""
 
     def define(kind, name, **fields):
@@ -51,14 +61,9 @@ def quota_key(api, run, witness, models, *, owner="root1", login=None, channel="
     for model in models:
         define("models", model, modelProvider="fixture",
                aliases=run.aliases.get(model, []), defaultModel=model == models[0])
-    define(
-        "channels",
-        channel,
-        displayName=channel,
-        addressMode="host",
-        authentication=auth,
-        modelMapping={model: model for model in models},
-    )
+    route = dict(protocols=protocols) if protocols else dict(
+        addressMode="host", authentication=auth, modelMapping={model: model for model in models})
+    define("channels", channel, displayName=channel, **route)
 
     def save(**fields):
         path = BASE + "/consumption/groups"
@@ -118,7 +123,7 @@ def release_session(args, work, markers, proof, runtime, *, reference=False, col
         supplier = create_user(api, run, witness, "provider", supply=True)
         run.consumer_key = quota_key(api, run, witness, models, owner="consumer", login=run.login_key,
                                      channel="qwen-host" if reference else "metered",
-                                     auth="none" if reference else "bearer")
+                                     auth="none" if reference else "bearer", protocols=getattr(args, "protocols", None))
         run.check_access(run.login_key, proof)
         api.http(run.url, BASE + "/v1/models", key=run.login_key, expected=403)
         listing = api.http(run.url, BASE + "/v1/models", key=run.consumer_key)

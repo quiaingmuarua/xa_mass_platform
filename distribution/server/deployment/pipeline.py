@@ -592,12 +592,18 @@ class Pipeline:
                 if needed:
                     self.plan["plannedChanges"].append(action)
             if self.previous and self.db["running"]:
-                if grant and ("remote-supply" in c.checks or c.inventory):
-                    chat = {}
+                if grant:
                     def read(route, observation=None):
                         return api(svc, route.lstrip("/"), observation)
-                    xa_llm_probe.chat_workers(read, c, chat)
-                    self.detail["observedChatWorkers"] = chat
+
+                    if "remote-supply" in c.checks or c.inventory:
+                        chat = {}
+                        xa_llm_probe.chat_workers(read, c, chat)
+                        self.detail["observedChatWorkers"] = chat
+                    if self.action == "migrate" and self.db["minimumRuntimeContract"] < 18:
+                        self.detail["protocolUpgrade"] = xa_llm_probe.protocol_upgrade(
+                            read, "managed-supply" in c.checks, chat or {}, c.text_dimensions
+                        )
                 workers = business.standing(svc, policy["workers"])
                 self.detail["observedWorkers"] = workers
             need(read_only or self.plan["ready"], "DECISIONS_REQUIRED",

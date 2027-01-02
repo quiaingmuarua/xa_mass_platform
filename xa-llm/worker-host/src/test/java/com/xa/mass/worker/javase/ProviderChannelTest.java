@@ -36,6 +36,56 @@ class ProviderChannelTest {
         return Map.of("headers", Map.of("x-api-key", "consumer-secret"), "messagesBody", body);
     }
 
+    @Test void oneAccountInstallsOneSetOfWorkersAndNeverCrossesProtocolOrModel() throws Exception {
+        String data = """
+                {"hostKey":"test","runtimeApiBaseUrl":"http://127.0.0.1:18500","statusFile":"status.json",
+                 "apiProviders":{"local":{"definitionId":"direct","definitionRevision":1,"protocols":{
+                 "anthropic_messages":{"endpoint":"https://one.example/v1/messages","authentication":"x-api-key",
+                    "modelMapping":{"flash":"message-flash","pro":"message-pro"}},
+                 "openai_responses":{"endpoint":"https://two.example/responses","authentication":"bearer",
+                    "modelMapping":{"flash":"code-flash","pro":"code-pro"}}}}},
+                 "providers":{"one":{"apiProvider":"local","maxParallel":100,"apiKeyFile":"one.key"%s}}}
+                """;
+        String subset = """
+                ,"modelsByProtocol":{"anthropic_messages":["pro","flash"],"openai_responses":["flash"]}""";
+        var full = read(data.formatted(""));
+        assertEquals(100,full.replicas().size());
+        assertEquals(List.of("flash","pro"),full.supply().providers().get("one").modelsByProtocol().get("openai_responses"));
+        assertThrows(IllegalArgumentException.class, () -> read(data.formatted(",\"awaitHealth\":true")));
+        var limited = read(data.formatted(subset));
+        assertEquals(100,limited.replicas().stream().map(ChatHostConfig.Replica::clientKey).distinct().count());
+        var provider = limited.replicas().getFirst().upstream();
+        assertTrue(limited.replicas().stream().allMatch(r -> r.upstream() == provider));
+        var facts = provider.properties("one",1);
+        assertEquals("[\"flash\",\"pro\"]",facts.get("chat.models"));
+        assertEquals(facts.get("chat.models"),facts.get("chat.messages.models"));
+        assertEquals("[\"flash\"]",facts.get("chat.responses.models"));
+        assertTrue(facts.get("llm.channelFingerprint").startsWith("v3:"));
+        var messages = Map.<String,Object>of("protocol","anthropic_messages","messagesBody",
+                "{\"model\":\"pro\",\"messages\":[],\"max_tokens\":4}");
+        var sent = provider.request(messages,"m");
+        assertEquals("https://one.example/v1/messages",sent.url().toString());
+        assertEquals("message-pro",sent.tag(String.class));
+        assertEquals("key-one",sent.header("x-api-key"));
+        assertNull(sent.header("Authorization"));
+        String raw = "{\"store\":false,\"stream\":true,\"model\":\"flash\",\"input\":\"flash\"}";
+        var responses = Map.<String,Object>of("protocol","openai_responses","responsesBody",raw);
+        var code = provider.request(responses,"r");
+        assertEquals("https://two.example/responses",code.url().toString());
+        assertEquals("code-flash",code.tag(String.class));
+        assertEquals("Bearer key-one",code.header("Authorization"));
+        assertNull(code.header("x-api-key"));
+        assertThrows(IOException.class,()->provider.request(Map.of("protocol","openai_responses",
+                "responsesBody",raw.replace("flash","pro")),"denied"));
+        assertThrows(IOException.class,()->provider.request(Map.of("protocol","anthropic_messages",
+                "messagesBody",raw),"denied"));
+        assertThrows(IOException.class,()->provider.request(Map.of("protocol","openai_responses",
+                "messagesBody","{}","responsesBody",raw),"denied"));
+        for (var invalid : List.of(",\"models\":[\"flash\"]",subset.replace("[\"flash\"]","[]"),
+                subset.replace("[\"flash\"]","[\"missing\"]"),subset.replace("openai_responses","unknown")))
+            assertThrows(IllegalArgumentException.class,()->read(data.formatted(invalid)));
+    }
+
     @Test void responsesUsesOneLinkedBearerEndpointAndOnlyRewritesTheTopLevelModel() throws Exception {
         var config = new ApiProviderConfig("local", java.net.URI.create("https://edge.example/tenant/v1/responses"),
                 "bearer", Map.of("real","vendor/real"),"channel", 1L);
@@ -49,7 +99,7 @@ class ProviderChannelTest {
                 """;
         var request = provider.request(Map.of("protocol","openai_responses","responsesBody",body,
                 "headers",Map.of("authorization","caller","Cookie","secret","anthropic-version","test"),"beta",true),"id");
-        assertEquals(config.endpoint.toASCIIString(),request.url().toString());
+        assertEquals(config.single().endpoint().toASCIIString(),request.url().toString());
         assertEquals("Bearer synthetic",request.header("Authorization"));
         assertNull(request.header("Cookie"));
         assertNull(request.header("anthropic-version"));
@@ -90,9 +140,8 @@ class ProviderChannelTest {
         assertEquals("gateway", props.get("llm.definitionId"));
         assertEquals("3", props.get("llm.definitionRevision"));
         assertFalse(props.containsKey("llm.qualifiedApiProvider"));
-        assertEquals(List.of("b", "real"), MessagesProvider.advertisedModels(props));
-        assertThrows(IllegalArgumentException.class, () -> MessagesProvider.advertisedModels(
-                Map.of("chat.models", "[\"real\",\"real\"]")));
+        assertEquals(List.of("b", "real"), MessagesProvider.advertisedModels(props.get("chat.models")));
+        assertThrows(IllegalArgumentException.class, () -> MessagesProvider.advertisedModels("[\"real\",\"real\"]"));
         var summary = linkedConfig.supply();
         assertEquals(2, summary.schemaVersion());
         assertEquals("none", summary.apiProviders().get("shared").authentication());

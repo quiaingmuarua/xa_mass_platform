@@ -48,9 +48,9 @@ def verify_gateway_receipt(gateway):
     """Check the Java consumer receipt at both handoff and promotion."""
     messages = gateway.get("messages", {})
     responses = gateway.get("responses", {})
-    need(responses.get("earlyText") is True and responses.get("protocolIsolation") is True and responses.get("verified") is True
+    need(responses.get("earlyText") is True and responses.get("sameKeyAndWorkers") is True and responses.get("verified") is True
          and responses.get("usageRows") == 1 and responses.get("upstreamCalls") == 1,
-         "Incomplete independent Responses receipt")
+         "Incomplete shared Worker Responses receipt")
     need(gateway.get("passed") is True and gateway.get("stage") == "complete"
          and gateway.get("personalDiscovery") is True and gateway.get("platformInferenceDenied") is True
          and gateway.get("cleanup") is True and messages.get("stage") == "complete"

@@ -54,6 +54,8 @@ def inventory(read, expected, reviewed, *, snapshot=None, selection=None, reconn
     external = []
     registered = {}
     selected = {}
+    legacy = set()
+    instances = set()
     coordinates = set()
     seen = {}
     recovery = set(expected["recovery"]) if expected else set()
@@ -84,8 +86,15 @@ def inventory(read, expected, reviewed, *, snapshot=None, selection=None, reconn
                 continue
             external.append(wid)
             registered[sha] = (host, owner)
+            instances.add((host, instance))
+            single = not any(k in properties for k in ("chat.messages.models", "chat.responses.models"))
+            if single:
+                legacy.add(wid)
             if selection and definition == selection["channel"]:
-                selected[wid] = set(json.loads(properties["chat.models"]))
+                # Both activation calls require Messages. Never accept a Responses-only
+                # replica just because its model also appears in the union.
+                key = "chat.models" if single else "chat.messages.models"
+                selected[wid] = set(json.loads(properties.get(key, "[]")))
         elif not expected:
             continue
         elif (
@@ -181,6 +190,8 @@ def inventory(read, expected, reviewed, *, snapshot=None, selection=None, reconn
         snapshot.update(
             registered=len(seen),
             approvedExternal=len(registered),
+            registeredInstances=len(instances),
+            legacyConnected=sum(network.get(w) == "connected" for w in legacy),
             connected=connected,
             identitySha256=identity,
             offlineSha256=sorted(digest(w.encode()) for w in external if network[w] != "connected"),
@@ -309,6 +320,32 @@ def confirm_calls(activation, proposal, result, selection):
                   + f"Review these verified calls. If intended, rerun the same deploy command with "
                     f"--accept-calls {code}. No inference will be sent.",
                   status="pending_acceptance", retryable=True, actual={"calls": summary, "confirmation": code})
+
+
+def protocol_upgrade(read, managed, observations, dimensions):
+    """Only old, running deployments. Use their read APIs. No credentials or endpoint values in the plan."""
+    definitions = read("/llm/supply/definitions")["apiProviders"]
+    groups = read("/llm/consumption/groups")["groups"]
+    approvals = read("/llm/supply/approvals")["approvals"]
+    local = read("/llm/supply") if managed else {}
+    counts = {}
+    for item in definitions.values():
+        name = item.get("protocol", "anthropic_messages")
+        counts[name] = counts.get(name, 0) + 1
+    references = local.get("apiProviders", {})
+    instances = local.get("providers", {})
+    adopted = sorted({(c["definitionId"], c["definitionRevision"]) for c in references.values() if c.get("definitionId")})
+    versions = sorted({(a["definitionId"], a["review"]["definitionRevision"],
+                        a["review"]["fingerprint"].split(":")[0]) for a in approvals if a.get("review")})
+    return dict(
+        channels=len(definitions), protocols=counts, dimensions=[d["name"] for d in dimensions],
+        adoptedVersions=versions, remoteReferences=len(approvals),
+        managedReferences=len(references), managedInstances=len(instances), managedVersions=adopted,
+        externalInstances=observations.get("registeredInstances", 0), legacyConnected=observations.get("legacyConnected", 0),
+        expectedWorkerCount=observations.get("registered", sum(p["installedWorkers"] for p in instances.values())),
+        expectedGrantChanges=0,
+        groupChannels=sum(len(g["channels"]) for g in groups),
+    )
 
 
 def chat_workers(read, cfg, snapshot, *, reconnect=False, baseline=None):

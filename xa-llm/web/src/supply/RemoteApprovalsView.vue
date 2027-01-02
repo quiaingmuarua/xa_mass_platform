@@ -201,14 +201,26 @@ function approve(item?: typeof form.value) {
             {{ channelLabels[review.definitionId] || "未知全局渠道" }} ·
             {{ review.definitionId }} · v{{ review.definitionRevision }}
           </p>
-          <p>
-            {{ review.addressMode === "fixed" ? "固定地址" : "Host 指定地址" }}
-            ·
-            {{ review.authentication }}
-          </p>
-          <code v-for="(up, m) in review.modelMapping" :key="m"
-            >{{ m }} → {{ up }}</code
+          <template
+            v-for="(route, protocol) in 'protocols' in review
+              ? review.protocols
+              : {
+                  [review.fingerprint.startsWith('v2:')
+                    ? 'openai_responses'
+                    : 'anthropic_messages']: review
+                }"
+            :key="protocol"
           >
+            <p>
+              {{ protocol === "openai_responses" ? "Responses" : "Messages" }} ·
+              {{ route.addressMode === "fixed" ? "固定地址" : "Host 指定地址" }} ·
+              {{ route.authentication }}
+            </p>
+            <code v-for="(up, m) in route.modelMapping" :key="m"
+              >{{ m }} → {{ up }}</code
+            >
+            <code>地址摘要 {{ route.endpointDigest }}</code>
+          </template>
           <p>接入配置指纹</p>
           <code>{{ review.fingerprint }}</code>
           <small

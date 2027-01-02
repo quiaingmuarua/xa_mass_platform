@@ -1,5 +1,32 @@
 import type { ChatCatalog } from "../chat/source";
 import type { Choices, PersonalKey } from "./keys";
+export type NativeProtocol = "anthropic_messages" | "openai_responses" | "seedance";
+
+export function supports(
+  choice: Choices[string] | undefined,
+  model: string,
+  protocol: NativeProtocol = "anthropic_messages"
+) {
+  if (!choice || !Object.hasOwn(choice.models, model)) return false;
+  return choice.modelsByProtocol
+    ? !!choice.modelsByProtocol[protocol]?.includes(model)
+    : (choice.protocol ?? "anthropic_messages") === protocol;
+}
+export function protocolLabel(choice: Choices[string] | undefined, model?: string) {
+  if (!choice) return "";
+  const has = (name: NativeProtocol) =>
+    model
+      ? supports(choice, model, name)
+      : Object.keys(choice.models).some((id) => supports(choice, id, name));
+  return [
+    has("anthropic_messages") && "Messages",
+    has("openai_responses") && "Responses",
+    has("seedance") && "Seedance"
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export const clients = {
   claude: "Claude Code",
   desktop: "Claude Desktop",
@@ -55,7 +82,7 @@ export function channelFor(
   const channel = Object.hasOwn(assignments, maker) ? assignments[maker] : undefined;
   return maker &&
     channel &&
-    choices[channel]?.protocol !== "openai_responses" &&
+    supports(choices[channel], id) &&
     choices[channel]?.models?.[id] === maker
     ? channel
     : undefined;
@@ -147,8 +174,7 @@ export function decide(
     );
   }
   const channels = Object.keys(choices).filter(
-    (id) =>
-      choices[id].protocol !== "openai_responses" && choices[id].models[model] === maker
+    (id) => supports(choices[id], model) && choices[id].models[model] === maker
   );
   if (!channels.length)
     return unavailable("没有获准且支持此模型的渠道，请联系管理员核对渠道授权。");

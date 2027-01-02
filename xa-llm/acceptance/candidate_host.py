@@ -126,6 +126,17 @@ class CandidateHost:
         self.run.wait_for(alive, 30 if deadline is None else deadline - time.monotonic(), description)
 
     def connected(self, aliases=("alpha", "beta", "gamma"), *, deadline=None, progress=None):
+        models = {}
+        for provider, spec in self.config["providers"].items():
+            if "models" in spec:
+                models[provider] = sorted(spec["models"])
+                continue
+            scope = spec.get("modelsByProtocol")
+            if scope is None:
+                channel = self.config["apiProviders"][spec["apiProvider"]]
+                scope = {name: route["modelMapping"] for name, route in channel.get("protocols", {"legacy": channel}).items()}
+            models[provider] = sorted({model for ids in scope.values() for model in ids})
+
         def observed():
             snapshot = json.loads(self.status.read_text())
             if snapshot.get("authenticationMode") != "provider" or snapshot["hostKey"] != self.config["hostKey"]:
@@ -143,7 +154,7 @@ class CandidateHost:
                 p = self.config["providers"][r["provider"]]
                 expected = p["clientWorkerKeys"][r["ordinal"] - 1] if "clientWorkerKeys" in p else (
                     f"{self.config['hostKey']}/{r['provider']}/{r['ordinal']}")
-                if r["clientWorkerKey"] != expected or r["models"] != p["models"]:
+                if r["clientWorkerKey"] != expected or r["models"] != models[r["provider"]]:
                     raise RuntimeError("Candidate reported unexpected replica identity")
                 if alias in aliases and r["state"] == "socket_open" and r["workerId"]:
                     ids[alias] = r["workerId"]

@@ -198,7 +198,7 @@ class SupplyControllerTest {
         var access = mock(com.xa.mass.worker.javase.Consumption.class);
         var reference = mock(ModelReference.class);
         var channel = new com.xa.mass.worker.javase.Consumption.EligibleChannel(
-                "Public",java.util.Map.of("flash","maker"),"0.6000","anthropic_messages",null,java.util.List.of());
+                "Public",java.util.Map.of("flash","maker"),"0.6000",java.util.Map.of("anthropic_messages",List.of("flash")),null,java.util.List.of());
         when(access.access("reader")).thenReturn(new com.xa.mass.worker.javase.Consumption.Access("VIP",true,
                 java.util.Map.of("direct",channel,"second",channel),java.util.Map.of(),"auth"));
         when(reference.price("maker","flash")).thenReturn(UsagePricing.NONE);

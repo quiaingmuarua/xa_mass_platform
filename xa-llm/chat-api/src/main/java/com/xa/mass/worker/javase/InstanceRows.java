@@ -56,7 +56,8 @@ final class InstanceRows {
         var channels = new TreeMap<String,ApiProviderConfig>();
         var specs = new LinkedHashMap<String,Map<String,Object>>();
         var retired = new TreeSet<String>();
-        var models = new HashMap<String,List<String>>();
+        var models = new HashMap<String,Map<String,List<String>>>();
+        var protocols = new HashMap<String,Map<String,ApiProviderConfig.Route>>();
         long version;
         boolean readOnly;
         try (var query = c.createStatement();
@@ -66,12 +67,16 @@ final class InstanceRows {
             version = r.getLong(1);
             readOnly = r.getBoolean(3);
         }
-        read(c,"SELECT id,definition,revision,endpoint,authentication,address_mode,mapping FROM llm.builtin_channels",r ->
-                channels.put(r.getString(1),new ApiProviderConfig(r.getString(1),java.net.URI.create(r.getString(4)),
-                        r.getString(5),DefinitionRows.mapping(r.getString(7)),r.getString(2),r.getLong(3),
-                        "host".equals(r.getString(6)))));
-        read(c,"SELECT instance,model FROM llm.instance_models ORDER BY ordinal",r ->
-                models.computeIfAbsent(r.getString(1),k -> new ArrayList<>()).add(r.getString(2)));
+        read(c,"SELECT channel,protocol,address_mode,endpoint,authentication,mapping FROM llm.builtin_channel_protocols",r ->
+                protocols.computeIfAbsent(r.getString(1),k -> new TreeMap<>()).put(r.getString(2),
+                        new ApiProviderConfig.Route(r.getString(3),java.net.URI.create(r.getString(4)),
+                                r.getString(5),DefinitionRows.mapping(r.getString(6)))));
+        read(c,"SELECT id,definition,revision FROM llm.builtin_channels",r ->
+                channels.put(r.getString(1),new ApiProviderConfig(r.getString(1),protocols.get(r.getString(1)),
+                        r.getString(2),r.getLong(3))));
+        read(c,"SELECT instance,protocol,model FROM llm.instance_models ORDER BY ordinal",r ->
+                models.computeIfAbsent(r.getString(1),k -> new TreeMap<>())
+                        .computeIfAbsent(r.getString(2),k -> new ArrayList<>()).add(r.getString(3)));
         read(c,"SELECT host,id FROM llm.retired_instances",r -> {
             if (!host.equals(r.getString(1))) throw new SQLException("Retired Host mismatch");
             retired.add(r.getString(2));
@@ -84,7 +89,9 @@ final class InstanceRows {
             var id = r.getString("id");
             var spec = new LinkedHashMap<String,Object>();
             spec.put("apiProvider",r.getString("channel"));
-            spec.put("models",List.copyOf(models.getOrDefault(id,List.of())));
+            // A missing saved scope is corruption, never an invitation to adopt all routes.
+            spec.put("modelsByProtocol", ProviderConfig.scope(channels.get(r.getString("channel")),
+                    Map.of("modelsByProtocol", models.getOrDefault(id, Map.of()))));
             spec.put("maxParallel",r.getLong("capacity"));
             spec.put("enabled",r.getBoolean("enabled"));
             if (r.getBoolean("stop_video")) spec.put("stopVideo",true);
@@ -112,12 +119,20 @@ final class InstanceRows {
         for (var id : prior.channels().keySet())
             if (!next.channels().containsKey(id))
                 revision(update(c,"DELETE FROM llm.builtin_channels WHERE id=?",id));
-        changed(prior.channels(),next.channels(),(id,p) -> update(c,"""
-                INSERT INTO llm.builtin_channels VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-                definition=excluded.definition,revision=excluded.revision,endpoint=excluded.endpoint,
-                authentication=excluded.authentication,address_mode=excluded.address_mode,mapping=excluded.mapping
-                """,id,p.definitionId,p.definitionRevision,p.endpoint.toASCIIString(),p.authentication,
-                p.hostAddress?"host":null,JSON.toJson(p.modelMapping)));
+        changed(prior.channels(),next.channels(),(id,p) -> {
+            update(c,"""
+                    INSERT INTO llm.builtin_channels(id,definition,revision) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET
+                    definition=excluded.definition,revision=excluded.revision
+                    """,id,p.definitionId,p.definitionRevision);
+            for (var entry : p.protocols.entrySet()) {
+                var route = entry.getValue();
+                update(c,"""
+                        INSERT INTO llm.builtin_channel_protocols VALUES(?,?,?,?,?,?) ON CONFLICT(channel,protocol)
+                        DO UPDATE SET mapping=excluded.mapping
+                        """,id,entry.getKey(),route.addressMode(),route.endpoint().toASCIIString(),
+                        route.authentication(),JSON.toJson(route.modelMapping()));
+            }
+        });
         for (var id : prior.specs().keySet())
             if (!next.specs().containsKey(id))
                 revision(update(c,"DELETE FROM llm.provider_instances WHERE host=? AND id=?",host,id));
@@ -131,11 +146,13 @@ final class InstanceRows {
                     quota=excluded.quota,quota_binding=excluded.quota_binding,stop_video=excluded.stop_video
                     """,host,id,spec.get("apiProvider"),spec.get("maxParallel"),spec.get("enabled"),spec.get("usageType"),
                     spec.containsKey("quota") ? JSON.toJson(spec.get("quota")) : null,spec.get("quotaBinding"),Boolean.TRUE.equals(spec.get("stopVideo")));
-            if (!Objects.equals(spec.get("models"),old.get("models"))) {
+            if (!Objects.equals(spec.get("modelsByProtocol"),old.get("modelsByProtocol"))) {
                 update(c,"DELETE FROM llm.instance_models WHERE host=? AND instance=?",host,id);
                 int ordinal=0;
-                for (var model : models(spec.get("models")))
-                    update(c,"INSERT INTO llm.instance_models VALUES(?,?,?,?)",host,id,model,ordinal++);
+                var scope = ProviderConfig.scope(next.channels().get(spec.get("apiProvider")), spec);
+                for (var entry : new TreeMap<>(scope).entrySet()) for (var model : entry.getValue())
+                    update(c,"INSERT INTO llm.instance_models(host,instance,model,ordinal,protocol) VALUES(?,?,?,?,?)",
+                            host,id,model,ordinal++,entry.getKey());
             }
             if (!Objects.equals(spec.get("apiKey"),old.get("apiKey"))) {
                 update(c,"DELETE FROM llm.instance_credentials WHERE host=? AND instance=?",host,id);

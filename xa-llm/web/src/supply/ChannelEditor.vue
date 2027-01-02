@@ -388,6 +388,7 @@ async function recheck() {
 }
 const write = definitionWriter(props.base, signal.signal, transport);
 async function save(extraId?: string) {
+  if (initialChannel.value?.protocols) return;
   if (
     saving.value ||
     checkRequired.value ||

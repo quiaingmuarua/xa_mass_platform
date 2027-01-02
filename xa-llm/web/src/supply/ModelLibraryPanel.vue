@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { mappings, nativeName } from "../shared/protocols";
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from "vue";
 import { ElDrawer, ElMessage } from "element-plus";
 import { Plus, Search } from "@element-plus/icons-vue";
@@ -90,9 +91,16 @@ const spec = computed(() =>
 const channels = computed(() => {
   const key = selected.value;
   if (!key || makers.value) return [];
-  return Object.entries(props.directory.apiProviders)
-    .filter(([, v]) => Object.hasOwn(v.modelMapping, key))
-    .map(([id, v]) => ({ id, name: v.displayName, upstream: v.modelMapping[key] }));
+  return Object.entries(props.directory.apiProviders).flatMap(([id, v]) => {
+    const names = mappings(v)
+      .filter((m) => m.id === key)
+      .map((m) =>
+        v.protocols ? nativeName(m.protocol) + " → " + m.upstream : m.upstream
+      );
+    return names.length
+      ? [{ id, name: v.displayName, upstream: names.join(" · ") }]
+      : [];
+  });
 });
 const blockers = computed(() => {
   const key = selected.value;

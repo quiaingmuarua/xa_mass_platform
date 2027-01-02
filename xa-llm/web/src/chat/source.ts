@@ -1,3 +1,5 @@
+import { catalogProtocols } from "../shared/protocols";
+import type { NativeProtocol } from "../consumption/access";
 import { profileSchema, fitsKind, type Profile } from "../shared/modelProfile";
 import { accessReasons } from "../shared/api";
 import { expireLogin, recheckLogin } from "../identity";
@@ -24,6 +26,7 @@ export interface ChatCatalog {
   providerDisplayNames?: Record<string, string>;
   models: string[];
   playgroundModels: string[];
+  modelsByProtocol?: Partial<Record<NativeProtocol, string[]>>;
   videoModels?: string[];
   videoEnabled?: boolean;
   defaultModel: string;
@@ -206,6 +209,7 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         requireQualifiedChannels,
         models,
         playgroundModels,
+        modelsByProtocol,
         videoModels,
         videoEnabled,
         defaultModel,
@@ -221,6 +225,11 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
       if (
         !Array.isArray(models) ||
         !models.every((m) => typeof m === "string" && m.length) ||
+        (modelsByProtocol !== undefined &&
+          (!catalogProtocols.safeParse(modelsByProtocol).success ||
+            Object.values(modelsByProtocol as Record<string, string[]>).some((ids) =>
+              ids.some((id) => !models.includes(id))
+            ))) ||
         !Array.isArray(playgroundModels) ||
         !playgroundModels.every((m) => models.includes(m)) ||
         (videoEnabled !== undefined && typeof videoEnabled !== "boolean") ||
@@ -291,6 +300,7 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         ...(consumptionEnabled === true ? { consumptionEnabled: true } : {}),
         models,
         playgroundModels,
+        ...(modelsByProtocol ? { modelsByProtocol } : {}),
         ...(videoModels?.length ? { videoModels } : {}),
         ...(videoEnabled ? { videoEnabled: true } : {}),
         defaultModel,

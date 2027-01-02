@@ -52,7 +52,7 @@ const props = defineProps<{
     setup?: {
       issue?: string;
       target: {
-        addressMode?: "host";
+        addressMode?: "host" | "fixed";
         endpoint: string;
         authentication: string;
         modelMapping: Record<string, string>;
