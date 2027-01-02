@@ -53,6 +53,7 @@ const channels = z.record(
   z.strictObject({
     displayName: z.string(),
     multiplier: multiplierSchema,
+    protocol: z.enum(["anthropic_messages", "seedance", "openai_responses"]).optional(),
     videoDeleteSupported: z.boolean().optional(),
     videoDraftModels: z.array(z.string().refine(validModel)).optional(),
     models: z.record(z.string().refine(validModel), id)
@@ -97,6 +98,14 @@ export function eligible(key: PersonalKey, choices: Choices, model: string) {
   return Object.entries(assigned(key)).find(
     ([maker, id]) => choices[id]?.models?.[model] === maker
   )?.[1];
+}
+export function playgroundChannel(key: PersonalKey, choices: Choices, model: string) {
+  const channel = eligible(key, choices, model);
+  return channel &&
+    choices[channel].protocol !== "openai_responses" &&
+    choices[channel].protocol !== "seedance"
+    ? channel
+    : undefined;
 }
 function newSnapshot() {
   const defaults = ref<Record<string, string>>({}),

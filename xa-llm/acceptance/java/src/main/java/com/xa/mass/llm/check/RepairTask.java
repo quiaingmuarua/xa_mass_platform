@@ -19,7 +19,7 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 
 /** A single user, two keys selecting independent channels in the same user group, and a real edit between three Messages calls. */
 final class RepairTask {
-    static final Set<String> SEATS = Set.of("a1", "a2", "b1", "b2");
+    static final Set<String> SEATS = Set.of("a1", "a2", "a3", "b1", "b2", "b3");
     static final Set<String> Y = Set.of("a2", "b2");
     interface Pool { JsonObject read() throws Exception; }
 
@@ -167,8 +167,12 @@ final class RepairTask {
     }
 
     private JsonObject judge(boolean fixed) throws Exception {
+        return judge(input, file.getParent(), fixed);
+    }
+
+    static JsonObject judge(JsonObject input, Path project, boolean fixed) throws Exception {
         var process = new ProcessBuilder(input.get("python").getAsString(), "-B", input.get("judge").getAsString(),
-                file.getParent().toString()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+                project.toString()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
         try {
             require(process.waitFor(45, SECONDS) && process.exitValue() == 0, "judge_execution");
             var report = JsonParser.parseString(process.inputReader().readLine()).getAsJsonObject();

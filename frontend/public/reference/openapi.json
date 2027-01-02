@@ -1295,7 +1295,7 @@
             "type" : "string"
           },
           "protocol" : {
-            "enum" : [ "anthropic_messages", "seedance" ],
+            "enum" : [ "anthropic_messages", "openai_responses", "seedance" ],
             "type" : "string"
           },
           "revision" : {
@@ -1662,6 +1662,9 @@
             "type" : "object"
           },
           "multiplier" : {
+            "type" : "string"
+          },
+          "protocol" : {
             "type" : "string"
           },
           "videoDeleteSupported" : {
@@ -14583,7 +14586,7 @@
           "in" : "query",
           "name" : "entrypoint",
           "schema" : {
-            "enum" : [ "native", "desktop", "playground" ],
+            "enum" : [ "native", "desktop", "playground", "responses" ],
             "type" : "string"
           }
         }, {
@@ -14855,7 +14858,7 @@
         }, {
           "browserSession" : [ ]
         } ],
-        "summary" : "Reconcile all committed Messages activity by user, customer affiliation and actual instance",
+        "summary" : "Reconcile committed Messages and Responses activity by user, customer affiliation and actual instance",
         "tags" : [ "Tasks" ]
       }
     },
@@ -15566,6 +15569,90 @@
         } ],
         "summary" : "List authorized Messages models and their exact aliases",
         "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/v1/responses" : {
+      "post" : {
+        "description" : "Requires chat.use, chat Project and a personal Bearer Key selecting an openai_responses channel. Supply model, input, stream=true and store=false. Client owns tools and history. Executable items and response.completed follow verified delivery. No stored conversations or hosted tools.",
+        "operationId" : "responses",
+        "parameters" : [ {
+          "description" : "Optional Provider preference for this thread",
+          "in" : "header",
+          "name" : "thread-id"
+        }, {
+          "description" : "Fallback when thread-id is absent",
+          "in" : "header",
+          "name" : "session-id"
+        }, {
+          "description" : "Fallback for other clients",
+          "in" : "header",
+          "name" : "X-XA-Session-Id"
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "text/event-stream" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "Responses SSE. Only response.completed confirms success."
+          },
+          "400" : {
+            "description" : "Invalid input or unsupported Responses mode"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "402" : {
+            "description" : "Insufficient service points or Key limit"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "413" : {
+            "description" : "Request exceeds the shared size limit"
+          },
+          "429" : {
+            "description" : "Input, concurrency or upstream capacity exhausted"
+          },
+          "503" : {
+            "description" : "Execution, price or metering unavailable"
+          },
+          "default" : {
+            "description" : "Request or delivery failure"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Stream a stateless OpenAI Responses request",
+        "tags" : [ "responses-controller" ]
       }
     },
     "/api/v1/me" : {

@@ -190,6 +190,38 @@ class ManagedSupplyTest {
         } finally { MessagesProvider.close(http); }
     }
 
+    @Test void linkedResponsesProbeUsesTheExactEndpointAndRequiresACompleteStream() {
+        var endpoint = URI.create("https://api.example.org/responses");
+        ManagedOrigin.validate(endpoint);
+        for (var bad : List.of("/responses/other","/responses?key=test","/../responses","/path%2Fresponses"))
+            assertThatThrownBy(() -> ManagedOrigin.validate(URI.create("https://api.example.org"+bad)))
+                    .isInstanceOf(IllegalArgumentException.class);
+        var channel = new ApiProviderConfig("native", endpoint,"bearer",Map.of("model","official"),"d",1L);
+        var provider = ProviderConfig.configured(HOST,"one",Map.of("models",List.of("model"),
+                "apiProvider","native","maxParallel",1L),Map.of("native",channel),0,SECRET);
+        for (boolean success : List.of(true,false)) {
+            var calls = new java.util.concurrent.atomic.AtomicInteger();
+            var client = ManagedOrigin.client().newBuilder().addInterceptor(chain -> {
+                calls.incrementAndGet();
+                var request = chain.request();
+                assertThat(request.header("Authorization")).isEqualTo("Bearer " + SECRET);
+                assertThat(request.url().toString()).isEqualTo(endpoint.toString());
+                assertThat(request.body().isOneShot()).isTrue();
+                var bytes = new okio.Buffer();
+                request.body().writeTo(bytes);
+                assertThat(bytes.readUtf8()).contains("\"store\":false","\"stream\":true","\"model\":\"official\"");
+                var start = "data: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"r\",\"status\":\"in_progress\"}}\n\n";
+                var stop = "data: {\"type\":\"response.completed\",\"sequence_number\":1,\"response\":{\"id\":\"r\",\"model\":\"official\",\"status\":\"completed\",\"output\":[]}}\n\n";
+                return new okhttp3.Response.Builder().request(request).code(200).protocol(okhttp3.Protocol.HTTP_1_1)
+                        .message("ok").header("content-type","text/event-stream")
+                        .body(okhttp3.ResponseBody.create(success ? start+stop : start, okhttp3.MediaType.get("text/event-stream"))).build();
+            }).build();
+            var result = ManagedBuiltInChatHost.verify(provider,"model",client);
+            assertThat(result.result()).isEqualTo(success ? "verified" : "invalid_response");
+            assertThat(calls).hasValue(1);
+        }
+    }
+
     @Test void doubaoChecksTheMappedModelWithoutListingOrCreatingTasks() {
         String root = "https://video.example.org";
         String path = "/doubao/api/v3/contents/generations/tasks";

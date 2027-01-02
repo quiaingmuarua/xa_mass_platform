@@ -4062,15 +4062,10 @@ describe("Channel model selection and account onboarding", () => {
     expect(host.textContent).not.toContain("常用服务模板");
     expect(host.querySelector("#supply-edit .available-models")).toBeNull();
     expect(host.querySelector('[aria-label="演示凭据"]')).toBeNull();
-    const placeholders = host.querySelectorAll<HTMLButtonElement>(
-      '#supply-edit [aria-label="API 协议"] button'
-    );
-    expect(placeholders).toHaveLength(2);
-    expect([...placeholders].every((b) => b.disabled)).toBe(true);
-    expect(host.querySelector("#supply-edit")?.textContent).toContain(
-      "Chat Completions"
-    );
-    expect(host.querySelector("#supply-edit")?.textContent).toContain("Responses");
+    const protocol = host.querySelector('#supply-edit [aria-label="API 协议"]');
+    expect(protocol?.textContent).toContain("Anthropic Messages");
+    expect(protocol?.textContent).toContain("Responses 渠道请通过管理 API 登记");
+    expect(protocol?.textContent).not.toContain("暂未支持");
     await click(host, "添加 API 渠道");
     const editor = host.querySelector(".channel-edit")!;
     expect(editor.querySelector("#channel-address")).not.toBeNull();

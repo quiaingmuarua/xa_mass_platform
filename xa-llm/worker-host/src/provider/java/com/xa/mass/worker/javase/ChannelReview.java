@@ -26,21 +26,23 @@ public record ChannelReview(String definitionId, long definitionRevision, String
     }
 
     // These fields and model tokens cannot contain a newline. Sort by actual ID, not file order.
-    static String fingerprint(String id, long revision, String mode, String endpointDigest,
+    static String fingerprint(String protocol, String id, long revision, String mode, String endpointDigest,
                               String authentication, Map<String, String> mapping) {
-        var fields = new StringBuilder("xa-llm-channel-v1\n").append(id).append('\n')
+        // Deployed Messages approvals must keep their exact fingerprint.
+        boolean responses = ApiProviderConfig.RESPONSES.equals(protocol);
+        var fields = new StringBuilder(responses ? "xa-llm-channel-v2\nopenai_responses\n" : "xa-llm-channel-v1\n").append(id).append('\n')
                 .append(revision).append('\n').append(mode).append('\n')
                 .append(endpointDigest).append('\n').append(authentication).append('\n');
         new TreeMap<>(mapping).forEach((model, upstream) -> fields.append(model).append('\n')
                 .append(upstream).append('\n'));
-        return "v1:" + digest(fields.toString());
+        return (responses ? "v2:" : "v1:") + digest(fields.toString());
     }
 
     static ChannelReview capture(ApiProviderConfig c) {
         var mode = c.hostAddress ? "host" : "fixed";
         var endpoint = endpointDigest(c.endpoint);
         return new ChannelReview(c.definitionId, c.definitionRevision, mode, endpoint, c.authentication,
-                c.modelMapping, fingerprint(c.definitionId, c.definitionRevision, mode, endpoint,
+                c.modelMapping, fingerprint(c.protocol(), c.definitionId, c.definitionRevision, mode, endpoint,
                 c.authentication, c.modelMapping));
     }
 

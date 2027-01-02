@@ -63,11 +63,14 @@ watch(
 const key = computed(() => keys.value.find((k) => k.keyId === selection.value));
 // Until a Key is selected, display free access only when every eligible channel is free.
 const groupOffers = computed(() => {
-  const offers = new Map<string, { free: boolean }>();
+  const offers = new Map<string, { free: boolean; messages: boolean }>();
   for (const channel of Object.values(choices.value)) {
     const free = trim(channel.multiplier) === "0";
     for (const id of Object.keys(channel.models)) {
-      offers.set(id, { free: free && offers.get(id)?.free !== false });
+      offers.set(id, {
+        free: free && offers.get(id)?.free !== false,
+        messages: channel.protocol !== "openai_responses" || !!offers.get(id)?.messages
+      });
     }
   }
   return offers;
@@ -99,6 +102,14 @@ function startChat(model: string) {
 }
 const route = useRoute();
 const router = useRouter();
+watch(
+  [() => route.query.keyId, keys],
+  ([id, rows]) => {
+    if (typeof id === "string" && rows.some((k) => k.keyId === id))
+      selection.value = id;
+  },
+  { immediate: true }
+);
 function inspect(event: MouseEvent, id: string) {
   if (
     (event.target as Element).closest("a, button") ||
@@ -129,6 +140,12 @@ const models = computed(() => {
         ? props.catalog.modelProviders?.[id]
         : undefined);
     const video = !!props.catalog.videoModels?.includes(id);
+    const channel = target(id);
+    const responses =
+      !video &&
+      (channel
+        ? choices.value[channel]?.protocol === "openai_responses"
+        : groupOffers.value.get(id)?.messages === false);
     return {
       id,
       aliases,
@@ -144,8 +161,9 @@ const models = computed(() => {
         props.catalog.modelProfiles?.[id]
       ),
       allowed: grants.has(id),
-      playground: playground.has(id),
-      channel: target(id)
+      playground: !responses && playground.has(id),
+      responses,
+      channel
     };
   });
 });
@@ -344,7 +362,12 @@ function guide(model: (typeof models.value)[number]) {
             >查看模型供给</router-link
           >
           <template v-else-if="m.allowed">
-            <router-link :to="guide(m)"
+            <router-link
+              v-if="m.responses"
+              :to="{ path: '/llm/', query: { model: m.id } }"
+              >OpenAI Responses<TopRight
+            /></router-link>
+            <router-link v-else :to="guide(m)"
               >{{ m.video ? "视频接入指南" : "接入应用" }}<TopRight
             /></router-link>
             <button
@@ -441,21 +464,27 @@ function guide(model: (typeof models.value)[number]) {
           >
             开始对话
           </button>
-          <router-link :to="guide(detail)"
+          <span v-if="detail.responses">OpenAI Responses · Codex</span>
+          <router-link v-else :to="guide(detail)"
             >{{ detail.video ? "视频接入指南" : "接入指南" }} ↗</router-link
           >
         </div>
       </ModelFacts>
       <template v-if="detail.allowed">
         <div v-if="!detail.video" class="endpoint-url">
-          <span>Base URL</span><code>{{ base }}</code
-          ><CopyValue label="Base URL" :value="base" />
+          <span>Base URL</span><code>{{ detail.responses ? base + "/v1" : base }}</code
+          ><CopyValue
+            label="Base URL"
+            :value="detail.responses ? base + '/v1' : base"
+          />
         </div>
         <section v-if="quotes.length">
           <h3>{{ key ? key.name + " 的适用价格" : "按渠道比较价格" }}</h3>
           <section v-for="[id, choice] in quotes" :key="id" class="channel-quote">
             <strong
-              >{{ choice.displayName }} <small>{{ id }}</small></strong
+              >{{ choice.displayName
+              }}{{ choice.protocol === "openai_responses" ? " · Responses" : "" }}
+              <small>{{ id }}</small></strong
             >
             <PriceTable
               :rates="prices[detail.id]?.rates"

@@ -58,6 +58,8 @@ final class Origin implements AutoCloseable {
         return context;
     }
 
+    void responses(CodexTask task) { server.createContext("/v1/responses", task::handle); }
+
     int port() { return server.getAddress().getPort(); }
 
     @Override public void close() { server.stop(0); }

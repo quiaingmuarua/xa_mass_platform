@@ -11,6 +11,8 @@ import java.util.regex.Pattern;
 
 /** A Host-local route. Credentials and capacity belong to individual instances. */
 public final class ApiProviderConfig {
+    public static final String RESPONSES = "openai_responses";
+    public static final String MESSAGES = "anthropic_messages";
     private static final Pattern ID = Pattern.compile("[a-zA-Z0-9_-]{1,64}");
     private static final Set<String> TYPES = Set.of("subscription", "pay-as-you-go", "self-hosted");
 
@@ -42,15 +44,16 @@ public final class ApiProviderConfig {
         this.definitionId = definitionId;
         this.definitionRevision = definitionRevision;
         boolean local = "http".equals(endpoint.getScheme()) && "127.0.0.1".equals(endpoint.getHost())
-                && endpoint.getPort() > 0 && "/v1/messages".equals(endpoint.getRawPath());
+                && endpoint.getPort() > 0 && localPath(endpoint);
         boolean validTransport = "https".equals(endpoint.getScheme()) || local ||
                 hostAddress && "http".equals(endpoint.getScheme());
         if (!validTransport || endpoint.getHost() == null
                 || endpoint.getUserInfo() != null || endpoint.getQuery() != null || endpoint.getFragment() != null
                 || endpoint.getPort() == 0 || endpoint.getPort() > 65535
-                || !endpoint.getRawPath().endsWith("/v1/messages") && !(videoEndpoint(endpoint)
-                && !hostAddress && definitionId != null && "bearer".equals(authentication)))
-            throw invalid("use /v1/messages for chat or a managed fixed HTTPS Seedance task endpoint");
+                || !(endpoint.getRawPath().endsWith("/v1/messages")
+                    || definitionId != null && "bearer".equals(authentication) &&
+                       (responsesEndpoint(endpoint) || !hostAddress && videoEndpoint(endpoint))))
+            throw invalid("use /v1/messages, a linked Bearer /responses channel or a managed fixed HTTPS Seedance task endpoint");
         if (!Set.of("bearer", "x-api-key").contains(authentication)
                 && !(definitionId != null && (local || hostAddress) && "none".equals(authentication))) throw invalid("authentication");
         this.id = id;
@@ -62,6 +65,20 @@ public final class ApiProviderConfig {
 
     private static final String VIDEO_TASKS = "/api/v3/contents/generations/tasks";
     static final String DOUBAO_TASKS = "/doubao" + VIDEO_TASKS;
+
+    private static boolean localPath(URI uri) {
+        return "/v1/messages".equals(uri.getRawPath()) || responsesEndpoint(uri);
+    }
+
+    static boolean responsesEndpoint(URI uri) {
+        String path = uri.getRawPath();
+        return path != null && path.endsWith("/responses") && uri.normalize().equals(uri)
+                && !path.contains("%") && !path.contains("//");
+    }
+
+    String protocol() {
+        return video() ? "seedance" : responsesEndpoint(endpoint) ? RESPONSES : MESSAGES;
+    }
 
     static boolean videoEndpoint(URI endpoint) {
         return "https".equals(endpoint.getScheme()) &&
@@ -99,7 +116,7 @@ public final class ApiProviderConfig {
                 if (videoEndpoint(endpoint) && !managed) throw invalid("video requires the managed built-in Host");
                 if (hostAddress && !managed && !"https".equals(endpoint.getScheme())
                         && !("http".equals(endpoint.getScheme()) && "127.0.0.1".equals(endpoint.getHost())
-                        && endpoint.getPort() > 0 && "/v1/messages".equals(endpoint.getRawPath())))
+                        && endpoint.getPort() > 0 && localPath(endpoint)))
                     throw invalid("file Host address");
                 boolean linked = spec.containsKey("definitionId") || spec.containsKey("definitionRevision");
                 String definition = linked ? text(spec.get("definitionId")) : null;

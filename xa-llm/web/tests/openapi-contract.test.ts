@@ -253,6 +253,7 @@ describe("xa-llm/web OpenAPI contract proof", () => {
       ["/api/v1/llm/supply/instances/{id}/verify", "post"],
       ["/api/v1/llm/supply/magpie/discover", "post"],
       ["/api/v1/llm/v1/messages", "post"],
+      ["/api/v1/llm/v1/responses", "post"],
       ["/api/v1/llm/v1/models", "get"]
     ];
 

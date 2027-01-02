@@ -24,11 +24,11 @@ final class ClientModels {
     }
 
     static boolean allows(ChatResources.Model model, Consumption.Scope scope) {
-        return model != null && denial(model, scope) == null;
+        return model != null && denial(model, scope, com.xa.mass.worker.javase.ApiProviderConfig.MESSAGES) == null;
     }
 
     // Explain the existing checks, using the same snapshot as model discovery.
-    static String denial(ChatResources.Model model, Consumption.Scope scope) {
+    static String denial(ChatResources.Model model, Consumption.Scope scope, String protocol) {
         if (scope == null) return "key_required";
         var definition = scope.directory().actualModels().get(model.modelId());
         if (definition != null && definition.video()) return "model_not_granted";
@@ -39,6 +39,7 @@ final class ClientModels {
             return maker != null && !scope.key().assignments().containsKey(maker)
                     ? "channel_required" : "model_not_granted";
         }
-        return null;
+        var selected = scope.directory().apiProviders().get(scope.channel(model.modelId()));
+        return selected != null && protocol.equals(selected.protocol()) ? null : "protocol_mismatch";
     }
 }

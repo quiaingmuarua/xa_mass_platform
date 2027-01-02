@@ -67,7 +67,9 @@ const query = ref("");
 const titleOf = (id: string) => directory.actualModels[id]?.displayName || id;
 const channels = Object.entries(directory.apiProviders).map(([id, provider]) => ({
   id,
-  name: provider.displayName || id,
+  name:
+    (provider.displayName || id) +
+    (provider.protocol === "openai_responses" ? " · Responses" : ""),
   video: provider.protocol === "seedance",
   models: Object.keys(provider.modelMapping).filter(
     (m) => !!directory.actualModels[m]?.modelProvider

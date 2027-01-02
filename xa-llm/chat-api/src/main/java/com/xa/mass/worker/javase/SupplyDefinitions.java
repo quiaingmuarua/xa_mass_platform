@@ -143,15 +143,18 @@ public final class SupplyDefinitions implements AutoCloseable {
                     !directory.actualModels.keySet().containsAll(channel.modelMapping.keySet()))
                 throw invalid("apiProvider");
             label(channel.displayName);
-            if (!Set.of("anthropic_messages","seedance").contains(channel.protocol)
+            if (!Set.of(ApiProviderConfig.MESSAGES, ApiProviderConfig.RESPONSES, "seedance").contains(channel.protocol)
                     || channel.modelMapping.keySet().stream().anyMatch(model ->
                     directory.actualModels.get(model).video() != channel.video())) throw invalid("protocol");
+            if (ApiProviderConfig.RESPONSES.equals(channel.protocol) && !"bearer".equals(channel.authentication))
+                throw invalid("authentication");
             if (channel.video() && (!"fixed".equals(channel.addressMode) || !"bearer".equals(channel.authentication)))
                 throw invalid("video channel");
             ApiProviderConfig.mapping(Map.of("modelMapping", channel.modelMapping));
             if ("fixed".equals(channel.addressMode)) {
                 var uri = ApiProviderConfig.endpoint(Map.of("endpoint", channel.endpoint));
-                if (ApiProviderConfig.videoEndpoint(uri) != channel.video()) throw invalid("protocol");
+                if (ApiProviderConfig.videoEndpoint(uri) != channel.video()
+                        || ApiProviderConfig.responsesEndpoint(uri) != ApiProviderConfig.RESPONSES.equals(channel.protocol)) throw invalid("protocol");
                 ManagedOrigin.validate(uri);
             } else if (!"host".equals(channel.addressMode) || channel.endpoint != null) {
                 throw invalid("addressMode");
@@ -210,8 +213,10 @@ public final class SupplyDefinitions implements AutoCloseable {
             throw new Failure(400, local ? "host_address" : "fixed_target");
         var endpoint = !local ? java.net.URI.create(c.endpoint)
                 : previous != null ? previous.endpoint : ApiProviderConfig.endpoint(input);
-        return new ApiProviderConfig(localId, endpoint, c.authentication,
+        var target = new ApiProviderConfig(localId, endpoint, c.authentication,
                 c.modelMapping, id, c.definitionRevision, local);
+        if (!c.protocol.equals(target.protocol())) throw invalid("protocol");
+        return target;
     }
 
     public Directory change(Kind kind, Map<String, Object> input) {

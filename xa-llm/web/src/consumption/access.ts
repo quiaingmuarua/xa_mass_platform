@@ -53,7 +53,10 @@ export function channelFor(
   maker: string
 ) {
   const channel = Object.hasOwn(assignments, maker) ? assignments[maker] : undefined;
-  return maker && channel && choices[channel]?.models?.[id] === maker
+  return maker &&
+    channel &&
+    choices[channel]?.protocol !== "openai_responses" &&
+    choices[channel]?.models?.[id] === maker
     ? channel
     : undefined;
 }
@@ -144,7 +147,8 @@ export function decide(
     );
   }
   const channels = Object.keys(choices).filter(
-    (id) => choices[id].models[model] === maker
+    (id) =>
+      choices[id].protocol !== "openai_responses" && choices[id].models[model] === maker
   );
   if (!channels.length)
     return unavailable("没有获准且支持此模型的渠道，请联系管理员核对渠道授权。");

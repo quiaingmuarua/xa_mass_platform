@@ -58,6 +58,36 @@ class QualifiedChannelsTest {
                 new OfficialQuotas(null),ManagedSupplyTest.network());
     }
 
+    @Test void responsesIsImmutableAndCannotUseAMessagesApprovalOrInstance() throws Exception {
+        try (var definitions = definitions(); var access = open(definitions)) {
+            var input = new HashMap<String,Object>(Map.of("id","responses","operation","create",
+                    "revision",definitions.read().revision(),"displayName","Codex","addressMode","host",
+                    "authentication","bearer","modelMapping", FIRST,"protocol","openai_responses"));
+            definitions.change(SupplyDefinitions.Kind.CHANNEL, input);
+            input.put("revision",definitions.read().revision());
+            input.put("operation","update");
+            input.put("protocol","anthropic_messages");
+            assertThatThrownBy(()->definitions.change(SupplyDefinitions.Kind.CHANNEL,input)).hasMessageContaining("fixed_target");
+            var ref = new HashMap<String,Object>(Map.of("definitionId","responses","definitionRevision",1L,"endpoint",ADDRESS));
+            assertThatThrownBy(()->definitions.reference("local",ref,null)).isInstanceOf(IllegalArgumentException.class);
+            var wrong = new ApiProviderConfig("local",URI.create(ADDRESS),"bearer",FIRST,"responses",1L,true);
+            var old = new MessagesProvider(List.of("flash"),wrong,KEY,"h","p",null);
+            assertThat(access.trusted(old)).isFalse();
+            assertThat(access.qualify(true,null,old.properties("p",1))).isNull();
+            for(String path:List.of("/responses","/v1/responses","/gateway/v1/responses")) {
+                ref.put("endpoint","https://private.example.org"+path);
+                var selected = definitions.reference("local",ref,null);
+                var current = new MessagesProvider(List.of("flash"),selected,KEY,"h","p",null);
+                assertThat(access.trusted(current)).isTrue();
+                assertThat(access.qualify(true,null,current.properties("p",1))).isNotNull();
+            }
+        }
+        try (var restored=pg().definitions()) {
+            assertThat(restored.read().apiProviders().get("responses").protocol()).isEqualTo("openai_responses");
+            assertThat(restored.read().apiProviders().get("gateway").protocol()).isEqualTo("anthropic_messages");
+        }
+    }
+
     @Test void immutableRouteAndRetirementSurviveRestart() throws Exception {
         var routes = mock(BuiltInWorkerHost.Routes.class);
         when(routes.observe(anyString())).thenReturn(BuiltInWorkerHost.Observation.ABSENT);

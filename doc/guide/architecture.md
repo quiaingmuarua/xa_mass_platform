@@ -17,7 +17,7 @@ Provider 通过 Worker 提供已安装的 Handler；Consumer 通过 Task 提交�
 flowchart TD
     C["调用方<br/>工作台 · HTTP 客户端（含 SDK）"] -->|"提交工作 · 读取进度与结果"| R
     S["可选 Scenario<br/>Batch Checks · 消息活动"] --> R
-    L["XA LLM<br/>独立工作台 · Anthropic Messages Gateway"] -->|"按模型提交 Item"| R
+    L["XA LLM<br/>独立工作台 · Messages / Responses"] -->|"按模型提交 Item"| R
     subgraph CP["Control Plane · 低频管理"]
         A["用户授权 · Project 绑定 · Pool 实例"]
         G["Group 注册管理"]

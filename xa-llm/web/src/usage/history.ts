@@ -151,7 +151,7 @@ const callSchema = z.object({
   actualApiProvider: optional,
   appliedDefinitionRevision: count.nullish().transform((x) => x ?? undefined),
   entrypoint: z
-    .enum(["native", "desktop", "playground"])
+    .enum(["native", "desktop", "playground", "responses"])
     .nullish()
     .transform((x) => x ?? undefined),
   desktopModelProvider: optional

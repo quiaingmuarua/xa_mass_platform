@@ -1112,10 +1112,16 @@ jobs:
           cli=xa-llm/acceptance/java/build/distributions/xa-llm-check.zip
           echo "sha256=$(sha256sum "$cli" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           unzip -q "$cli" -d "$RUNNER_TEMP"
+      - name: Install the pinned official Codex CLI for the isolated repair
+        if: needs.changes.outputs.provider_delivery == 'true'
+        run: |
+          cp -R xa-llm/acceptance/codex "$RUNNER_TEMP/codex"
+          npm ci --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/codex"
       - name: Repair a failing project across two independent Hosts
         if: needs.changes.outputs.provider_delivery == 'true'
         run: >-
           python xa-llm/acceptance/repair_task.py
+          --codex-cli "$RUNNER_TEMP/codex/node_modules/.bin/codex"
           --runtime-zip build/standard-runtime/xa-mass-server-runtime-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
           --candidate build/standard-runtime/candidate.json
           --runtime-attempt ${{ needs.candidate-distributions.outputs.artifact_attempt }}

@@ -36,6 +36,42 @@ class ProviderChannelTest {
         return Map.of("headers", Map.of("x-api-key", "consumer-secret"), "messagesBody", body);
     }
 
+    @Test void responsesUsesOneLinkedBearerEndpointAndOnlyRewritesTheTopLevelModel() throws Exception {
+        var config = new ApiProviderConfig("local", java.net.URI.create("https://edge.example/tenant/v1/responses"),
+                "bearer", Map.of("real","vendor/real"),"channel", 1L);
+        assertTrue(config.review.fingerprint().startsWith("v2:"));
+        var provider = new MessagesProvider(List.of("real"), config, "synthetic", "h", "p", null);
+        String body = """
+                {"model":"real","input":[{"type":"reasoning","encrypted_content":"opaque"},
+                  {"type":"function_call_output","call_id":"id","output":"model=real"}],
+                 "tools":[{"type":"namespace","tools":[{"type":"function","name":"read","parameters":{"model":"real"}}]}],
+                 "parallel_tool_calls":true,"stream":true,"store":false}
+                """;
+        var request = provider.request(Map.of("protocol","openai_responses","responsesBody",body,
+                "headers",Map.of("authorization","caller","Cookie","secret","anthropic-version","test"),"beta",true),"id");
+        assertEquals(config.endpoint.toASCIIString(),request.url().toString());
+        assertEquals("Bearer synthetic",request.header("Authorization"));
+        assertNull(request.header("Cookie"));
+        assertNull(request.header("anthropic-version"));
+        assertTrue(request.body().isOneShot());
+        var bytes=new Buffer();
+        request.body().writeTo(bytes);
+        assertEquals(body.replaceFirst("\"real\"","\"vendor/real\""),bytes.readUtf8());
+        assertThrows(IOException.class,()->provider.request(input(body),"id"));
+        var messages = new MessagesProvider(List.of("real"), java.net.URI.create("https://host.example/v1/messages"),"bearer","k");
+        assertThrows(IOException.class,()->messages.request(Map.of("protocol","openai_responses","responsesBody",body),"id"));
+        for (var extra : List.of("\"store\":true", "\"background\":true", "\"previous_response_id\":\"r\"",
+                "\"conversation\":\"c\"", "\"service_tier\":\"priority\"",
+                "\"tool_choice\":{\"type\":\"web_search\"}", "\"unknown\":1")) {
+            assertThrows(IllegalArgumentException.class,()->MessagesModelToken.responses("{"+extra+","+body.substring(1)));
+        }
+        for (var invalid : List.of(body.replace("false","true"),body.replace(":true",":false"),
+                body.replace("{\"type\":\"reasoning\",\"encrypted_content\":\"opaque\"}", "{\"role\":\"user\"}"),
+                body.replace("function\"","web_search\""),body.replace("reasoning","input_file"),
+                body.replace("\"model\":\"real\"","\"model\":\"real\",\"model\":\"fake\"")))
+            assertThrows(IllegalArgumentException.class,()->MessagesModelToken.responses(invalid));
+    }
+
     @Test void linkedLocalAuthenticationIsCheckedForEveryInstance() throws Exception {
         var old = CONFIG.replace("https://private.example/tenant", "http://127.0.0.1:8080")
                 .replace(",\"apiKeyFile\":\"two.key\"", "");

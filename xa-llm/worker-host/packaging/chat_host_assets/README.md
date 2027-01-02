@@ -2,14 +2,20 @@
 
 Use Java 21. Download the versioned Host ZIP and its matching SHA-256 sidecar.
 Run `sha256sum -c <zip-name>.sha256` next to the ZIP before extracting it.
-No model image or build tools are required for a remote Messages provider.
+No model image or build tools are required for a remote Messages or Responses provider.
 
 1. Copy `worker.example.json` to `worker.json` in a private directory. Choose a
    stable Host key, the Runtime Worker HTTPS origin and a unique status path.
 2. Place the XA Mass Provider access key in `credentials/runtime.key` and the
-   upstream Messages key in `credentials/upstream.key`. Restrict both files
+   upstream model key in `credentials/upstream.key`. Restrict both files
    to the service user. Paths are relative to the configuration file.
-3. Set the full upstream endpoint ending in `/v1/messages`, choose `bearer` or
+3. Use the complete reviewed endpoint. For `openai_responses` use a
+   linked channel with `bearer` and the exact path ending in `/responses`,
+   for example `https://api.openai.com/v1/responses` or
+   `https://api.deepseek.com/responses`. Do not add `protocol` to a local
+   instance. A Responses reference requires a `v2:` fingerprint in the
+   channel review. Keep the `v1:` approval for existing Messages routes.
+   For Messages set a URL ending in `/v1/messages`, choose `bearer` or
    `x-api-key`, and list the actual model IDs this instance can supply. For a
    same-machine gateway use `http://127.0.0.1:3425/v1/messages` and omit
    `awaitHealth` unless the origin serves `/health`. Distribute the available

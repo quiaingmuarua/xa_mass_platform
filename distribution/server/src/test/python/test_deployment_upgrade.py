@@ -281,6 +281,14 @@ class SchemaTest(unittest.TestCase):
             current.update(history=saved["history"]+[[23, "23", "SQL", "V23__unify_model_access.sql", 23, True]],
                            validatedRank=22, migration=23, minimumRuntimeContract=16)
             self.assertEqual(database.db.check(migrating_from=saved), current)
+            unified = dict(current, validatedRank=23)
+            current.update(history=unified["history"]+[[24, "24", "SQL", "V24__llm_responses.sql", 24, True]],
+                           validatedRank=23, migration=24, minimumRuntimeContract=17)
+            self.assertEqual(database.db.check(migrating_from=unified), current)
+            current["history"][-1][3] = "V24__unreviewed.sql"
+            with self.assertRaises(ValueError):
+                database.db.check(migrating_from=unified)
+            current.update(unified, validatedRank=22)
             current["history"][-1][3] = "V23__unreviewed.sql"
             with self.assertRaises(ValueError):
                 database.db.check(migrating_from=saved)

@@ -1012,13 +1012,17 @@ For a local controlled run, use the candidate Host built from the matching Worke
 its gateway fixture. Use `--redis-image ''` for an owned local Redis process.
 
 ```sh
+mkdir -p "$OUTPUT"
+cp -R xa-llm/acceptance/codex "$OUTPUT/codex"
+npm ci --prefix "$OUTPUT/codex" --ignore-scripts --no-audit --no-fund
 python xa-llm/acceptance/repair_task.py \
+  --codex-cli "$OUTPUT/codex/node_modules/.bin/codex" \
   --runtime-zip "$RUNTIME_ZIP" --candidate "$CANDIDATE" \
   --candidate-host "$HOST_DIR" --gateway-fixture "$GATEWAY_DIR" \
   --gateway-cli "$DEST/xa-llm-check/bin/xa-llm-check" --output "$OUTPUT/summary.json"
 ```
 
-Read `messages` for actual Provider identities, per-request outcomes and the
+Read `messages` and `responses` for actual Provider identities, per-request outcomes and the
 independent judge verdicts. A missing or stale Java receipt, incomplete
 Redis observation or failed cleanup fails the job.
 
@@ -1187,8 +1191,8 @@ control. This run makes no claims about real Magpie or paid accounts.
 [Provisioning](repair_task.py) starts one candidate Runtime, private Redis
 and two independent copies of the same SDK-built Host. The fixture enables
 personal consumption and affinity with a 60-second execution lease. Binding
-still has a five-second deadline. Each Host offers one seat on X (p1) and one on Y (p2) for the same actual
-model. One member with two personal keys moves from X to Y for truncation
+still has a five-second deadline. Each Host offers one Messages seat on X
+(p1), one on Y (p2) and a Responses seat (p3) for the same actual model. One member with two personal keys moves from X to Y for truncation
 and JSON, then back to X. After the origin verifies the original key's
 JSON request reached Y, hold that response through the final X turn.
 Only already delivered work continues on Y. Check its completion and Usage
@@ -1197,8 +1201,8 @@ before accepting the verdict.
 A [parked Task](../../kernel_pacer_jvm/doc/dispatch/assignment-dispatch-scheduling.md#candidate-generation-boundary)
 creates no refill demand. Waiting for all seats after the last request exits
 can therefore stall indefinitely. The in-flight JSON call keeps the Task
-active. The shared watermark is three, matching the two X seats and the
-other Y seat when X is idle. Before both the parallel hold and final return,
+active. The shared watermark is five, matching the two X seats, the
+other Y seat and both Responses seats when X is idle. Before both the parallel hold and final return,
 require exactly those identities ready together in one observation. A
 permanent shortage could recycle an idle X candidate before selection.
 During deliberate contention, check the seat needed next. No observation
@@ -1227,6 +1231,43 @@ scheduling status before stopping the Hosts. These later observations
 cannot establish the exact state at claim time. Report only fixture labels,
 phases, placement, counts and status codes. The controlled model tests delivery and client-visible side effects.
 It cannot measure a model's independent problem-solving ability.
+
+The [official Codex CLI](codex/package-lock.json) uses version 0.180.0,
+a private home, the test CA, the [local model profile](codex/models.json)
+and no HTTP or stream retries. On Linux the CLI runs unprivileged in the
+existing coding container with no external network or repository mount.
+A socket relay carries TLS to the test ingress only. The outer container
+isolates the CLI without nested user namespaces. On macOS Codex uses
+`workspace-write` on the disposable project. Both paths disable web
+search and subagents and exclude the personal Key from tool environments.
+
+Start both protocols together. Restarting
+Hosts between phases can leave the old candidates occupying the entire
+shared pool until reclamation. That experiment cannot establish the new
+protocol's behavior.
+
+After the seven Messages, authorize a second protocol for the same member.
+Reject both crossed Keys before submission. Verify that Messages discovery
+does not expose the Responses-only Key's models. On an independent copy
+of the broken project, the [scripted model](java/src/main/java/com/xa/mass/llm/check/CodexTask.java)
+first ends immediately after a complete `apply_patch` item. Require one
+origin call, a failed CLI and no edit. The successful session then requires
+six origin calls for read, patch, local compaction, test, answer and
+a user follow-up via `codex exec resume --last`. Launch a fresh CLI
+process in the same private home and verify it replays the previous
+answer and test result. Discard that home after the run. The
+reported input count for the patch intentionally triggers compaction in the
+isolated CLI. Require the summary marker and test output on later turns.
+Temporarily cool the read Provider after binding, check the peer's actual
+credential on the edit and require a return to the first Provider after
+release. Intermediate requests can borrow. Verify the original preference
+on every follow-up. Check public and hidden tests independently. Neither
+the CLI's raw events nor private work files belong in artifacts.
+
+The independent Release consumer runs one native Responses stream alongside
+its SDK checks. Withhold the terminal until the consumer reads text through
+the HTTPS ingress. Both receipts are required by the release verifier. No live
+provider account, credential or model-quality conclusion is involved.
 
 ### Protocol and deployment receipts
 

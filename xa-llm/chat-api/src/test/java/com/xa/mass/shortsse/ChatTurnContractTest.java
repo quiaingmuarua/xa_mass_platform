@@ -385,7 +385,7 @@ class ChatTurnContractTest {
     @Test void aliasRewritesOnlyTheTopLevelTokenAndAccountsForActualUtf8Bytes() throws Exception {
         var resources = ChatResources.declare("real", List.of(new ChatResources.Declaration("real", List.of("a"))), 32, 64, 60000);
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
-        var endpoint = new MessagesController(channel, null, new tools.jackson.databind.ObjectMapper(), CallObserver.NOOP);
+        var endpoint = new InferenceGateway(channel, null, new tools.jackson.databind.ObjectMapper(), CallObserver.NOOP);
         String prefix = "{ \"messages\": [ {\"model\":\"a\", \"text\":\"😀中文\"} ], \"mo\\u0064el\" : ";
         String suffix = " , \"max_tokens\":4 }";
         for (String token : List.of("\"a\"", "\"\\u0061\"")) {
@@ -476,7 +476,7 @@ class ChatTurnContractTest {
         }
         assertThat(resources.refill()).isEqualTo(ChatResources.declare("public", declarations.subList(0, 1),
                 32, 64, 60000).refill());
-        var endpoint = new MessagesController(channel, null, mapper, CallObserver.NOOP);
+        var endpoint = new MessagesController(new InferenceGateway(channel, null, mapper, CallObserver.NOOP));
         for (String id : List.of("unknown", "closed", "hidden", "personal")) {
             var request = new org.springframework.mock.web.MockHttpServletRequest();
             access.authenticate(request);
@@ -515,7 +515,7 @@ class ChatTurnContractTest {
         var channel=new ChatChannel(null,new ChatScenarioConfiguration(resources).chatProject(),resources,false,c);
         var executions=org.mockito.Mockito.mock(TaskRpcStreamService.class);
         var mapper=new tools.jackson.databind.ObjectMapper();
-        var endpoint=new MessagesController(channel,executions,mapper,CallObserver.NOOP);
+        var endpoint=new MessagesController(new InferenceGateway(channel,executions,mapper,CallObserver.NOOP));
         var request=new org.springframework.mock.web.MockHttpServletRequest();
         access.authenticate(request);
         request.setContent(mapper.writeValueAsBytes(Map.of("model","actual","messages",List.of(),"max_tokens",4)));
@@ -562,7 +562,7 @@ class ChatTurnContractTest {
             org.mockito.Mockito.when(use.taskId()).thenReturn("task");
             org.mockito.Mockito.doReturn(use).when(live).acquire();
             var executions = org.mockito.Mockito.mock(TaskRpcStreamService.class);
-            var endpoint = new MessagesController(live, executions, mapper, observer);
+            var endpoint = new MessagesController(new InferenceGateway(live, executions, mapper, observer));
             for (String cause : List.of("deny", "input", "oversize", "quota", "deadline", "cancelled",
                     "upstream", "sseError", "receipt", "write", "json", "sse")) {
                 var request = new org.springframework.mock.web.MockHttpServletRequest();

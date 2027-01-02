@@ -11,14 +11,14 @@ import traceback
 from archives import runtime_inputs, verified_runtime
 from fixture_channels import approve_host
 from candidate_host import CandidateHost, digest
-from coding_project import project
-from gateway_process import native_origin
+from coding_project import codex_session, project
+from gateway_process import native_origin, responses_supply
 from member_proof import create_member
 from standard_runtime import create_user, standard_runtime
 
 MODEL = "pagination-model"
 API = "/api/v1/llm"
-SEATS = {"a": {"p1": "x", "p2": "y"}, "b": {"p1": "x", "p2": "y"}}
+SEATS = {tag: {"p1": "x", "p2": "y", "p3": "responses"} for tag in ("a", "b")}
 
 
 def provision(api, run, witness):
@@ -33,6 +33,8 @@ def provision(api, run, witness):
     for channel in ("x", "y"):
         define("channels", channel, displayName=channel, addressMode="host", authentication="bearer",
                modelMapping={MODEL: channel + "/" + MODEL})
+    define("channels", "responses", displayName="Responses", addressMode="host",
+           authentication="bearer", protocol="openai_responses", modelMapping={MODEL: "upstream/" + MODEL})
     user = create_member(api, run, witness)
     policy = API + "/consumption/groups"
 
@@ -74,12 +76,14 @@ def capture_failure(run, workers, result):
 def run_repair(args, work, result, runtime):
     work.mkdir(mode=0o700)
     project(work / "project")
-    markers = {k: secrets.token_hex(24) for k in ("input", "tool", "answer", "session", "a1", "a2", "b1", "b2")}
+    project(work / "codex-project")
+    (work / "models.json").write_bytes((Path(__file__).with_name("codex") / "models.json").read_bytes())
+    markers = {k: secrets.token_hex(24) for k in ("input", "tool", "answer", "session", "a1", "a2", "a3", "b1", "b2", "b3")}
     markers["source"] = "page_count(total: int, page_size: int)"
-    # One Y request stays in flight across both idle X checks. The other three
-    # seats must fill the shared watermark without a permanent shortage.
+    # One Y call is deliberately held during the X reuse checks. The three
+    # idle Messages seats and two independent Responses seats can be Ready together.
     catalog = {"enabled": True, "channel-id": "project-rpc-llm-repair",
-               "member-creation-enabled": True, "candidate-count": 3}
+               "member-creation-enabled": True, "candidate-count": sum(map(len, SEATS.values())) - 1}
     settings = Namespace(gateway_fixture=args.gateway_fixture, redis_image=args.redis_image, provider_affinity=True)
     with (ExitStack() as checks,
           standard_runtime(settings, work, markers, result, runtime, catalog=catalog) as env,
@@ -96,9 +100,10 @@ def run_repair(args, work, result, runtime):
             hosts.callback(host.stop)
             installed[tag] = host
         result.update(stage="origins", hostJarSha256=digest(installed["a"].jar))
+        client = hosts.enter_context(codex_session(args.codex_cli, work, gate))
         endpoint, execute = checks.enter_context(native_origin(
             args, work, gate, "repair", markers["input"], markers["a1"], result, model=MODEL,
-            admin=api.key, login=login, consumer=keys["x"], alternate=keys["y"], markers=markers,
+            **client, admin=api.key, login=login, consumer=keys["x"], alternate=keys["y"], markers=markers,
             python=sys.executable, judge=str(Path(__file__).with_name("coding_project.py").resolve())))
         workers = {}
         for tag, seats in SEATS.items():
@@ -110,8 +115,11 @@ def run_repair(args, work, result, runtime):
             for provider, channel in seats.items():
                 seat = tag + provider[-1]
                 host.aliases[provider] = (seat,)
-                host.config["apiProviders"][channel] = dict(endpoint=endpoint, authentication="bearer",
-                        modelMapping={MODEL: channel + "/" + MODEL}, addressMode="host", definitionId=channel, definitionRevision=1)
+                responses = channel == "responses"
+                host.config["apiProviders"][channel] = dict(
+                        endpoint=endpoint.removesuffix("/messages") + "/responses" if responses else endpoint,
+                        authentication="bearer", modelMapping={MODEL: ("upstream" if responses else channel) + "/" + MODEL},
+                        addressMode="host", definitionId=channel, definitionRevision=1)
                 key = host.dir / (seat + ".key")
                 key.write_text(markers[seat])
                 key.chmod(0o600)
@@ -122,7 +130,8 @@ def run_repair(args, work, result, runtime):
             workers.update(host.connected(tuple(tag + p[-1] for p in seats)))
         result["stage"] = "consumer"
         try:
-            execute(workers=workers)
+            execute(workers=workers, provision=lambda: responses_supply(
+                    api, run, witness, MODEL, login, "x", {s: markers[s] for s in ("a3", "b3")}, workers))
         except (RuntimeError, TimeoutError):
             # native_origin reads the verdict during outer teardown, after both Hosts
             # have stopped. Capture a separate failure-time snapshot while they live.
@@ -136,7 +145,7 @@ def run_repair(args, work, result, runtime):
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     runtime_inputs(parser)
-    for name in ("gateway-cli", "gateway-fixture", "candidate-host", "output"):
+    for name in ("codex-cli", "gateway-cli", "gateway-fixture", "candidate-host", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--commit")
     parser.add_argument("--version")

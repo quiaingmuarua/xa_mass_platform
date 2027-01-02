@@ -1,6 +1,6 @@
 # XA LLM · Model resource scheduling
 
-XA LLM serves Anthropic Messages and the group-authorized [Seedance video API](video-api/README.md)
+XA LLM serves Anthropic Messages, [OpenAI Responses](#codex-and-responses) and the group-authorized [Seedance video API](video-api/README.md)
 over shared model resources.
 Clients choose a model. XA LLM checks access and expresses the request's
 requirements and optional Provider preference. XA Mass selects and claims
@@ -12,7 +12,7 @@ one eligible Worker. The client keeps its history and runs its tools.
 | --- | --- |
 | Understand demand, definitions and distributed supply | [Business architecture](#business-architecture) |
 | Use the Ark SDK for video | [Native video and task ownership](video-api/README.md) |
-| Call a model | [Standard SDK](#standard-sdk-without-session-headers), [Claude Code](#personal-development-session) or [Desktop discovery](#desktop-gateway-and-discovery) |
+| Call a model | [Standard SDK](#standard-sdk-without-session-headers), [Claude Code](#personal-development-session), [Codex](#codex-and-responses) or [Desktop discovery](#desktop-gateway-and-discovery) |
 | Find my models, copy client settings or send a test turn | [XA LLM workspace](#console-workspace) at `/llm` |
 | Supply an existing model | [Built-in Host](#built-in-host) in the Runtime, [Standalone Worker Host](#standalone-worker-host) on Java 21. The Host needs no Consumer key or Qwen images. |
 | Set up the first account, invite a member and resume service | [Operator walkthrough](deployment/README.md#first-day-and-continuing-operations) and [Operator Journey Nightly](acceptance/README.md#operator-journey) |
@@ -236,7 +236,7 @@ rechecks that choice and model use before private delivery.
 
 In **个人 API Key** give a key a name and check **模型及渠道**.
 Save the `xllm_` secret immediately. Use it as the Bearer token only for
-model discovery, Messages on Native or enabled Desktop paths, and the
+Messages discovery, Native or Desktop Messages, native Responses and the
 [group-authorized video task operations](video-api/README.md). Use [browser login](../server_jvm/README.md#browser-login) or the platform
 `xak_` key for the workspace. Keep supplier credentials on the Host. The SDK
 example below reads the personal `xllm_` token from `XA_MASS_API_KEY`. Leave other SDK credentials
@@ -250,7 +250,7 @@ unset. The gateway rejects mixed credentials.
 | POST `/keys/{keyId}/enabled` | Send `revision` and `enabled` to pause or resume. |
 | POST `/keys/{keyId}/reset` | Send `revision` to replace the secret. Save the new token immediately. |
 | POST `/keys/{keyId}/revoke` | Send the current key revision with your platform login to permanently revoke one of your keys. Returns 204. |
-| POST `/playground/messages` | Standard Messages with `X-XA-Consumption-Key-Id` identifying a key you own and `X-XA-Expected-Channel` matching the reviewed destination. Only ordinary models are available here. |
+| POST `/playground/messages` | Standard Messages with `X-XA-Consumption-Key-Id` identifying a key you own and `X-XA-Expected-Channel` matching the reviewed destination. The selected channel must use Messages. |
 | GET `/consumption/groups` | Managers of Project `chat` read groups, their immutable `groupIdentity`, multipliers, members, Key counts and policy and definition revisions. |
 | POST `/consumption/groups/review` | Submit both revisions and either a group draft or a user ID and group ID. Empty group ID clears membership. Check `multipliers`, `priceKeys`, authorization changes and `reconfigureKeys` before applying. |
 | POST `/consumption/groups` | Apply the identical request with the reviewed confirmation. Reload on conflict or uncertain result. |
@@ -280,7 +280,7 @@ continue to validate the affected configuration together.
 | Field | Meaning |
 | --- | --- |
 | `expiresAt` | Absolute ISO instant. Discovery and admission close at this server time. Extend an expired key to use it again. |
-| `maxConcurrency` | 1–1024 active calls across Native, Desktop and Playground. The shared charging group limit still applies. |
+| `maxConcurrency` | 1–1024 active calls across Native, Desktop, Playground and Responses. The shared charging group limit still applies. |
 | `dailyLimitPoints` | Nonnegative point decimal string with up to six fractional digits. Resets at midnight in the Usage reporting zone. |
 | `totalLimitPoints` | Same format, counted since `spend.trackingSince`. The first day for existing keys starts at upgrade. |
 
@@ -338,6 +338,70 @@ route that accepted the private send. Check the independent upstream and
 terminal receipts for the outcome. Host-local provider details still require
 `runtime.view`.
 
+## Codex and Responses
+
+Use one registered chat model, a personal `xllm_` Key and a group grant for a
+[native Responses channel](deployment/README.md#responses-supply). For the
+same maker, use separate Keys to select Messages and Responses concurrently.
+The model stays visible without a live Provider. Use `/v1/models`, Desktop and
+Playground only with a Messages channel.
+
+Set `XA_LLM_API_KEY` in the client's environment. In a private Codex home use
+the following `config.toml`, substituting the authorized model and portal.
+
+```toml
+model = "deepseek-flash"
+model_provider = "xa-llm"
+web_search = "disabled"
+
+[shell_environment_policy]
+exclude = ["XA_LLM_API_KEY"]
+
+[model_providers.xa-llm]
+name = "XA LLM"
+base_url = "https://console.example.com/api/v1/llm/v1"
+env_key = "XA_LLM_API_KEY"
+wire_api = "responses"
+supports_websockets = false
+request_max_retries = 0
+stream_max_retries = 0
+
+[model_providers.xa-llm.capabilities]
+remote_compaction = "unsupported"
+```
+
+Codex 0.180.0 can use a [local model catalog](acceptance/codex/models.json).
+For a custom model, copy the fixture, change the slug to the authorized ID,
+review its tool format and actual context limit, and set the top-level
+`model_catalog_json` to the local path. This is client configuration only.
+Local compaction can issue another ordinary, metered inference request.
+See the [Codex settings](https://developers.openai.com/codex/config-reference/)
+and [controlled coding proof](acceptance/README.md#consumer-repair).
+
+`POST /api/v1/llm/v1/responses` requires Bearer authentication, `chat.use`,
+Project `chat`, a selected `openai_responses` grant, `model`, text or item
+`input`, `stream: true` and `store: false`. The client replays history, tool
+outputs and opaque reasoning. The Gateway only rewrites the top-level model.
+It rejects saved conversations, previous response references, background
+execution, media and hosted tools. No protocol translation, account switching
+across channels or automatic retry occurs.
+
+The shared [input limits](#messages-input-admission) apply. Text can stream
+immediately. From the first client tool item, retain the ordered tail until
+`response.completed` and a verified XA receipt agree. The current record
+and retained tail together have a 4 MiB UTF-8 limit per request and 32 MiB
+per Runtime. Overflow, gaps, incomplete or failed responses, disconnection
+and malformed terminals discard any unreleased tools. Once delivery starts,
+a client disconnect can leave local effects unknown. Inspect files before
+issuing another task.
+
+Usage records `entrypoint=responses`. Subtract reported cache reads and
+separate writes from total input. Output already includes reasoning.
+Optional missing cache counts follow existing estimates. Contradictory
+counters or unsupported tiered cache writes cannot debit the wallet.
+The [normal settlement rules](#service-points) still require a successful
+terminal write and pin prices and multipliers at admission.
+
 ## Native Messages Gateway
 
 The logical inference Channel can span [successive physical Tasks](deployment/README.md#inference-task-rotation).
@@ -349,7 +413,7 @@ personal grants and session preferences. It never resubmits the prompt.
 Usage keeps the physical ID for runtime observers within the existing in-memory
 history limit, even after the Task itself has been purged.
 
-**Text inference uses Anthropic Messages.** Video uses the same Ark client with standard and [CheAPI](video-api/README.md#cheapi-native-supply) Seedance endpoints.
+**This entry uses Anthropic Messages.** Video uses the same Ark client with standard and [CheAPI](video-api/README.md#cheapi-native-supply) Seedance endpoints.
 Use the deployed Base URL `https://<console>/api/v1/llm` or the
 [local Preview address](#interactive-preview), your XA Mass
 personal API key as a Bearer token and an authorized model ID. The caller needs
@@ -358,9 +422,9 @@ a Session ID. Keep registration credentials and supplier keys on the Host.
 
 | Relative to the Base URL | Contract |
 | --- | --- |
-| `GET /v1/models` | Authorized chat models and exact aliases. Discovery requires no Worker or inference Task. |
+| `GET /v1/models` | Authorized Messages models and exact aliases. Discovery requires no Worker or inference Task. |
 | `POST /v1/messages` | One JSON or SSE inference request. The client supplies history, including tool results. |
-| `GET /catalog` | Personal workspace catalog. `playgroundModels` contains its chat models and excludes video. |
+| `GET /catalog` | Personal workspace catalog. `playgroundModels` lists Messages candidates. Check the selected Key separately. |
 | `GET /configuration` | Deployment declarations and this caller's access flags. Requires `projects.observe` on `chat` or `runtime.view`. Managers of `chat` can request `?include=supply` for the effective built-in declaration. |
 
 The first two routes serve Messages clients. The other two are XA LLM
@@ -1143,8 +1207,8 @@ and confirm the affected people and Keys. The member reassignment dialog shows
 changes to wallet charging and the per-user concurrency limit even when the channels
 and multipliers stay the same. Changes apply to new calls. Already admitted calls
 retain their terms. In charging groups the limit defaults to four concurrent calls per
-user (1–1024), shared across personal credentials, Native, Desktop and Playground.
-Free calls in those groups share the same limit. Observation-only Messages do not apply
+user (1–1024), shared across personal credentials, Native, Desktop, Playground and Responses.
+Free calls in those groups share the same limit. Observation-only calls do not apply
 this billing limit. [Video submissions](video-api/README.md#video-pricing-and-settlement)
 use the configured concurrency ceiling for all modes and release the submission
 slot after the upstream create returns. Long-running video jobs have a separate
@@ -1167,7 +1231,7 @@ a specific cause keep their original evidence.
 
 Five consecutive unbillable deliveries in the last 60 seconds pause new paid calls
 for 60 seconds on the same actual model, global channel and output mode (JSON or SSE).
-Native, Desktop and Playground share this rule across members, Keys and instances.
+Native, Desktop, Playground and Responses share this rule across members, Keys and instances.
 A valid metered completion clears an unfinished streak. Errors, cancellations, explicitly
 free and observation-only calls do not participate. A pause has a fixed deadline.
 In-flight results still settle and cannot shorten or extend it. Admission reopens on
@@ -1230,7 +1294,7 @@ before changing user permissions. An external Host may serve inference while rem
 is off. An administrator can set up the account and open group assignment even without
 personal use of its models. Group membership and the personal Key selection still govern calls.
 
-A local Messages rejection can return a fixed `X-XA-Access-Reason` code for the Key,
+A local Messages or Responses rejection can return a fixed `X-XA-Access-Reason` code for the Key,
 group, model or channel requirement. The same reason appears in Usage. A known
 requested name can be retained before admission. No executed model, Worker or delivery
 is inferred from it. Older `model_access` rows remain ambiguous. Check the submission
@@ -1394,7 +1458,7 @@ prompts, outputs, tools, session IDs, credentials or raw errors. See
 ### Business reconciliation
 
 Open **使用情况 → 业务对账** with `chat.use` and `projects.manage` on chat.
-Only Messages participate. Select any retained period of up to 62 report days.
+Reconciliation covers Messages and Responses. Select any retained period of up to 62 report days.
 The inclusive end in the UI becomes the exclusive API end. Standard reference
 value includes exact and estimated successful amounts. Each Token count has
 its own sample count. Inspect missing rates, partial meters, legacy values,
@@ -1450,7 +1514,7 @@ history and cursors. Every read requires `chat.use` and the chat Project.
 | --- | --- |
 | `scope=me` (default) or `global` | Current caller or managers of `chat` for global. Managers of `chat` and runtime viewers can see delivered instances. |
 | `view=recent` (default) or `users` | Newest completion first, or global user summaries in user ID order. Follow `nextCursor` as `cursor` with the same filters. Limit 1–100, default 50. |
-| `entrypoint` | Filter recent rows by `native`, `desktop` or `playground`. `desktopModelProvider` records the requested maker. The matched path identifies the entrypoint, independently of client software. |
+| `entrypoint` | Filter recent rows by `native`, `desktop`, `playground` or `responses`. `desktopModelProvider` records the requested maker. The matched path identifies the entrypoint, independently of client software. |
 | `model` | Filter totals and rows by the resolved model. Aliases share totals. Model counts settle on finish. Active and peak always span all models. |
 | `messageId`, `outcome` | Exact filters on retained calls only. See the [public contract](../frontend/public/reference/openapi.json). |
 
@@ -1636,15 +1700,14 @@ dimensions, two Providers with one and two ready entries have a 1:2 draw
 ratio regardless of configured capacity. Bounded refill can hide supply.
 Borrowing alone cannot establish upstream saturation.
 
-Claude Code and OpenCode use their native session headers. Other clients can
+Claude Code and OpenCode use their native session headers. Responses prefers `thread-id`, then `session-id`, then `X-XA-Session-Id`. Other clients can
 send `X-XA-Session-Id`, which stays at Runtime. Playground generates one per conversation. The key includes the
-authenticated caller, Project, client header kind, session and resolved model.
+authenticated caller, Project, personal Key, selected channel, protocol, client header kind, session and resolved model.
 Aliases share one preference. One Runtime retains up to 4,096 keyed digests
 in access order, including pending first calls. Entries expire after 30 idle
 minutes. Eviction and restart forget the preference.
 
-The first verified response flushed with a nonempty stop reason wins. SSE
-also requires a native message start and final stop event. Concurrent later
+The first verified delivery wins. Messages needs a nonempty stop reason and, for SSE, a native message start and final stop. Responses needs the completed event. Concurrent later
 completions, temporary borrowing, failed writes and detached writers cannot
 replace the preference.
 
@@ -1662,11 +1725,11 @@ connection. They confer no access and prove no upstream cache savings.
 
 | Step | Decision and evidence |
 | --- | --- |
-| Messages entry | Validate request shape and access. Resolve an exact alias to its configured model before selection. Preserve native system instructions, tools, content blocks and generation options. |
+| Messages or Responses entry | Validate request shape and access. Resolve an exact alias to its configured model before selection. Preserve native system instructions, tools, content blocks and generation options. |
 | XA LLM selection | Use the actual model, required global channel and optional Provider preference for one Item on the lazy service-owned RPC Channel (default `project-rpc-llm-inference`). Tool results travel in a subsequent client request. |
 | XA Mass | Matching evaluates generic attributes in `chat-model-target`. Pacer dispatches, Kernel claims, Server binds the route. Only that verified route receives the private input in its Command copy. The Item holds a one-use opaque reference. |
 | [Host Handler](worker-host/src/provider/java/com/xa/mass/worker/javase/ChatStreamingHandler.java) | [MessagesProvider](worker-host/src/provider/java/com/xa/mass/worker/javase/MessagesProvider.java) checks the actual model, resolves the channel spelling, applies the instance's credential and sends one HTTP request. The first ordered fragment carries private HTTP metadata, later fragments carry UTF-8 body data. Cancellation targets that Call. |
-| HTTP writer | Interpret the native response and wait for Server receipt verification before flushing JSON or the final SSE `message_stop`. HTTP errors retain the upstream status with sanitized content. A broken committed stream can emit an error only while writable. |
+| HTTP writer | Interpret the native response and wait for Server receipt verification before flushing JSON, `message_stop` or the held Responses tail. HTTP errors retain the upstream status with sanitized content. A broken committed stream can emit an error only while writable. |
 
 The [local Server streaming API](../server_jvm/README.md#local-streaming-rpc)
 handles the connection, ordered fragments, cancellation and TASK receipt.
@@ -1806,7 +1869,8 @@ Each replica admits one upstream attempt at a time. Set `maxParallel` to the num
 dedicated to the Provider. The local Compose helper reads these counts from the same file.
 Host configuration uses the Java Simulator's maximum of 15,000 inventory entries as a guard
 before expanding replica lists. The exercised reference topology contains three replicas.
-Use a loopback `http://127.0.0.1:<port>/v1/messages` or configured HTTPS endpoint.
+For Responses use a [linked Bearer channel](deployment/README.md#responses-supply).
+For Messages use a loopback `http://127.0.0.1:<port>/v1/messages` or configured HTTPS endpoint.
 Uncredentialed HTTP is restricted to that loopback path. Remote models require
 `apiKeyFile` and explicit `bearer` or `x-api-key` authentication.
 Set `awaitHealth: true` to wait for a local Provider's initial health check.
@@ -1939,7 +2003,7 @@ remain available.
 | To change | Source |
 | --- | --- |
 | SDK evidence and HTTP/SSE acceptance | [SDK client](acceptance/sdk_evidence.py), [client checks](acceptance/README.md#client-evidence) |
-| Admission and delivery | [Messages entry](chat-api/src/main/java/com/xa/mass/shortsse/MessagesController.java), [HTTP writer](chat-api/src/main/java/com/xa/mass/shortsse/MessagesResponse.java) |
+| Admission and delivery | [Shared execution](chat-api/src/main/java/com/xa/mass/shortsse/InferenceGateway.java), [Messages](chat-api/src/main/java/com/xa/mass/shortsse/MessagesResponse.java), [Responses](chat-api/src/main/java/com/xa/mass/shortsse/ResponsesOutput.java) |
 | Resource selection | [Catalog and queries](chat-api/src/main/java/com/xa/mass/shortsse/ChatResources.java), [Provider preference](chat-api/src/main/java/com/xa/mass/shortsse/ProviderAffinity.java) |
 | JVM Host, replica lifecycle and model calls | [worker-host](worker-host/src/main/java/com/xa/mass/worker/javase/ChatWorkerHost.java), [Host packaging](worker-host/packaging/chat_host_release.py) |
 | Workspace, resource and scheduling views, read-only configuration | [web](web/src/LlmWorkspace.vue) |

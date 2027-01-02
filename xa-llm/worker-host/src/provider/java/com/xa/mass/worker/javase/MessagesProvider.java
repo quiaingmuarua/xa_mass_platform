@@ -60,6 +60,7 @@ final class MessagesProvider {
 
     MessagesProvider(List<String> models, ApiProviderConfig channel, String key,
                       String hostKey, String providerId, String usageType) {
+        if (ApiProviderConfig.RESPONSES.equals(channel.protocol()) && key == null) throw ProviderConfig.invalid("apiKeyFile");
         if (channel.hostAddress ? (key == null) != "none".equals(channel.authentication)
                 : "https".equals(channel.endpoint.getScheme()) && key == null) throw ProviderConfig.invalid("apiKeyFile");
         this.models = List.copyOf(models);
@@ -145,17 +146,20 @@ final class MessagesProvider {
     }
 
     Request request(Map<String, Object> input, String streamId) throws IOException {
-        if (channel.video()) throw new IOException("Not a Messages channel");
-        if (!(input.get("messagesBody") instanceof String body)
-                || !(input.get("headers") instanceof Map<?, ?> headers)) throw new IOException("Missing Messages input");
+        boolean responses = ApiProviderConfig.RESPONSES.equals(channel.protocol());
+        if (channel.video() || !channel.protocol().equals(input.getOrDefault("protocol", ApiProviderConfig.MESSAGES)))
+            throw new IOException("Incorrect channel protocol");
+        if (!(input.get(responses ? "responsesBody" : "messagesBody") instanceof String body)
+                || !(input.getOrDefault("headers", Map.of()) instanceof Map<?, ?> headers))
+            throw new IOException("Missing inference input");
         MessagesModelToken token;
-        try { token = MessagesModelToken.read(body); }
-        catch (IllegalArgumentException invalid) { throw new IOException("Invalid Messages input"); }
+        try { token = responses ? MessagesModelToken.responses(body) : MessagesModelToken.read(body); }
+        catch (IllegalArgumentException invalid) { throw new IOException("Invalid inference input"); }
         if (!models.contains(token.model)) throw new IOException("Incorrect model binding");
         String upstream = channel.modelMapping.get(token.model);
         if (upstream == null) throw new IOException("Missing upstream mapping");
-        var request = new Request.Builder().tag(String.class, upstream).url(endpoint + (Boolean.TRUE.equals(input.get("beta")) ? "?beta=true" : ""));
-        for (String name : FORWARDED) {
+        var request = new Request.Builder().tag(String.class, upstream).url(endpoint + (!responses && Boolean.TRUE.equals(input.get("beta")) ? "?beta=true" : ""));
+        if (!responses) for (String name : FORWARDED) {
             if (headers.get(name) instanceof String value) request.header(name, value);
         }
         if (key != null) {
@@ -172,8 +176,8 @@ final class MessagesProvider {
         var media = response.body().contentType();
         int status = response.code();
         if (status == 200 && (media == null || !(media.type() + "/" + media.subtype()).equals(
-                stream ? "text/event-stream" : "application/json"))) throw new IOException("Unexpected Messages response");
-        if (status != 200 && (status < 400 || status > 599)) throw new IOException("Unexpected Messages status");
+                stream ? "text/event-stream" : "application/json"))) throw new IOException("Unexpected inference response");
+        if (status != 200 && (status < 400 || status > 599)) throw new IOException("Unexpected inference status");
 
         // Ordered and covered by the same receipt as the body. Never relay arbitrary error text.
         var metadata = new LinkedHashMap<String, Object>();
@@ -186,7 +190,7 @@ final class MessagesProvider {
             metadata.put("hostKey", hostKey);
             metadata.put("providerId", providerId);
         }
-        String requestId = response.header("request-id");
+        String requestId = ApiProviderConfig.MESSAGES.equals(channel.protocol()) ? response.header("request-id") : null;
         if (requestId != null && requestId.matches("[a-zA-Z0-9_.:-]{1,128}")) metadata.put("requestId", requestId);
         sink.accept(Jsons.toJson(metadata));
         if (status != 200) return;

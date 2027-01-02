@@ -66,6 +66,7 @@ function seed(prepared: boolean, video: boolean): SavedGroup[] {
     ...(prepared
       ? [
           group("coding", "编码订阅", {
+            DeepSeek: route("deepseek-responses", flash),
             Zhipu: route("opencode-go", "glm-5.3"),
             Moonshot: route("opencode-go", "kimi-k3.1-pro")
           })
@@ -145,6 +146,7 @@ export function createGroupAccess(
         if (!maker || !Object.hasOwn(channel.modelMapping, model)) continue;
         (result[id] ??= {
           displayName: channel.displayName,
+          protocol: channel.protocol,
           ...(channel.protocol === "seedance"
             ? { videoDeleteSupported: !singleVideoLookup(channel.endpoint) }
             : {}),

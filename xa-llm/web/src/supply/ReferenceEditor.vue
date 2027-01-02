@@ -13,7 +13,7 @@ import {
 } from "./definitions";
 import { hostTargetIssue, states, SupplyFailure, type Management } from "./managed";
 import { authenticationLabel, validId, origin, type Declaration } from "./summary";
-import { messagesAddress, validEndpoint } from "./draft";
+import { messagesAddress, responsesAddress, validEndpoint } from "./draft";
 const props = defineProps<{
   target: Reference;
   directory: Directory;
@@ -84,6 +84,11 @@ watch(
   },
   { immediate: true }
 );
+const targetAddress = computed(() =>
+  c.value?.protocol === "openai_responses"
+    ? responsesAddress(endpoint.value, true)
+    : messagesAddress(endpoint.value, false, true)
+);
 const issues = computed(() => {
   if (live.value?.revision !== hostRevision)
     return ["Host 配置已更新，请关闭后重新核对。"];
@@ -92,17 +97,16 @@ const issues = computed(() => {
   if (!previous && Object.hasOwn(props.source.apiProviders, name.value))
     return ["本机名称已使用"];
   if (live.value && !previous && c.value.addressMode === "host") {
-    const issue = hostTargetIssue(
-      live.value,
-      messagesAddress(endpoint.value, false, true)
-    );
+    const issue = hostTargetIssue(live.value, targetAddress.value);
     if (issue) return [issue];
   }
   if (
     !previous &&
     !live.value &&
     c.value.addressMode === "host" &&
-    (!validEndpoint(endpoint.value) ||
+    ((c.value.protocol === "openai_responses"
+      ? !responsesAddress(endpoint.value, true)
+      : !validEndpoint(endpoint.value)) ||
       (c.value.authentication === "none" && !endpoint.value.startsWith("http:")))
   )
     return ["请填写本机服务地址，免认证仅支持 127.0.0.1 回环 HTTP"];
@@ -137,9 +141,7 @@ async function confirm() {
       local,
       definition.value,
       def,
-      def.addressMode === "host"
-        ? messagesAddress(endpoint.value, false, true)
-        : endpoint.value,
+      def.addressMode === "host" ? targetAddress.value : endpoint.value,
       previous,
       updates.value
     );
@@ -193,9 +195,13 @@ async function confirm() {
           >{{ live ? "当前 Host 服务地址" : "模拟本机地址"
           }}<input
             v-model.trim="endpoint"
-            placeholder="http://127.0.0.1:18090/v1/messages"
+            :placeholder="
+              c.protocol === 'openai_responses'
+                ? 'https://api.openai.com/v1/responses'
+                : 'http://127.0.0.1:18090/v1/messages'
+            "
             @input="confirmed = false"
-          /><code v-if="live">{{ messagesAddress(endpoint, false, true) }}</code></label
+          /><code v-if="live">{{ targetAddress }}</code></label
         >
         <small v-if="live && previous"
           >当前目标 {{ live.apiProviders[name].endpoint }}</small

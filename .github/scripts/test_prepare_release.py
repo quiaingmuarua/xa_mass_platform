@@ -202,7 +202,9 @@ class ReleasePromotionTest(unittest.TestCase):
                           gatewayCliSha256=hashlib.sha256(b"exercised-cli").hexdigest(),
                           jarSha256="e"*64, proof=evidence["proof"], anthropicSdk="2.20.0",
                           gatewayOnly=dict(passed=True, personalDiscovery=True, platformInferenceDenied=True, hostJarSha256="e"*64, runtime=evidence["runtime"],
-                                           stage="complete", cleanup=True, messages=messages),
+                                           stage="complete", cleanup=True, messages=messages,
+                                           responses=dict(verified=True, protocolIsolation=True,
+                                                          earlyText=True, usageRows=1, upstreamCalls=1)),
                           sharedCapacity=dict(passed=True, personalDiscovery=True, offlineCheck=True, sourcesVerified=True, runtime=evidence["runtime"]))
         def download(*args):
             name = args[args.index("--name")+1]
@@ -226,6 +228,11 @@ class ReleasePromotionTest(unittest.TestCase):
                                         (messages, "usageRows", 9), (messages, "upstreamCalls", 10),
                                         (messages, "toolRoundTrip", False), (messages, "cancelAndReuse", False),
                                         (messages, "incompleteRejected", False), (standalone["gatewayOnly"], "cleanup", False),
+                                        (standalone["gatewayOnly"]["responses"], "earlyText", False),
+                                        (standalone["gatewayOnly"]["responses"], "verified", False),
+                                        (standalone["gatewayOnly"]["responses"], "protocolIsolation", False),
+                                        (standalone["gatewayOnly"]["responses"], "usageRows", 0),
+                                        (standalone["gatewayOnly"]["responses"], "upstreamCalls", 2),
                                         (standalone["gatewayOnly"], "personalDiscovery", False),
                                         (standalone["gatewayOnly"], "platformInferenceDenied", False),
                                         (standalone["sharedCapacity"], "personalDiscovery", False)]:

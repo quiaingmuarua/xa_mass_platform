@@ -4,7 +4,7 @@ import { capacity, validId, validMapping, type Declaration } from "./summary";
 
 export type Mode = "built-in" | "remote";
 export type ChannelDraft = {
-  protocol?: "seedance" | "anthropic_messages";
+  protocol?: "seedance" | "anthropic_messages" | "openai_responses";
   customId?: boolean;
   id: string;
   endpoint: string;
@@ -101,6 +101,25 @@ export function videoAddress(value: string) {
   if (path === "/api/v3" || path === taskPath) return origin + taskPath;
   if (path === "/doubao/api/v3" || path === doubaoPath) return origin + doubaoPath;
   return "";
+}
+// Responses uses the exact reviewed URL, including any vendor prefix.
+export function responsesAddress(value: string, local = false) {
+  const url = address(value);
+  if (
+    !url ||
+    (!local &&
+      (url.protocol !== "https:" ||
+        url.port ||
+        !/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*$/i.test(url.hostname))) ||
+    !url.pathname.endsWith("/responses") ||
+    url.pathname.includes("//") ||
+    url.pathname.includes("%") ||
+    !value.endsWith(url.pathname) ||
+    /\/\.{1,2}(?:\/|$)/.test(value)
+  )
+    return "";
+  const host = value.split("/")[2].replace(/:\d+$/, "").toLowerCase();
+  return host.startsWith("[") || host === url.hostname ? value : "";
 }
 export function validEndpoint(value: string) {
   const url = address(value);

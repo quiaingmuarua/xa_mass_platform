@@ -175,6 +175,7 @@ class ProofSelectionContractTest(unittest.TestCase):
             ("xa-llm/acceptance/java/build.gradle", {"chat_provider", "llm_capacity_checks"}, {"candidate_distributions"}),
             ("xa-llm/acceptance/java/src/main/java/com/xa/mass/llm/check/Main.java",
              {"chat_provider"}, {"candidate_distributions"}),
+            ("xa-llm/acceptance/codex/package-lock.json", {"chat_provider"}, {"candidate_distributions"}),
             ("xa-llm/acceptance/consume_release.py", {"chat_provider"}, {"candidate_distributions"}),
             ("xa-llm/acceptance/java/src/main/java/com/xa/mass/llm/check/NativeMessages.java",
              {"chat_provider"}, {"candidate_distributions"}),

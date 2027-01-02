@@ -20,7 +20,7 @@ import { utf8Bytes } from "./source";
 
 import { useJourney } from "../shared/journey";
 import { decide, explanation } from "../consumption/access";
-import { useKeys, eligible } from "../consumption/keys";
+import { useKeys, playgroundChannel } from "../consumption/keys";
 import PriceTable from "../shared/PriceTable.vue";
 import { multiplierLabel, priceSummary, trim } from "../shared/pricing";
 const props = defineProps<{ mock?: ChatMockControls; base?: string }>();
@@ -49,12 +49,12 @@ const modelName = (id: string) => catalog.value?.modelDisplayNames?.[id] || id;
 const options = computed(() => {
   const k = keys.value.find((item) => item.keyId === current.value.keyId);
   return (catalog.value?.playgroundModels ?? []).filter(
-    (m) => !k || !!eligible(k, choices.value, m)
+    (m) => !k || !!playgroundChannel(k, choices.value, m)
   );
 });
 const requiresKey = computed(() => !!catalog.value?.consumptionEnabled);
 const available = computed(() =>
-  keys.value.filter((k) => eligible(k, choices.value, current.value.model))
+  keys.value.filter((k) => playgroundChannel(k, choices.value, current.value.model))
 );
 const ready = ref(false);
 function refresh() {
@@ -117,7 +117,7 @@ const access = computed(() => {
 const routed = computed(() => {
   const c = current.value;
   const key = available.value.find((k) => k.keyId === c.keyId);
-  return key && eligible(key, choices.value, c.model);
+  return key && playgroundChannel(key, choices.value, c.model);
 });
 const otherKeys = computed(() =>
   keys.value
@@ -152,7 +152,7 @@ function target(model: string, keyId?: string) {
   if (!catalog.value) return { model };
   if (keyId) {
     const k = keys.value.find((item) => item.keyId === keyId);
-    return { model, keyId, channel: k && eligible(k, choices.value, model) };
+    return { model, keyId, channel: k && playgroundChannel(k, choices.value, model) };
   }
   const result = decide(catalog.value, model, keys.value, choices.value);
   return result.state === "ready" && ready.value
@@ -342,7 +342,7 @@ const selectionLabels: Record<string, string> = {
             <option v-for="k in keys" :key="k.keyId" :value="k.keyId">
               {{ k.name }} ·
               {{
-                choices[eligible(k, choices, current.model)!]?.displayName ||
+                choices[playgroundChannel(k, choices, current.model)!]?.displayName ||
                 "需选择型号"
               }}
               ·

@@ -260,10 +260,14 @@ public class ChatScenarioConfiguration {
         return ModelReference.load(path);
     }
 
-    @Bean MessagesController messagesController(ChatChannel channel, TaskRpcStreamService streams, ObjectMapper mapper,
+    @Bean MessagesController messagesController(InferenceGateway gateway) { return new MessagesController(gateway); }
+
+    @Bean ResponsesController responsesController(InferenceGateway gateway) { return new ResponsesController(gateway); }
+
+    @Bean InferenceGateway inferenceGateway(ChatChannel channel, TaskRpcStreamService streams, ObjectMapper mapper,
             java.util.Optional<UsageStore> store, ModelReference reference) {
         if (consumption != null && usage != null) consumption.observeActivity(usage::checkFirstJoin);
-        return new MessagesController(channel, streams, mapper, usage == null ? CallObserver.NOOP :
+        return new InferenceGateway(channel, streams, mapper, usage == null ? CallObserver.NOOP :
                 store.<CallObserver>map(s -> s.observing(usage, reference)).orElse(usage));
     }
 

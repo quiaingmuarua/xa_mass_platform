@@ -101,7 +101,7 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
                 }
                 var drafts = target.doubaoVideo()
                         ? models.keySet().stream().filter(target::supportsVideoDraft).toList() : List.<String>of();
-                result.put(channel, new Consumption.EligibleChannel(target.displayName(), Map.copyOf(models), grant.multiplier,
+                result.put(channel, new Consumption.EligibleChannel(target.displayName(), Map.copyOf(models), grant.multiplier, target.protocol(),
                         target.video() ? !target.doubaoVideo() : null, drafts));
             });
             return Map.copyOf(result);

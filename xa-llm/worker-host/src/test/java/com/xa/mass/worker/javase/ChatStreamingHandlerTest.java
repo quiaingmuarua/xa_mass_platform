@@ -164,8 +164,16 @@ class ChatStreamingHandlerTest {
         assertEquals(0L, calls.snapshot().get("startedCalls"));
     }
 
-    @Test void abortInterruptsOnlyItsOwnReadAndTheReplicaCanServeAgain() throws Exception {
+    @Test void cancellingResponsesClosesOnlyThatHttpCallAndTheReplicaCanServeAgain() throws Exception {
         var release = new CountDownLatch(1);
+        var closed = new CountDownLatch(1);
+        var channel = new ApiProviderConfig("local", url.resolve("/v1/responses"), "bearer",
+                Map.of("qwen3-0.6b", "qwen3-0.6b"), "test", 1L);
+        var responses = new ChatStreamingHandler(
+                new MessagesProvider(List.of("qwen3-0.6b"), channel, "private", "host", "one", null), http, calls);
+        var input = Map.<String,Object>of("protocol", ApiProviderConfig.RESPONSES, "responsesBody",
+                "{\"model\":\"qwen3-0.6b\",\"stream\":true,\"store\":false,\"input\":\"read\"}");
+        String start = "data: {\"type\":\"response.created\",\"sequence_number\":0}\n\n";
         var peer = new ChatStreamingHandler(new MessagesProvider(List.of("qwen3-0.6b"), url, "bearer", "other-private"), http, calls);
         server.createContext("/", exchange -> {
             try (exchange) {
@@ -173,17 +181,26 @@ class ChatStreamingHandlerTest {
                 exchange.getRequestBody().readAllBytes();
                 exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
                 exchange.sendResponseHeaders(200, 0);
-                exchange.getResponseBody().write(PREFIX.getBytes(StandardCharsets.UTF_8));
-                exchange.getResponseBody().flush();
+                boolean nativeResponse = exchange.getRequestURI().getPath().equals("/v1/responses");
+                var output = exchange.getResponseBody();
+                output.write((nativeResponse ? start : PREFIX).getBytes(StandardCharsets.UTF_8));
+                output.flush();
                 try { release.await(8, TimeUnit.SECONDS); }
                 catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
-                exchange.getResponseBody().write(DONE.getBytes(StandardCharsets.UTF_8));
+                if (nativeResponse && requests.get() == 2) {
+                    // Probe the actual peer after the cancellation, before the next call.
+                    var block = new byte[8192];
+                    try {
+                        for (int i = 0; i < 16; i++) { output.write(block); output.flush(); }
+                    } catch (IOException disconnected) { closed.countDown(); }
+                } else output.write((nativeResponse ? "data: {\"type\":\"response.completed\"}\n\n" : DONE)
+                        .getBytes(StandardCharsets.UTF_8));
             }
         });
         var execution = new Execution();
         var other = new Execution();
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            var producer = executor.submit(() -> assertThrows(IOException.class, () -> handler.execute(INPUT, execution)));
+            var producer = executor.submit(() -> assertThrows(IOException.class, () -> responses.execute(input, execution)));
             try {
                 assertTrue(execution.first.await(4, TimeUnit.SECONDS));
                 var concurrent = executor.submit(() -> { peer.execute(INPUT, other); return null; });
@@ -191,15 +208,16 @@ class ChatStreamingHandlerTest {
                 execution.cancelled = true;
                 execution.abort.run();
                 producer.get(3, TimeUnit.SECONDS);
-                assertTrue(String.join("", execution.data).contains(PREFIX));
+                assertTrue(String.join("", execution.data).contains(start));
                 assertEquals(2, requests.get());
                 assertFalse(concurrent.isDone());
                 release.countDown();
                 concurrent.get(3, TimeUnit.SECONDS);
                 assertTrue(String.join("", other.data).contains(PREFIX));
+                assertTrue(closed.await(3, TimeUnit.SECONDS));
                 var next = new Execution();
-                handler.execute(INPUT, next);
-                assertTrue(String.join("", next.data).contains(PREFIX));
+                responses.execute(input, next);
+                assertTrue(String.join("", next.data).contains("response.completed"));
                 assertEquals(3, requests.get());
                 assertEquals(Map.of("startedCalls", 3L, "activeCalls", 0L, "peakActiveCalls", 2L,
                         "completedCalls", 2L, "failedCalls", 0L, "cancelledCalls", 1L, "upstream429", 0L),

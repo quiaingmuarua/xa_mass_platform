@@ -107,6 +107,16 @@ function prepareDirectory(directory: Directory, models: Listing[]) {
       modelMapping
     };
   }
+  // Catalog and Key access are independent of an online Provider.
+  directory.apiProviders["deepseek-responses"] = {
+    displayName: "DeepSeek Codex",
+    addressMode: "fixed",
+    authentication: "bearer",
+    endpoint: "https://api.deepseek.com/responses",
+    protocol: "openai_responses",
+    definitionRevision: 1,
+    modelMapping: { "deepseek-flash": "deepseek-flash" }
+  };
 }
 const officialTargets = {
   "https://magpie.example.com/v1/messages": "magpie",
@@ -728,8 +738,14 @@ export function createDemo({ prepared = true, official = false, strict = false }
           false,
           reference
         );
+        const text = Object.values(choicesFor(userId)).filter(
+          (c) => c.protocol !== "openai_responses"
+        );
         return {
           ...visible,
+          playgroundModels: visible.playgroundModels.filter((m) =>
+            text.some((c) => Object.hasOwn(c.models, m))
+          ),
           canCreateMembers,
           requireQualifiedChannels: strict,
           consumptionEnabled: true,
@@ -764,6 +780,7 @@ export function createDemo({ prepared = true, official = false, strict = false }
           (!required ||
             !data.value.directory.apiProviders[required]?.modelMapping[model] ||
             !maker ||
+            granted[required]?.protocol === "openai_responses" ||
             granted[required]?.models[model] !== maker)
         )
           throw new Error("该 Key 无法使用此模型");
