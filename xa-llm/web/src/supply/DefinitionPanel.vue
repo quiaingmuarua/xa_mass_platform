@@ -4,6 +4,7 @@ import type { Model } from "../shared/observations";
 import ApiChannelsPanel from "./ApiChannelsPanel.vue";
 import ModelLibraryPanel from "./ModelLibraryPanel.vue";
 import type { Directory } from "./definitions";
+import type { Management } from "./managed";
 import type { Start } from "./onboarding";
 
 defineProps<{
@@ -13,6 +14,7 @@ defineProps<{
   personal: boolean;
   hostNotice?: string;
   online?: boolean;
+  host?: Management;
   checking?: boolean;
   publishedModels?: string[];
   catalog: Model[];
@@ -35,6 +37,7 @@ const emit = defineEmits<{
     :personal="personal"
     :host-notice="hostNotice"
     :online="online"
+    :host="host"
     :checking="checking"
     :published-models="publishedModels"
     :catalog="catalog"

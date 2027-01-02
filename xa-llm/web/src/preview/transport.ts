@@ -8,7 +8,8 @@ import { demoDirectory } from "@/demo-directory";
 import { customerPreview, agentPreview, accountType } from "./customers";
 import { WorkspaceApiError, type WorkspaceTransport } from "../shared/api";
 import { directorySchema } from "../supply/definitions";
-import { modelIds } from "../shared/protocols";
+import type { Endpoints } from "../supply/definitions";
+import { modelIds, mappings } from "../shared/protocols";
 import type { Action } from "../supply/managed";
 import { usagePreview } from "./usageHistory";
 import { previewUsage } from "../usage/preview";
@@ -675,12 +676,38 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
     }
 
     if (pathname === "/supply/definitions/channels/review" && body) {
+      const id = String(body.id);
+      const prev = demo.data.value.directory.apiProviders[id];
+      const known = mappings(prev);
+      const pairs = mappings(body as Parameters<typeof mappings>[0]).filter(
+        (row) => !known.some((m) => m.id === row.id && m.protocol === row.protocol)
+      );
+      const added = [...new Set(pairs.map((m) => m.id))];
+      const addedByProtocol: Record<string, string[]> = {};
+      for (const row of pairs) (addedByProtocol[row.protocol] ??= []).push(row.id);
+      const groups = demo.keyGroups.filter((g) => {
+        const grant = g.channels[id];
+        return (
+          grant &&
+          pairs.some(
+            (row) =>
+              (row.protocol !== "seedance" || grant.videoEnabled) &&
+              (grant.scope === "all" || grant.models.includes(row.id))
+          )
+        );
+      });
+      const members = demo.groupUsers.filter((u) =>
+        groups.some((g) => demo.groups.groupFor(u.id)?.id === g.id)
+      );
       return {
-        groups: [],
-        added: [],
-        members: 0,
-        keys: 0,
-        confirmation: ""
+        groups: groups.map((g) => g.name),
+        added,
+        addedByProtocol,
+        members: members.length,
+        keys: members.reduce((n, u) => n + demo.groups.keyCount(u.id), 0),
+        confirmation: "",
+        upgradeHosts: [],
+        reviewHosts: []
       };
     }
 
@@ -770,7 +797,23 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       const defId = String(body.definitionId ?? "");
       const def = demo.data.value.directory.apiProviders[defId];
       const endpoint = String(body.endpoint ?? def?.endpoint ?? "");
-      return cloneJson(demo.useDefinition(host, local, defId, endpoint, {}));
+      if (
+        !def ||
+        body.revision !== demo.managed().revision ||
+        body.definitionRevision !== def.definitionRevision
+      )
+        throw new WorkspaceApiError("revision_conflict");
+      if (Object.hasOwn(demo.managed().apiProviders, local))
+        throw new WorkspaceApiError("duplicate");
+      return cloneJson(
+        demo.useDefinition(
+          host,
+          local,
+          defId,
+          (body.endpoints as Endpoints) ?? endpoint,
+          {}
+        )
+      );
     }
 
     const removeChannel = pathname.match(/^\/supply\/channels\/([^/]+)\/remove$/);
@@ -792,7 +835,24 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       );
       const endpoint = String(body.endpoint ?? def?.endpoint ?? prior?.endpoint ?? "");
       const updates = (body.modelsByProvider ?? {}) as Record<string, string[]>;
-      return cloneJson(demo.useDefinition(host, local, defId, endpoint, updates));
+      if (
+        !def ||
+        !prior ||
+        body.revision !== demo.managed().revision ||
+        body.definitionRevision !== def.definitionRevision ||
+        (channelOp[2] === "adopt" &&
+          prior.definitionRevision !== body.currentDefinitionRevision)
+      )
+        throw new WorkspaceApiError("revision_conflict");
+      return cloneJson(
+        demo.useDefinition(
+          host,
+          local,
+          defId,
+          (body.endpoints as Endpoints) ?? endpoint,
+          updates
+        )
+      );
     }
 
     // Supply instances

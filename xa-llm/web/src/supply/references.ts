@@ -6,6 +6,7 @@ export const makers = {
   MiniMax: { name: "MiniMax", aliases: [] },
   xAI: { name: "xAI", aliases: ["Grok"] },
   Mistral: { name: "Mistral AI", aliases: [] },
+  ByteDance: { name: "ByteDance", aliases: ["豆包", "Doubao", "字节跳动"] },
   DeepSeek: { name: "DeepSeek", aliases: ["深度求索"] },
   Anthropic: { name: "Anthropic", aliases: ["Claude"] },
   Zhipu: { name: "Zhipu", aliases: ["智谱", "智谱 AI", "GLM"] },
@@ -32,7 +33,21 @@ export const presets = [
     usage: "pay-as-you-go",
     auth: "bearer",
     endpoint: "https://api.deepseek.com/anthropic/v1/messages",
-    docs: "https://api-docs.deepseek.com/guides/anthropic_api"
+    docs: "https://api-docs.deepseek.com/guides/anthropic_api",
+    responses: "https://api.deepseek.com/responses"
+  },
+  {
+    id: "ark-native",
+    catalog: "volcengine",
+    name: "火山方舟",
+    reviewedAt: "2027-01-02",
+    description: "北京区 · 文本与视频",
+    usage: "pay-as-you-go",
+    auth: "x-api-key",
+    endpoint: "https://ark.cn-beijing.volces.com/api/compatible/v1/messages",
+    responses: "https://ark.cn-beijing.volces.com/api/v3/responses",
+    video: "https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks",
+    docs: "https://console.volcengine.com/ark/region:cn-beijing/docs/choose-api"
   },
   {
     id: "anthropic-direct",

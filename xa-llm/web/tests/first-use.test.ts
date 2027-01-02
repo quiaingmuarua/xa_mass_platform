@@ -239,7 +239,13 @@ describe("service reference data", () => {
     expect(new Set(presets.map((p) => p.id)).size).toEqual(presets.length);
     for (const p of presets) {
       expect(p).not.toHaveProperty("models");
-      expect(db.providers.get(p.catalog)?.size).toBeGreaterThan(0);
+      if (p.id === "ark-native") {
+        // Ark has reviewed endpoints but no bundled public account inventory.
+        expect(p.responses).toBe("https://ark.cn-beijing.volces.com/api/v3/responses");
+        expect(p.video).toBe(
+          "https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks"
+        );
+      } else expect(db.providers.get(p.catalog)?.size).toBeGreaterThan(0);
       expect(p.docs).toMatch(/^https:\/\//);
       expect(validEndpoint(p.endpoint)).toBe(true);
       expect(["bearer", "x-api-key"]).toContain(p.auth);

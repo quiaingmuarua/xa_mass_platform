@@ -38,6 +38,7 @@ export type Pair = {
 };
 export type Registration = {
   id: string;
+  kind?: "chat" | "video";
   maker: string;
   displayName?: string;
 };

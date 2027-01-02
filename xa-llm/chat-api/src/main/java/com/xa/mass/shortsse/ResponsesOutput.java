@@ -44,7 +44,7 @@ final class ResponsesOutput extends InferenceResponse {
     }
 
     @Override void event(String raw) throws IOException {
-        var event = payload(raw);
+        var event = events.read(raw, json);
         if (event == null) {
             if (!events.hold) release();
             else {
@@ -54,7 +54,6 @@ final class ResponsesOutput extends InferenceResponse {
             }
             return;
         }
-        events.accept(event);
         var type = event.path("type").asString();
         if (events.completed || events.failed) {
             if (observation != null) observation.responses(event.path("response"), events.completed);

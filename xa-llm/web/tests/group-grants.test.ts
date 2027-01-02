@@ -137,7 +137,13 @@ it("accepts a shared three-route definition, but requires separate accounts for 
   dir.apiProviders.direct.protocols = protocols;
   const current = directorySchema.parse(dir).apiProviders.direct;
   expect(current.protocols?.seedance?.modelMapping).toEqual(modelMapping);
-  expect(() => channelDraft("direct", current)).toThrow();
+  const file = channelDraft("direct", current);
+  expect(Object.keys(file.protocols!)).toEqual([
+    "anthropic_messages",
+    "openai_responses"
+  ]);
+  expect(file.protocols?.seedance).toBeUndefined();
+  expect(() => channelDraft("video", dir.apiProviders.video)).toThrow();
   dir.apiProviders.direct.protocols = {
     openai_responses: both.openai_responses,
     seedance: video

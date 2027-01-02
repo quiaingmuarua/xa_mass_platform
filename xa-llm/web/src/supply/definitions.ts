@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  routeEntries,
+  nativeName,
+  type Protocol,
+  type Routes
+} from "../shared/protocols";
 import { profileSchema } from "../shared/modelProfile";
 import {
   validId,
@@ -9,6 +15,7 @@ import {
   type Declaration
 } from "./summary";
 import {
+  messagesAddress,
   responsesAddress,
   validEndpoint,
   videoAddress,
@@ -16,6 +23,7 @@ import {
 } from "./draft";
 import {
   managementSchema,
+  type InstalledChannel,
   supplyRequest,
   SupplyFailure,
   type Management
@@ -43,7 +51,7 @@ const native = z.strictObject({
   endpoint: z.string().nullish(),
   modelMapping: z.record(model, model).refine(validMapping)
 });
-const protocolRoutes = z
+export const protocolRoutes = z
   .strictObject({
     anthropic_messages: native.refine((r) =>
       r.addressMode === "host"
@@ -149,10 +157,76 @@ export const paths: Record<DefinitionTab, string> = {
   "actual-models": "models",
   "model-providers": "model-providers"
 };
+export type Endpoints = Routes<string>;
+export function hostAddress(p: Protocol, value = "") {
+  return p === "openai_responses"
+    ? responsesAddress(value.trim(), true)
+    : messagesAddress(value, false, true);
+}
+export function localTarget(
+  id: string,
+  d: Definition,
+  endpoints: Endpoints
+): InstalledChannel {
+  const entries = routeEntries(d).map(
+    ([protocol, r]) =>
+      [
+        protocol,
+        {
+          addressMode: r.addressMode,
+          authentication: r.authentication,
+          modelMapping: r.modelMapping,
+          endpoint:
+            r.addressMode === "host" ? (endpoints[protocol] ?? "") : (r.endpoint ?? "")
+        }
+      ] as const
+  );
+  return {
+    definitionId: id,
+    definitionRevision: d.definitionRevision,
+    ...entries[0][1],
+    ...(d.protocols
+      ? { protocols: Object.fromEntries(entries) }
+      : { protocol: entries[0][0] })
+  };
+}
+export function sameRoutes(a: InstalledChannel, b: InstalledChannel) {
+  const expected = routeEntries(a),
+    actual = routeEntries(b);
+  return (
+    expected.length === actual.length &&
+    expected.every(([name, r], i) => {
+      const [key, other] = actual[i];
+      return (
+        name === key &&
+        (r.addressMode ?? "fixed") === (other.addressMode ?? "fixed") &&
+        r.endpoint === other.endpoint &&
+        r.authentication === other.authentication &&
+        sameMapping(r.modelMapping, other.modelMapping)
+      );
+    })
+  );
+}
 export type Reference = { host: string; local?: string; definition?: string };
 export function channelDraft(id: string, c: Definition, local = id): ChannelDraft {
-  if (c.protocols) throw new Error("多协议渠道请使用管理 API 或独立 Host 配置。");
+  const text = routeEntries(c).filter(([p]) => p !== "seedance");
+  if (!text.length) throw new Error("视频服务需要受管内置 Host");
+  if (c.protocols) {
+    const protocols = Object.fromEntries(
+      text.map(([p, r]) => [p, { ...r, endpoint: r.endpoint ?? "" }])
+    );
+    return {
+      id: local,
+      definitionId: id,
+      definitionRevision: c.definitionRevision,
+      protocols,
+      auth: c.authentication,
+      endpoint: c.endpoint ?? "",
+      pairs: []
+    };
+  }
   return {
+    ...(c.protocol ? { protocol: c.protocol } : {}),
     id: local,
     definitionId: id,
     definitionRevision: c.definitionRevision,
@@ -181,16 +255,37 @@ export function compare(
   );
   const issues: string[] = [];
   const live = managed?.hostKey === s.hostKey ? managed : undefined;
-  if (
-    live &&
-    ((live.apiProviders[local]?.addressMode ?? "fixed") !== c.addressMode ||
-      (c.addressMode === "fixed" && live.apiProviders[local]?.endpoint !== c.endpoint))
-  )
-    issues.push("受管地址不同或需要由 Host 自行配置");
-  if (previous.authentication !== c.authentication) issues.push("认证方式不一致");
+  const configured = live?.apiProviders[local];
+  const targets = new Map(routeEntries(c));
+  const before = routeEntries(previous);
+  // Redacted legacy summaries omit the single protocol. The live reference or
+  // a single immutable definition disambiguates that one route.
+  const single = configured?.protocol ?? (c.protocols ? undefined : c.protocol);
+  let equal = targets.size === before.length;
+  for (const [k, prior] of before) {
+    const name = previous.protocols ? k : (single ?? k);
+    const next = targets.get(name);
+    const installed = configured && new Map(routeEntries(configured)).get(name);
+    if (!next || prior.authentication !== next.authentication) {
+      issues.push(nativeName(name) + " · 认证方式不一致");
+      equal = false;
+      continue;
+    }
+    if (
+      configured &&
+      (!installed ||
+        (installed.addressMode ?? "fixed") !== next.addressMode ||
+        (next.addressMode === "fixed" && installed.endpoint !== next.endpoint))
+    )
+      issues.push(nativeName(name) + " · 受管地址不同或需要由 Host 自行配置");
+    if (!sameMapping(prior.modelMapping, next.modelMapping)) equal = false;
+    if (
+      Object.entries(prior.modelMapping).some(([m, up]) => next.modelMapping[m] !== up)
+    )
+      issues.push(nativeName(name) + " · 已有映射不可修改或移除");
+  }
   if (previous.definitionId && previous.definitionId !== definition)
     issues.push("不可改绑其他定义");
-  const equal = sameMapping(previous.modelMapping, c.modelMapping);
   if (!previous.definitionId && !equal) issues.push("关联要求完整模型映射一致");
   if (
     previous.definitionRevision &&
@@ -202,7 +297,10 @@ export function compare(
         : "版本或映射冲突，请核对实际文件"
     );
   for (const [id, p] of instances) {
-    if (p.credentialConfigured !== (c.authentication !== "none"))
+    if (
+      !previous.protocols &&
+      p.credentialConfigured !== (previous.authentication !== "none")
+    )
       issues.push(id + " · 凭据状态与认证方式不符");
     const state = live?.providers[id];
     if (
@@ -273,7 +371,10 @@ export function definitionWriter(
           added: z.array(z.string()),
           members: z.number(),
           keys: z.number(),
-          confirmation: z.string()
+          confirmation: z.string(),
+          addedByProtocol: z.record(z.string(), z.array(z.string())).optional(),
+          reviewHosts: z.array(z.string()).default([]),
+          upgradeHosts: z.array(z.string()).default([])
         })
         .parse(
           await supplyRequest(
@@ -290,18 +391,26 @@ export function definitionWriter(
             transport
           )
         );
+      if (impact.upgradeHosts.length) {
+        const error = new SupplyFailure("host_upgrade_required");
+        error.message += " · " + impact.upgradeHosts.join("、");
+        throw error;
+      }
+      const additions = impact.addedByProtocol
+        ? Object.entries(impact.addedByProtocol).map(
+            ([p, models]) => nativeName(p) + " · " + models.join("、")
+          )
+        : impact.added;
       if (
-        impact.groups.length &&
+        additions.length &&
         !window.confirm(
-          "追加型号 " +
-            impact.added.join("、") +
-            "。整渠道授权的用户组 " +
-            impact.groups.join("、") +
-            " 涉及 " +
-            impact.members +
-            " 名成员、" +
-            impact.keys +
-            " 把已选渠道的 Key（含暂停中的授权）。确认开放？"
+          [
+            "确认扩展渠道？已有账号保持当前范围。",
+            ...additions,
+            "受影响用户组 · " + (impact.groups.join("、") || "无"),
+            impact.members + " 名成员，" + impact.keys + " 把个人 Key（含暂停的授权）",
+            ...impact.reviewHosts.map((h) => "需要采用并重新核准 · " + h)
+          ].join("\n")
         )
       )
         throw new SupplyFailure("cancelled");
@@ -408,7 +517,7 @@ export function modelLibrary(
         id: m.id,
         modelProvider: m.maker,
         displayName: m.displayName || m.id,
-        kind: video ? "video" : "chat"
+        kind: m.kind ?? (video ? "video" : "chat")
       }))
     };
     if (!makers.size && !document.models.length) return directory;
@@ -430,12 +539,15 @@ export async function prepareAccountChannel(
   definition: string,
   def: Definition,
   previous?: Management["apiProviders"][string],
-  hostEndpoint?: string
+  hostEndpoint?: string | Endpoints
 ) {
-  if (def.protocols || previous?.protocols)
-    throw new SupplyFailure("revision_conflict");
-  const endpoint = def.addressMode === "host" ? hostEndpoint : def.endpoint;
-  if (!endpoint) throw new SupplyFailure("revision_conflict");
+  const endpoints =
+    typeof hostEndpoint === "string"
+      ? { [def.protocol ?? "anthropic_messages"]: hostEndpoint }
+      : (hostEndpoint ?? {});
+  const target = localTarget(definition, def, endpoints);
+  if (routeEntries(target).some(([, r]) => !r.endpoint))
+    throw new SupplyFailure("host_address");
   const result = await applyReference(
     base,
     signal,
@@ -445,7 +557,7 @@ export async function prepareAccountChannel(
     local,
     definition,
     def,
-    endpoint,
+    endpoints,
     previous
   );
   if (signal.aborted) throw new SupplyFailure("expired");
@@ -453,13 +565,9 @@ export async function prepareAccountChannel(
   if (
     !result.available ||
     result.hostKey !== host.hostKey ||
-    actual?.protocols ||
     actual?.definitionId !== definition ||
     actual.definitionRevision !== def.definitionRevision ||
-    (actual.addressMode ?? "fixed") !== def.addressMode ||
-    actual.endpoint !== endpoint ||
-    actual.authentication !== def.authentication ||
-    !sameMapping(actual.modelMapping, def.modelMapping)
+    !sameRoutes(target, actual)
   )
     throw new SupplyFailure("revision_conflict");
   return result;
@@ -469,12 +577,12 @@ export async function applyReference(
   base: string,
   signal: AbortSignal,
   transport: WorkspaceTransport | undefined,
-  _host: string,
+  host: string,
   revision: number | undefined,
   local: string,
   definition: string,
   def: Definition,
-  endpoint: string,
+  endpoint: string | Endpoints,
   previous?: Declaration["apiProviders"][string],
   updates: Record<string, string[]> = {}
 ) {
@@ -482,22 +590,38 @@ export async function applyReference(
   const suffix = previous
     ? "/channels/" + encodeURIComponent(local) + (adopt ? "/adopt" : "/link")
     : "/channels/reference";
+  const addresses =
+    typeof endpoint === "string"
+      ? def.addressMode === "host" && !previous
+        ? { endpoint }
+        : {}
+      : Object.keys(endpoint).length
+        ? { endpoints: endpoint }
+        : {};
   const body = {
     revision,
     definitionId: definition,
     definitionRevision: def.definitionRevision,
     ...(!previous
-      ? { id: local, ...(def.addressMode === "host" ? { endpoint } : {}) }
+      ? { id: local, ...addresses }
       : adopt
         ? {
             currentDefinitionRevision: previous.definitionRevision,
-            modelsByProvider: updates
+            ...addresses,
+            ...(Object.keys(updates).length ? { modelsByProvider: updates } : {})
           }
         : {})
   };
   if (new TextEncoder().encode(JSON.stringify(body)).length > 131072)
     throw new SupplyFailure("request_too_large");
-  return managementSchema.parse(
+  const result = managementSchema.parse(
     await supplyRequest(base, signal, suffix, body, undefined, transport)
   );
+  if (
+    result.hostKey !== host ||
+    result.apiProviders[local]?.definitionId !== definition ||
+    result.apiProviders[local].definitionRevision !== def.definitionRevision
+  )
+    throw new SupplyFailure("revision_conflict");
+  return result;
 }

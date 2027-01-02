@@ -47,8 +47,8 @@ export const routeFields = {
   authentication: auth,
   modelMapping: z.record(model, model).refine(validMapping)
 };
-// Keep existing single-route forms typed as before. A shared definition carries both
-// routes and is read-only in those forms. Consumers always use the selected pair.
+// The flat projection is for legacy single-route forms only. Use routeEntries
+// for all delivery targets, including verification and credential confirmation.
 export function unpackRoutes(raw: unknown, definition = false) {
   if (
     !raw ||
@@ -56,6 +56,13 @@ export function unpackRoutes(raw: unknown, definition = false) {
     !("protocols" in raw) ||
     !raw.protocols ||
     typeof raw.protocols !== "object"
+  )
+    return raw;
+  if (
+    "endpoint" in raw ||
+    "authentication" in raw ||
+    "modelMapping" in raw ||
+    "protocol" in raw
   )
     return raw;
   const { protocols, ...rest } = raw;
@@ -71,7 +78,9 @@ export function unpackRoutes(raw: unknown, definition = false) {
   return {
     ...rest,
     ...route,
-    ...(definition && name !== "anthropic_messages" ? { protocol: name } : {}),
+    ...(definition && names.length === 1 && name !== "anthropic_messages"
+      ? { protocol: name }
+      : {}),
     ...(names.length > 1 ? { protocols } : {})
   };
 }
@@ -98,7 +107,8 @@ export function validSelection(
     models: string[];
     modelsByProtocol?: z.infer<typeof protocolModels> | null;
     credentialConfigured: boolean;
-  }
+  },
+  installed = false
 ) {
   const scope = p.modelsByProtocol;
   if (!scope)
@@ -111,6 +121,10 @@ export function validSelection(
   if (ids.size !== p.models.length || p.models.some((m) => !ids.has(m))) return false;
   let auth = false;
   for (const [name, models] of Object.entries(scope)) {
+    // Redacted single-route summaries may omit the protocol. Management
+    // returns it for every non-Messages installation.
+    if (installed && !c.protocols && name !== (c.protocol ?? "anthropic_messages"))
+      return false;
     const route = c.protocols ? c.protocols[nativeNames.parse(name)] : c;
     if (!route || !models.every((m) => Object.hasOwn(route.modelMapping, m)))
       return false;

@@ -4,16 +4,27 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import { ElInputNumber, ElDialog, ElDrawer, ElMessage } from "element-plus";
 import { useWorkspaceApi } from "../shared/api";
 import { previewModeKey } from "../shared/context";
-import type { Pair } from "./onboarding";
+import { suggestId, type Pair } from "./onboarding";
+import {
+  nativeName,
+  routeEntries,
+  type ModelScope,
+  type Protocol
+} from "../shared/protocols";
+import AccountTargets from "./AccountTargets.vue";
+import ProtocolModels from "./ProtocolModels.vue";
 import type { Directory } from "./definitions";
 import MappingFields from "./MappingFields.vue";
 import InstanceFields from "./InstanceFields.vue";
-import ProtocolField from "./ProtocolField.vue";
 import AccountChannel from "./AccountChannel.vue";
 import { validId, validMapping } from "./summary";
 import { singleVideoLookup, validEndpoint } from "./draft";
 import {
   online,
+  accountScope,
+  accountTargets,
+  validTargets,
+  type InstalledChannel,
   SupplyFailure,
   modeLabel,
   quotaPreset,
@@ -33,6 +44,7 @@ export type AccountDraft = {
   count: number;
   usage: string;
   models: string[];
+  modelsByProtocol?: ModelScope;
 };
 const props = defineProps<{
   view: Management;
@@ -51,12 +63,7 @@ const props = defineProps<{
     candidates: string[];
     setup?: {
       issue?: string;
-      target: {
-        addressMode?: "host" | "fixed";
-        endpoint: string;
-        authentication: string;
-        modelMapping: Record<string, string>;
-      };
+      target: InstalledChannel;
       prepare: (signal: AbortSignal) => Promise<Management>;
       configure?: boolean;
       dirty?: boolean;
@@ -70,7 +77,8 @@ const emit = defineEmits<{
   close: [];
   previous: [AccountDraft, string?];
   extend: [AccountDraft];
-  verified: [boolean];
+  prepared: [Management, AccountDraft];
+  verified: [string, string];
   refresh: [];
   saved: [Management, string, string];
 }>();
@@ -80,14 +88,23 @@ const controller = new AbortController();
 const initial = props.view;
 const { action } = props.edit;
 const draft = props.adding?.draft;
-const id = draft?.id ?? props.edit.id ?? crypto.randomUUID();
+const setup = props.adding?.setup;
+const scopeOnly = !!props.edit.scopeOnly;
+const id = ref(
+  draft?.id ||
+    props.edit.id ||
+    suggestId(props.adding?.definition || props.edit.channel || "account", {
+      ...initial.providers,
+      ...Object.fromEntries((initial.retiredIds ?? []).map((id) => [id, true]))
+    })
+);
 const old =
   action !== "remove-channel" && props.edit.id
     ? initial.providers[props.edit.id]
     : undefined;
 const channel = ref(
   action === "remove-channel"
-    ? id
+    ? id.value
     : (old?.apiProvider ??
         props.edit.channel ??
         Object.keys(initial.apiProviders)[0] ??
@@ -107,16 +124,67 @@ const auth = ref("bearer");
 const pairs = ref([["", ""]]);
 const count = ref(old?.maxParallel ?? draft?.count ?? 1);
 const usage = ref(old?.usageType ?? draft?.usage ?? props.adding?.usage ?? "");
-function selectedModels() {
-  const adding = props.adding;
-  if (old) return [...old.models];
-  if (!adding) return [];
-  return (
-    adding.draft?.models.filter((m) => adding.candidates.includes(m)) ??
-    (adding.model && adding.candidates.includes(adding.model) ? [adding.model] : [])
+const available = computed<ModelScope>(() => {
+  const c = route.value;
+  if (!c) return {};
+  return Object.fromEntries(
+    Object.entries(accountScope(c)).flatMap(([p, ids]) => {
+      const subset = ids.filter(
+        (m) => !props.adding || props.adding.candidates.includes(m)
+      );
+      return subset.length ? [[p, subset]] : [];
+    })
+  );
+});
+function defaultScope(): ModelScope {
+  const draft = props.adding?.draft;
+  if (!route.value) return {};
+  if (old) return accountScope(route.value, old);
+  const choices = available.value;
+  const mixed = !!choices.seedance && Object.keys(choices).length > 1;
+  const wanted = props.adding?.model;
+  if (mixed && !wanted && !draft?.modelsByProtocol) return {};
+  return Object.fromEntries(
+    routeEntries(route.value).flatMap(([p]) => {
+      const ids = choices[p]?.filter((m) =>
+        draft?.modelsByProtocol
+          ? draft.modelsByProtocol[p]?.includes(m)
+          : wanted
+            ? m === wanted
+            : draft?.models.length
+              ? draft.models.includes(m)
+              : !!route.value?.protocols
+      );
+      return ids?.length ? [[p, ids]] : [];
+    })
   );
 }
-const models = ref(selectedModels());
+const scope = ref<ModelScope>(defaultScope());
+const models = computed({
+  get: () => [...new Set(Object.values(scope.value).flat())],
+  set: (values: string[]) => {
+    const c = route.value;
+    if (c && !c.protocols)
+      scope.value = { [c.protocol ?? "anthropic_messages"]: values };
+  }
+});
+const protocolSelection = computed(
+  () => !!route.value?.protocols && (action === "create" || scopeOnly)
+);
+const targets = computed(() => {
+  const c = route.value;
+  if (!c) return [];
+  return accountTargets(
+    c,
+    props.adding?.setup || (!c.protocols && !models.value.length)
+      ? accountScope(c)
+      : scope.value
+  );
+});
+const isRegistered = (m: string) =>
+  props.directory
+    ? Object.hasOwn(props.directory.actualModels, m)
+    : modelInfo.value.has(m);
 const modelInfo = computed(() => new Map(props.catalog.map((m) => [m.modelId, m])));
 function modelLabel(id: string) {
   const definition = props.directory?.actualModels[id];
@@ -137,7 +205,13 @@ function leaveAccount() {
   key.value = "";
   visible.value = false;
   confirmed.value = false;
-  return { id, count: count.value, usage: usage.value, models: [...models.value] };
+  return {
+    id: id.value,
+    count: count.value,
+    usage: usage.value,
+    models: [...models.value],
+    modelsByProtocol: scope.value
+  };
 }
 function previous(selection?: string) {
   emit("previous", leaveAccount(), selection);
@@ -146,10 +220,24 @@ const stopVideo = ref(old?.video?.stopped ?? false);
 const changeVideo = computed(
   () => !!old?.video && stopVideo.value !== old.video.stopped
 );
-const allowed = props.catalog.filter(
-  (m) => (old?.video || m.allowed) && old?.models.includes(m.modelId)
+const verifiable = computed(() =>
+  targets.value.filter((t) => Object.keys(t.modelMapping).some(isRegistered))
 );
-const model = ref(allowed[0]?.modelId ?? "");
+const protocol = ref<Protocol>(verifiable.value[0]?.protocol ?? "anthropic_messages");
+const selectedTarget = computed(() =>
+  verifiable.value.find((t) => t.protocol === protocol.value)
+);
+const allowed = computed(() =>
+  Object.keys(selectedTarget.value?.modelMapping ?? {}).filter(isRegistered)
+);
+const model = ref(allowed.value[0] ?? "");
+const shownTargets = computed(() =>
+  action === "verify"
+    ? selectedTarget.value
+      ? [selectedTarget.value]
+      : []
+    : targets.value
+);
 const visible = ref(false);
 const key = ref("");
 function suggestedCredential() {
@@ -181,7 +269,9 @@ const hint = computed(() => {
   if (awaitingTarget.value)
     return props.adding?.definition ? "请选择本机配置" : "选择渠道后可设置凭据和模型";
   if (targetIssue.value) return targetIssue.value;
-  if (!models.value.length) return "请先选择供给模型";
+  if (props.adding?.setup) return "先在本机确认服务目标，无需填写 Key";
+  if (!models.value.length) return "请选择账号用途和供给模型";
+  if (!validId(id.value)) return "请核对账号 ID";
   if (needsKey.value && !demo && !key.value) return "请填写上游 API Key";
 
   if (!countValid.value)
@@ -202,29 +292,35 @@ const saving = ref(false),
   stale = ref(false),
   error = ref("");
 watch(
-  [models, count, usage, credential, key],
+  [id, models, count, usage, credential, key],
   () => {
     confirmed.value = false;
   },
   { flush: "sync" }
 );
-// Channel changes keep the drawer, form and capacity input mounted. Restore
-// only the target's non-secret choices, never its credential or consent.
 watch(
   () => props.edit.channel,
   (next) => {
     if (!props.adding) return;
+    const saved = props.adding.draft;
     channel.value = next ?? "";
-    key.value = "";
-    visible.value = false;
-    confirmed.value = false;
+    id.value =
+      saved?.id ||
+      suggestId(props.adding.definition || channel.value || "account", {
+        ...initial.providers,
+        ...Object.fromEntries((initial.retiredIds ?? []).map((id) => [id, true]))
+      });
+    count.value = saved?.count ?? count.value;
+    usage.value = saved?.usage ?? props.adding.usage ?? "";
     credential.value = suggestedCredential();
-    count.value = props.adding.draft?.count ?? count.value;
-    usage.value = props.adding.draft?.usage ?? props.adding.usage ?? "";
-    models.value = selectedModels();
-    error.value = "";
   }
 );
+watch(channel, () => {
+  key.value = "";
+  visible.value = confirmed.value = false;
+  scope.value = defaultScope();
+  error.value = "";
+});
 const recovery = ref("");
 const setupFailed = ref(false);
 async function checkSaved() {
@@ -244,7 +340,7 @@ async function checkSaved() {
       current.hostKey !== initial.hostKey
     )
       throw new SupplyFailure("unknown");
-    const p = current.providers[id];
+    const p = current.providers[id.value];
     recovery.value = p
       ? "已找到该账号 · " +
         p.models.join("、") +
@@ -261,6 +357,15 @@ async function checkSaved() {
   }
 }
 const verification = ref<Verification>();
+const checks = ref<Record<string, Verification>>({});
+watch(protocol, () => {
+  model.value = allowed.value[0] ?? "";
+  verification.value = undefined;
+});
+watch(model, () => {
+  verification.value = undefined;
+  error.value = "";
+});
 const quotaOnly = !!props.edit.quotaOnly;
 const editing = action === "create" || (action === "configure" && !quotaOnly);
 const preset = computed(() => quotaPreset(initial, route.value) ?? old?.quota?.source);
@@ -275,7 +380,7 @@ async function loadReading() {
   try {
     const summary = await supply(props.base, controller.signal, "/cooldowns/observe", {
       hostKey: initial.hostKey,
-      providerId: id,
+      providerId: id.value,
       builtIn: true
     });
     const { protection } = magpiePolicy.parse(summary);
@@ -324,12 +429,19 @@ function quotaInput(): QuotaSettings {
 const locked = !!initial.requireQualifiedChannels && action === "configure";
 const needsKey = computed(
   () =>
+    !props.adding?.setup &&
     (action === "create" || props.edit.replace) &&
-    route.value?.authentication !== "none"
+    targets.value.some((t) => t.authentication !== "none")
 );
 const targetIssue = computed(
   () =>
     props.adding?.setup?.issue ||
+    (route.value &&
+    !props.adding?.setup &&
+    models.value.length &&
+    !validTargets(route.value, scope.value)
+      ? "模型范围或目标地址不完整，请重新核对配置。"
+      : "") ||
     (action !== "retire" &&
     action !== "disable" &&
     old?.restriction &&
@@ -338,7 +450,10 @@ const targetIssue = computed(
       : "")
 );
 watch(
-  () => route.value?.endpoint,
+  () =>
+    JSON.stringify(
+      shownTargets.value.map((t) => [t.protocol, t.endpoint, t.authentication])
+    ),
   () => {
     key.value = "";
     confirmed.value = visible.value = false;
@@ -347,23 +462,25 @@ watch(
 );
 const title = {
   channel: "新建本机服务",
-  create: "添加账号",
+  create: setup ? "确认本机配置" : "添加账号",
   enable: "启用实例",
   disable: "停用实例",
   retire: "删除账号",
   "remove-channel": "删除空渠道",
   verify: "验证上游",
-  configure: quotaOnly
-    ? "额度设置"
-    : needsKey.value
-      ? "替换 API Key"
-      : locked
-        ? "调整并发"
-        : "编辑配置"
+  configure: scopeOnly
+    ? "调整协议与型号"
+    : quotaOnly
+      ? "额度设置"
+      : needsKey.value
+        ? "替换 API Key"
+        : locked
+          ? "调整并发"
+          : "编辑配置"
 }[action];
 const submitTitle = {
   channel: "创建渠道",
-  create: "保存账号",
+  create: setup ? "确认并继续" : "保存账号",
   enable: "启用并参与调度",
   disable: "停用并排空",
   retire: "确认删除账号",
@@ -401,10 +518,11 @@ onBeforeUnmount(() => {
   key.value = "";
 });
 function input(edit: EditSupply) {
+  const instanceId = id.value;
   const data: Record<string, unknown> = { revision: initial.revision };
-  if (!validId(id)) throw new InputError("账号标识无效，请刷新核对");
+  if (!validId(instanceId)) throw new InputError("账号标识无效，请刷新核对");
   if (edit.action === "retire" || edit.action === "remove-channel") {
-    return { ...data, confirmation: id };
+    return { ...data, confirmation: instanceId };
   }
   if (edit.quotaOnly) {
     data.quota = quotaInput();
@@ -424,29 +542,26 @@ function input(edit: EditSupply) {
     if (Object.keys(mapping).length !== pairs.value.length || !validMapping(mapping))
       throw new InputError("请填写 1–100 组有效、唯一且不串联的映射");
     Object.assign(data, {
-      id,
+      id: instanceId,
       endpoint: endpoint.value,
       authentication: auth.value,
       modelMapping: mapping
     });
   } else if (edit.action === "verify") {
-    if (!allowed.some((m) => m.modelId === model.value))
+    if (!allowed.value.includes(model.value))
       throw new InputError("没有可验证的已授权模型");
     data.model = model.value;
+    data.protocol = protocol.value;
   } else if (edit.action === "create" || edit.action === "configure") {
     if (!route.value || needsSelection.value)
       throw new InputError("请选择可供给模型的 API 渠道");
     if (
-      ((!locked || needsKey.value) && !confirmed.value) ||
-      !models.value.length ||
-      !models.value.every(
-        (m) =>
-          route.value &&
-          Object.hasOwn(route.value.modelMapping, m) &&
-          (!props.adding || props.adding.candidates.includes(m))
-      )
+      ((!locked || needsKey.value || scopeOnly) && !confirmed.value) ||
+      !validTargets(route.value, scope.value) ||
+      !models.value.every((m) => !props.adding || props.adding.candidates.includes(m))
     )
       throw new InputError("请选择模型并确认使用条件");
+    if (scopeOnly) return { ...data, modelsByProtocol: scope.value };
     if (!countValid.value)
       throw new InputError("实例预算须为正整数，Host 合计不超过 15000");
     if (locked) {
@@ -455,11 +570,13 @@ function input(edit: EditSupply) {
     } else
       Object.assign(data, {
         maxParallel: count.value,
-        models: models.value,
+        ...(route.value.protocols
+          ? { modelsByProtocol: scope.value }
+          : { models: models.value }),
         usageType: usage.value
       });
     if (edit.action === "create")
-      Object.assign(data, { id, apiProvider: channel.value });
+      Object.assign(data, { id: instanceId, apiProvider: channel.value });
     if (needsKey.value) {
       if (demo) data.demoCredential = credential.value;
       else {
@@ -473,7 +590,7 @@ function input(edit: EditSupply) {
 }
 async function submit(stop = false) {
   if (saving.value || stale.value) return;
-  const edit: EditSupply = stop ? { action: "disable", id } : props.edit;
+  const edit: EditSupply = stop ? { action: "disable", id: id.value } : props.edit;
   saving.value = true;
   error.value = "";
   busy.value = false;
@@ -481,25 +598,34 @@ async function submit(stop = false) {
   let preparing = false;
   try {
     if (!stop && targetIssue.value) throw new InputError(targetIssue.value);
+    if (
+      props.view.revision !== initial.revision ||
+      props.view.hostKey !== initial.hostKey
+    )
+      throw new SupplyFailure("revision_conflict");
+    if (props.adding?.setup) {
+      if (!confirmed.value || awaitingTarget.value)
+        throw new InputError("请确认渠道目标");
+      preparing = true;
+      const prepared = await props.adding.setup.prepare(controller.signal);
+      if (!controller.signal.aborted) {
+        dirty.value = false;
+        emit("prepared", prepared, leaveAccount());
+      }
+      return;
+    }
     const body = input(edit);
     key.value = "";
     visible.value = false;
-    if (props.adding?.setup) {
-      // Keep the secret out of all service/definition writes. Use the
-      // confirmed Host revision to reject concurrent target changes.
-      preparing = true;
-      const prepared = await props.adding.setup.prepare(controller.signal);
-      if (controller.signal.aborted) return;
-      preparing = false;
-      body.revision = prepared.revision;
-    }
     const result = await online(props.base, controller.signal, transport)(edit, body);
     if (controller.signal.aborted) return;
     if (!result) throw new SupplyFailure("unknown");
     dirty.value = false;
     if ("passed" in result) {
       verification.value = result;
-      emit("verified", result.passed);
+      const pair = nativeName(protocol.value) + " · " + model.value;
+      checks.value[pair] = result;
+      emit("verified", pair, result.passed ? "通过" : "未通过");
       return;
     }
     if (!props.guided && !props.adding)
@@ -516,14 +642,18 @@ async function submit(stop = false) {
                   ? "已停止接收，请排空后重新编辑"
                   : "已更新，请核对当前路由"
       );
-    emit("saved", result, id, edit.action === "channel" ? "channels" : "instances");
+    emit(
+      "saved",
+      result,
+      id.value,
+      edit.action === "channel" ? "channels" : "instances"
+    );
   } catch (e) {
     if (controller.signal.aborted) return;
     // An explicit destination rejection precedes the Host write. A lost reply
     // or a revision conflict still requires readback before any further action.
     if (
       preparing &&
-      props.adding?.setup?.target.addressMode === "host" &&
       e instanceof SupplyFailure &&
       [
         "endpoint_invalid",
@@ -555,6 +685,7 @@ async function submit(stop = false) {
       (e instanceof SupplyFailure &&
         [
           "unknown",
+          "invalid_request",
           "revision_conflict",
           "install_failed",
           "save_failed",
@@ -572,8 +703,8 @@ async function submit(stop = false) {
         ? " 账号未提交，上游 API Key 已清空。请重新读取渠道配置。"
         : " 账号未提交。请重新读取渠道配置。";
     } else if (stale.value && action === "create") {
-      if (props.adding?.setup) error.value += " 已保存的配置会保留。";
-      error.value += " 核对账号 ID · " + id;
+      if (props.adding) error.value += " 已保存的配置会保留。";
+      error.value += " 核对账号 ID · " + id.value;
     }
     if (stale.value) confirmed.value = false;
   } finally {
@@ -619,7 +750,7 @@ async function submit(stop = false) {
       <fieldset class="edit-body" :disabled="saving || stale">
         <template v-if="action === 'remove-channel' || action === 'retire'">
           <strong>{{ action === "retire" ? "账号" : "Host 渠道" }} · {{ id }}</strong>
-          <code>{{ route?.endpoint }}</code>
+          <AccountTargets :targets="shownTargets" compact />
           <template v-if="action === 'retire'">
             <p v-if="old?.video" class="llm-warning">
               删除账号后，已完成视频的临时链接无法通过此账号刷新。
@@ -671,8 +802,12 @@ async function submit(stop = false) {
                 confirmed = false;
               "
             >
-              <option v-for="(_, name) in initial.apiProviders" :key="name">
-                {{ initial.apiProviders[name].endpoint }} · {{ name }}
+              <option
+                v-for="(_, name) in initial.apiProviders"
+                :key="name"
+                :value="name"
+              >
+                {{ name }}
               </option>
             </select></label
           >
@@ -685,10 +820,31 @@ async function submit(stop = false) {
             @create="previous('')"
           />
           <slot name="selection" />
-          <ProtocolField
-            v-if="adding && demo"
-            :responses="route?.endpoint?.endsWith('/responses')"
+          <span v-if="versionDiff" class="llm-warning">
+            已采用 v{{
+              route?.definitionRevision
+            }}，只提供该版本已有的能力。可为新账号单独采用最新定义。</span
+          >
+          <ProtocolModels
+            v-if="protocolSelection && !setup"
+            v-model="scope"
+            :available="available"
+            :label="modelName"
           />
+          <template v-if="action === 'verify'">
+            <label
+              >验证协议<select v-model="protocol" required>
+                <option v-for="r in verifiable" :key="r.protocol" :value="r.protocol">
+                  {{ nativeName(r.protocol) }}
+                </option>
+              </select></label
+            >
+            <label
+              >验证模型<select v-model="model" required>
+                <option v-for="m in allowed" :key="m">{{ m }}</option>
+              </select></label
+            >
+          </template>
           <div v-if="route" class="target">
             <div v-if="adding && adding.definition === undefined" class="service-title">
               <strong>{{ adding.name }}</strong>
@@ -696,38 +852,25 @@ async function submit(stop = false) {
                 切换渠道
               </button>
             </div>
-            <span v-if="versionDiff" class="llm-warning"
-              >当前使用 Host 已采用的旧版映射，个人 Key
-              只可选两版共同支持的模型。需要新型号时，请新建采用最新版的本机配置。</span
-            >
-            <small
-              >{{ adding?.description || "上游请求地址" }} ·
-              {{ route.endpoint?.endsWith("/responses") ? "Responses" : "Messages" }} ·
-              {{
-                route.authentication === "none"
-                  ? "免认证"
-                  : route.authentication === "bearer"
-                    ? "Bearer 认证"
-                    : "x-api-key 认证"
-              }}</small
-            >
-            <code v-if="route.endpoint">{{ route.endpoint }}</code>
+            <b v-if="shownTargets.length">{{
+              setup ? "本机将采用以下路由" : "本次使用的上游目标"
+            }}</b>
+            <AccountTargets :targets="shownTargets" :compact="action === 'verify'" />
             <small v-if="targetIssue" class="llm-warning" role="status">{{
               targetIssue
             }}</small>
-            <small v-else-if="route.authentication === 'none'"
-              >此服务不发送上游认证信息。请核对模型输入的去向。</small
+            <small v-else-if="setup"
+              >只保存本机引用并检查目标地址，此步骤不提交凭据。</small
             >
-            <small v-else-if="route.endpoint.startsWith('http://')" class="llm-warning"
-              >此 HTTP 地址将接收未加密的上游 API Key
-              和模型输入，请确认网络可信。</small
+            <small v-else-if="shownTargets.some((t) => t.authentication !== 'none')">
+              仅向标明认证方式的地址发送账号凭据。请核对域名、完整路径和型号映射。</small
             >
-            <small v-else-if="!adding || !demo"
-              >该地址将接收上游 API Key 和模型输入，请核对完整地址。</small
-            >
+            <small v-else-if="shownTargets.length">免认证，仍会发送模型输入。</small>
+            <small v-else>请先选择账号用途和模型。</small>
           </div>
+          <slot v-if="setup" name="setup" />
           <small v-if="old">账号 ID · {{ id }}</small>
-          <template v-if="editing">
+          <template v-if="editing && !scopeOnly">
             <div
               v-if="needsKey && demo && !needsSelection && !targetIssue"
               class="demo-field"
@@ -820,6 +963,7 @@ async function submit(stop = false) {
               v-model:count="count"
               v-model:usage="usage"
               :advanced="!!adding"
+              :scope-selected="protocolSelection"
               :model-label="searchLabel"
               :channel="channel"
               :awaiting-target="needsSelection"
@@ -831,17 +975,19 @@ async function submit(stop = false) {
                 <b>{{ modelName(m) }}</b>
                 <small
                   >{{ modelLabel(m) }} ·
-                  {{ modelInfo.has(m) ? "已登记" : "未登记" }}</small
+                  {{ isRegistered(m) ? "已登记" : "未登记" }}</small
                 >
               </template>
               <template v-if="adding" #identity>
-                <b>实际模型 → 上游请求模型</b>
-                <code v-for="m in adding.candidates" :key="m"
-                  >{{ m }} → {{ route?.modelMapping[m] }}</code
-                >
-                <small>以下标识由系统管理，无需填写</small>
-                <code>本地渠道 ID · {{ channel }}</code>
-                <code>账号 ID · {{ id }}</code>
+                <label v-if="!setup"
+                  >账号 ID<input
+                    v-model.trim="id"
+                    aria-label="账号 ID"
+                    required
+                    maxlength="64"
+                    pattern="[a-zA-Z0-9_\-]{1,64}"
+                /></label>
+                <code>本机渠道 ID · {{ channel }}</code>
               </template>
             </InstanceFields>
             <div
@@ -851,7 +997,7 @@ async function submit(stop = false) {
               <small
                 v-if="
                   adding.candidates.length &&
-                  adding.candidates.every((m) => !modelInfo.has(m))
+                  adding.candidates.every((m) => !isRegistered(m))
                 "
                 class="llm-warning"
                 >当前型号在模型库中不可见。请核对模型登记和渠道映射。</small
@@ -865,7 +1011,7 @@ async function submit(stop = false) {
               </button>
               <small v-if="key">切换到渠道配置会清空本次 API Key。</small>
             </div>
-            <slot name="setup" />
+            <slot v-if="!setup" name="setup" />
             <button
               v-if="adding?.setup?.configure"
               class="llm-text"
@@ -885,7 +1031,9 @@ async function submit(stop = false) {
             >
           </template>
           <details
-            v-if="(quotaOnly || action === 'create') && preset && !needsSelection"
+            v-if="
+              !setup && (quotaOnly || action === 'create') && preset && !needsSelection
+            "
             :open="quotaOnly"
             class="quota-settings"
           >
@@ -1012,62 +1160,57 @@ async function submit(stop = false) {
             </template>
           </details>
           <template v-if="action === 'verify'">
-            <label
-              >验证模型<select v-model="model" required>
-                <option v-for="m in allowed" :key="m.modelId">{{ m.modelId }}</option>
-              </select></label
-            >
-            <div v-if="model">{{ model }} → {{ route?.modelMapping[model] }}</div>
-            <p v-else>仅能验证模型库中的通用型号。可以跳过验证直接启用。</p>
+            <div v-if="model">
+              {{ model }} → {{ selectedTarget?.modelMapping[model] }}
+            </div>
+            <p v-else>当前账号没有可验证的目录型号。请核对已采用的协议与型号。</p>
             <p class="llm-warning">
               {{
                 demo
-                  ? "模拟请求，不连接供应商。"
-                  : old?.video
-                    ? singleVideoLookup(route?.endpoint)
-                      ? "只核对凭据和上游模型列表，不生成视频。可见的模型仍需单独验证生成能力。"
-                      : "仅读取任务列表并检查响应结构，不生成视频。生成能力需要单独验证。"
-                    : "将发送一次固定的模型验证请求，最多输出 8 个 Token，可能产生实际费用。"
+                  ? "模拟验证，不连接供应商。"
+                  : protocol === "seedance"
+                    ? singleVideoLookup(selectedTarget?.endpoint)
+                      ? "仅核对凭据和模型列表，不生成视频。"
+                      : "仅读取任务列表，不创建视频。"
+                    : "将发送一次固定请求，最多输出 " +
+                      (protocol === "openai_responses" ? 128 : 8) +
+                      " 个 Token，可能产生实际费用。"
               }}
             </p>
-            <section v-if="verification" role="status" class="target">
-              <b>{{
-                verification.passed
-                  ? "上游验证成功"
-                  : (reasons[verification.result] ??
-                    new SupplyFailure(verification.result).message)
-              }}</b
-              ><span
-                >HTTP {{ verification.status || "—" }} ·
-                {{ verification.durationMillis }} ms</span
+            <section
+              v-for="(check, pair) in checks"
+              :key="pair"
+              role="status"
+              class="target"
+            >
+              <b
+                >{{ pair }} ·
+                {{
+                  check.passed
+                    ? "上游验证成功"
+                    : (reasons[check.result] ?? new SupplyFailure(check.result).message)
+                }}</b
+              >
+              <span
+                >HTTP {{ check.status || "—" }} · {{ check.durationMillis }} ms</span
               >
               <code
-                >请求 {{ verification.upstreamRequestModel || "—" }} · 返回
-                {{ verification.upstreamModel || "—" }}</code
+                >请求 {{ check.upstreamRequestModel || "—" }} · 返回
+                {{ check.upstreamModel || "—" }}</code
               >
             </section>
           </template>
           <small v-if="initial.requireQualifiedChannels && action === 'create'"
-            >创建后渠道、执行目标、模型范围和使用类型固定。换订阅请新建账号。</small
+            >创建后渠道与使用类型固定。停用并排空后，可单独调整文本协议与型号。</small
           >
           <template
             v-if="
               action === 'enable' ||
-              (editing && !needsSelection && (!locked || needsKey))
+              (editing && !needsSelection && (!locked || needsKey || scopeOnly))
             "
           >
-            <div v-if="!adding && models.length" class="mapping">
-              <div v-for="m in models" :key="m">
-                <code>{{ m }} → {{ route?.modelMapping[m] }}</code>
-                <small
-                  >{{ modelLabel(m) }} ·
-                  {{ modelInfo.has(m) ? "已登记" : "未登记" }}</small
-                >
-              </div>
-            </div>
-            <small v-if="!adding"
-              >同一实际模型的供给可能共同参与调度。若用途、用户范围或数据处理条件不同，请使用独立实际模型
-              ID。</small
+            <small v-if="scopeOnly"
+              >修改后保持停用。协议共用原有并发，不会创建额外容量。</small
             >
             <label class="choice"
               ><input
@@ -1076,11 +1219,16 @@ async function submit(stop = false) {
                 type="checkbox"
                 required
               /><template v-if="locked && needsKey">确认仍为同一份资源，</template
-              >已核对上游地址及资源使用条件，确认用途、用户范围和数据处理要求相容。</label
+              >{{
+                setup
+                  ? "我已核对渠道版本、地址、认证方式和型号映射。"
+                  : "已核对上游地址及资源使用条件，确认用途、用户范围和数据处理要求相容。"
+              }}</label
             >
           </template>
           <p v-if="action === 'enable'">
-            启用 {{ count }} 份执行容量。无需先验证，启用后即可参与调度。
+            启用 {{ count }} 份执行容量。已连接的 Worker
+            可能仍在执行或等待恢复，实际接单以执行回执为准。
           </p>
           <p v-if="action === 'disable'">
             立即停止该实例接收新执行，已接管的请求自然完成。少量尚未交付的请求可能失败。
@@ -1093,7 +1241,7 @@ async function submit(stop = false) {
       <p v-if="recovery" role="status">{{ recovery }}</p>
       <div class="detail-actions">
         <div v-if="adding && !stale" class="account-summary" role="status">
-          <b v-if="route" :title="route.endpoint">{{ adding.name }}</b>
+          <b v-if="route">{{ adding.name }}</b>
           <span>{{ hint }}</span>
         </div>
         <button class="llm-text" :disabled="saving" @click="close">
@@ -1118,7 +1266,10 @@ async function submit(stop = false) {
             (adding && (!countValid || !confirmed || (needsKey && !demo && !key))) ||
             (action === 'verify' && !model) ||
             (locked && !quotaOnly && !needsKey && !countValid) ||
-            (editing && !models.length)
+            ((editing || action === 'enable') && !setup && !models.length) ||
+            (editing && !setup && models.length > 100) ||
+            (action === 'create' && !validId(id)) ||
+            ((scopeOnly || action === 'enable') && !confirmed)
           "
         >
           {{ saving ? "处理中…" : submitTitle }}

@@ -386,7 +386,12 @@ onBeforeUnmount(() => {
         </div>
         <section class="stats">
           <strong>{{ states[row.state] }}</strong> · {{ row.active }} 个执行中 ·
-          {{ row.connected }} / {{ row.maxParallel }} 已连接<br />修订
+          {{ row.connected }} / {{ row.maxParallel }} 已连接
+          <small
+            >连接数不代表空闲容量。刚重连的 Worker 可能仍在等待恢复，绑定窗口为 5
+            秒。</small
+          >
+          修订
           {{ view.revision }} · {{ localTime(view.observedAt)
           }}<small
             >{{ row.credentialConfigured ? "凭据由主机保管" : "未配置上游凭据" }} ·

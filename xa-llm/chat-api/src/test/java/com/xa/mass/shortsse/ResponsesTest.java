@@ -38,6 +38,7 @@ class ResponsesTest {
             data: {"type":"response.completed","sequence_number":7,"response":{"id":"r","model":"reported","status":"completed","output":[{"type":"message","id":"m"},{"type":"custom_tool_call","id":"t","call_id":"patch","input":"写入🔥"}],"usage":{"input_tokens":120,"input_tokens_details":{"cached_tokens":40,"cache_write_tokens":10},"output_tokens":70,"output_tokens_details":{"reasoning_tokens":60},"total_tokens":190}}}
 
             """;
+    private static final String DONE = "data: [DONE]\n\n";
     private static final String META = """
             {"status":200,"hostKey":"alpha","providerId":"one","upstreamRequestModel":"remote"}
             """;
@@ -78,7 +79,7 @@ class ResponsesTest {
         output.write(turn, true, affinity.select(model, "member|key|q", request, true), false);
         observation.finish(response.getStatus());
         var delivered = response.getContentAsString(StandardCharsets.UTF_8);
-        if (success) assertThat(delivered).isEqualTo(data.replace("\r\n", "\n"));
+        if (success) assertThat(delivered).isEqualTo(data.replace("\r\n", "\n").replace(DONE, ""));
         else assertThat(delivered).contains("event: error").doesNotContain("patch", "写入", "response.completed", "secret-text");
         assertThat(budget.used()).isZero();
         assertThat(calls).hasSize(1);
@@ -111,6 +112,19 @@ class ResponsesTest {
             var bill = bill(stream(START+TOOL+stop, false, true));
             assertThat(bill.status()).isEqualTo("unbillable");
             assertThat(bill.debit()).isZero();
+        }
+    }
+
+    @Test void optionalTransportTrailerNeverCompletesOrDuplicatesAnExecution() throws Exception {
+        var data = START + TOOL + STOP;
+        var original = stream(data, false, true);
+        var call = stream((data + DONE).replace("\n", "\r\n"), false, true);
+        assertThat(call.tokens()).isEqualTo(original.tokens());
+        assertThat(bill(call).debit()).isEqualByComparingTo(bill(original).debit()).isPositive();
+        assertThat(bill(stream(data + DONE, true, false)).debit()).isZero();
+        for (String tail : List.of(DONE, DONE + STOP, STOP + DONE + DONE, STOP + DONE + START,
+                STOP + "event: error\n" + DONE, STOP + "data: [DONE]\n", STOP + "data: [DONE]x\n\n")) {
+            assertThat(bill(stream(START + TOOL + tail, false, false)).debit()).isZero();
         }
     }
 

@@ -338,6 +338,10 @@ describes the native tool and reasoning subset.
 Each protocol has its own mapping. Use the exact endpoint, for example
 `https://api.openai.com/v1/responses` for OpenAI. For `addressMode: host`
 omit that route's global endpoint and install its actual URL on the Host.
+For **添加账号**, choose the channel and confirm the Host targets first.
+If DNS resolution returns a synthetic proxy address, fix the executing
+Host's resolver and recheck the adopted version. After an uncertain save
+re-read before continuing. Use the saved reference for subsequent accounts.
 A definition needs no live instances. Keep chat model IDs on the text
 routes and video IDs on Seedance. One group grant, channel multiplier and
 [personal Key](../README.md#codex-and-responses) cover both text protocols
@@ -801,7 +805,7 @@ For a different outlet on Flash, create a new global channel. See
 
 ## Provider setup presets
 
-The workspace suggests these fixed Messages destinations and authentication
+The workspace suggests these fixed destinations and authentication
 methods for new global definitions. Review them against the provider's
 current instructions before entering any credentials.
 
@@ -809,11 +813,18 @@ current instructions before entering any credentials.
 | --- | --- | --- |
 | [OpenCode Go](https://opencode.ai/docs/console/harnesses/claude-code/) | `https://opencode.ai/inference/go/anthropic/v1/messages` | Bearer |
 | [DeepSeek](https://api-docs.deepseek.com/guides/anthropic_api) | `https://api.deepseek.com/anthropic/v1/messages` | Bearer |
+| [DeepSeek Responses](https://api-docs.deepseek.com/zh-cn/guides/responses_api/) | `https://api.deepseek.com/responses` | Bearer |
+| [Ark Messages](https://console.volcengine.com/ark/region:cn-beijing/docs/choose-api) | `https://ark.cn-beijing.volces.com/api/compatible/v1/messages` | x-api-key |
+| [Ark Responses](https://console.volcengine.com/ark/region:cn-beijing/docs/choose-api) | `https://ark.cn-beijing.volces.com/api/v3/responses` | Bearer |
+| [Ark Seedance](https://console.volcengine.com/ark/region:cn-beijing/docs/video-generation-tutorial) | `https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks` | Bearer |
 | [Anthropic](https://platform.claude.com/docs/en/api/overview) | `https://api.anthropic.com/v1/messages` | x-api-key with a Developer API key |
 
 The [service settings](../web/src/supply/references.ts) supply the reviewed
-destination and authentication. Model candidates come from the
-[bundled snapshot](../README.md#standard-model-reference). New channels start
+destinations and authentication. Choose protocols before adding each model.
+For Ark choose Seedance separately for a video ID. Only populated routes are
+saved. A name absent from the [bundled snapshot](../README.md#standard-model-reference)
+can be entered directly. Check account-specific availability explicitly.
+New channels start
 with no selected models. Choose the intended exits before **保存渠道**. Resolve ambiguous
 identities and maker conflicts explicitly or exclude the affected entries.
 Review maker registrations and possible changes to eligibility for existing
@@ -823,7 +834,10 @@ Changing the reference list never updates a deployment.
 
 Presets supply initial form values. They do not fetch vendor catalogs, test
 keys, check balances, approve usage or update installed channels. Use
-**自定义** for another target or **粘贴 JSON** for an explicit model list.
+**自定义** for another target or **粘贴 JSON** for a legacy model list or
+a channel document with `id`, `displayName` and `protocols`. On import the
+workspace supplies the current revision and operation. Review the impact
+before applying changes. Never include secrets or approval tokens.
 Selecting makers in the form adds explicit mappings from the current
 library. It never subscribes a channel to future models. Check the channel's
 actual support before saving, especially for coding subscriptions.
@@ -1244,13 +1258,14 @@ normal resolution. Do not publish internal names to external resolvers.
    slots, including stopped instances. Save starts the instance disabled.
    The installed mapping stays fixed. Use a new channel and instance to
    change the destination.
-4. Optionally confirm one potentially billable check of this disabled
-   instance. Choose an authorized ordinary catalog model. The Host sends a
-   fixed non-streaming Messages request with a budget of eight output tokens,
-   a 15 s call timeout and a 64 KiB response limit. Only the check result and
-   model evidence are shown. This direct check bypasses Task creation and
-   Usage. It does not enable the instance. Do not repeat an uncertain request
-   without checking with the supplier.
+4. On the disabled instance, optionally select one installed protocol and
+   model for a direct check. Messages uses a non-streaming request with an
+   eight-token output budget. Responses streams with `store=false` and
+   `max_output_tokens=128`. Both may incur charges. Seedance uses a read-only
+   GET and does not create a video. The Host allows 15 s and at most 64 KiB
+   per check. Only the result and model evidence are shown. The check
+   bypasses Task creation and Usage and leaves the instance disabled. Check
+   with the supplier before repeating a request whose outcome is uncertain.
 5. Confirm the address and enable. Compare installed routes, Worker samples
    and scheduling observations separately. Try Playground and follow the
    Message ID into Usage to identify the selected instance. Other instances
@@ -1258,8 +1273,11 @@ normal resolution. Do not publish internal names to external resolvers.
 
 ### Change or stop an instance
 
-Use a dedicated credential change or change only the capacity when idle. A busy conflict keeps service running. To stop explicitly, disable
-the instance, refresh until draining finishes and then edit. A running
+To add capacity with a second key, add another account on the same channel.
+For an existing account, change the credential or capacity separately when
+idle. A busy conflict keeps service running. To change a text account's
+protocol and model selection, disable the instance, refresh until draining
+finishes and then edit. Keep video on a separate account. A running
 stream retains its old configuration through terminal delivery. A late
 dispatch can fail during maintenance. Re-enable separately after a stopped
 edit. Idle edits of an enabled instance restore service on success. Shrinking

@@ -5,6 +5,7 @@ const props = defineProps<{
   candidates: string[];
   channel?: string;
   advanced?: boolean;
+  scopeSelected?: boolean;
   awaitingTarget?: boolean;
   modelLabel?: (id: string) => string;
 }>();
@@ -39,7 +40,7 @@ function toggleAll() {
 <template>
   <slot />
   <section
-    v-if="advanced && !awaitingTarget"
+    v-if="advanced && !awaitingTarget && !scopeSelected"
     class="available-models"
     aria-label="供给模型"
   >
@@ -124,7 +125,7 @@ function toggleAll() {
       </button>
     </div>
   </div>
-  <fieldset v-if="!advanced">
+  <fieldset v-if="!advanced && !scopeSelected">
     <legend>供给模型 · 共享并发预算</legend>
     <label v-for="m in candidates" :key="m" class="choice"
       ><input v-model="models" type="checkbox" :value="m" />{{ m }}</label

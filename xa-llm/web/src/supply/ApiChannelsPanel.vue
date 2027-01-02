@@ -10,7 +10,9 @@ import type { Model } from "../shared/observations";
 import ChannelEditor from "./ChannelEditor.vue";
 import DesktopPanel from "./DesktopPanel.vue";
 import "./definitions.css";
-import type { Directory } from "./definitions";
+import { downloadJSON, type Directory } from "./definitions";
+import { templateFor } from "./templates";
+import type { Management } from "./managed";
 import { desktopNames as indexNames } from "./desktop";
 import type { Start } from "./onboarding";
 import { authenticationLabel } from "./summary";
@@ -21,6 +23,7 @@ const props = defineProps<{
   personal: boolean;
   hostNotice?: string;
   online?: boolean;
+  host?: Management;
   checking?: boolean;
   publishedModels?: string[];
   catalog: Model[];
@@ -90,6 +93,42 @@ const rows = computed(() =>
   )
 );
 
+const supply = computed(() => {
+  const result = new Map<
+    string,
+    { count: number; capacity: number; versions: Set<number> }
+  >();
+  const host = props.host;
+  if (!host?.available) return result;
+  for (const route of Object.values(host.apiProviders)) {
+    if (!route.definitionId || !route.definitionRevision) continue;
+    const entry = result.get(route.definitionId) ?? {
+      count: 0,
+      capacity: 0,
+      versions: new Set<number>()
+    };
+    entry.versions.add(route.definitionRevision);
+    result.set(route.definitionId, entry);
+  }
+  for (const provider of Object.values(host.providers)) {
+    const id = host.apiProviders[provider.apiProvider]?.definitionId;
+    const row = id && result.get(id);
+    if (row) {
+      row.count++;
+      row.capacity += provider.maxParallel;
+    }
+  }
+  return result;
+});
+function outdated(id: string) {
+  const info = supply.value.get(id);
+  return (
+    info &&
+    [...info.versions].some(
+      (v) => v !== props.directory.apiProviders[id].definitionRevision
+    )
+  );
+}
 function savedChannel(key: string) {
   if (!id.value) createdChannel.value = key;
   editing.value = false;
@@ -179,10 +218,11 @@ watch(
       >
         <div>
           <b>{{ v.displayName || key }}</b>
+          <small>{{ key }} · v{{ v.definitionRevision }}</small>
           <small v-if="v.protocols">{{
             Object.keys(v.protocols).map(nativeName).join(" · ")
           }}</small>
-          <small v-else-if="v.protocol === 'openai_responses'">OpenAI Responses</small>
+          <small v-else>{{ nativeName(v.protocol ?? "anthropic_messages") }}</small>
         </div>
         <span v-if="v.protocols">
           <small v-for="[name, native] in Object.entries(v.protocols)" :key="name">
@@ -200,7 +240,14 @@ watch(
           >{{ v.addressMode === "host" ? "由 Host 指定" : v.endpoint?.split("/")[2]
           }}<small>{{ authenticationLabel(v.authentication) }}</small></span
         >
-        <span>{{ modelIds(v).length }} 个模型</span>
+        <span
+          >{{ modelIds(v).length }} 个模型
+          <small v-if="online"
+            >本机 {{ supply.get(key)?.count ?? 0 }} 个账号 ·
+            {{ supply.get(key)?.capacity ?? 0 }} 并发</small
+          >
+          <small v-if="outdated(key)">存在旧版引用</small>
+        </span>
         <ArrowRight
       /></router-link>
       <p v-if="!rows.length" class="llm-empty">暂无匹配的{{ label }}</p>
@@ -245,11 +292,31 @@ watch(
           <small>{{ selected }}</small>
           <h2>{{ current.displayName || selected }}</h2>
         </div>
-        <p v-if="current.protocols">
-          同一实例的文本协议共享并发，视频使用独立实例。请通过管理 API 修改多协议配置。
+        <p v-if="current.protocols">同一账号的文本协议共享并发，视频使用独立账号。</p>
+        <p v-if="online && supply.has(selected)">
+          {{ host?.hostKey }} · 已采用
+          {{ [...supply.get(selected)!.versions].map((v) => "v" + v).join("、") }} ·
+          {{ supply.get(selected)?.count }} 个账号 ·
+          {{ supply.get(selected)?.capacity }} 份配置并发
         </p>
-        <template v-else>
-          <button class="llm-button" @click="open(selected)">编辑渠道和模型映射</button>
+        <p v-if="outdated(selected)" class="llm-warning">
+          存在旧版引用。已有账号保持原范围，前往内置供给核对差异或为新账号单独采用新版。
+        </p>
+        <div class="detail-actions">
+          <button class="llm-button" @click="open(selected)">
+            {{ current.protocols ? "更新模板" : "编辑渠道和模型映射" }}
+          </button>
+          <button
+            class="llm-button"
+            @click="
+              downloadJSON(
+                selected + '.channel.json',
+                JSON.stringify(templateFor(selected, current), null, 2)
+              )
+            "
+          >
+            导出 JSON
+          </button>
           <span v-if="checking" role="status">正在确认接入方式…</span>
           <button
             v-else-if="online"
@@ -265,17 +332,18 @@ watch(
             为此渠道添加账号
           </button>
           <button
-            v-if="!checking"
+            v-if="!checking && current.protocol !== 'seedance'"
             :class="online ? 'llm-button' : 'solid-action'"
             @click="emit('configure', selected)"
           >
             生成独立 Host 配置
           </button>
           <small v-if="!checking && !online && !hostNotice"
-            >当前使用文件部署。上游凭据仅保存在目标主机。</small
+            >未启用内置在线管理。生成配置后在独立 Host
+            上安装，凭据仅保存在目标主机。</small
           >
           <p v-if="hostNotice" role="status">{{ hostNotice }}</p>
-        </template>
+        </div>
         <h3>渠道配置 · v{{ current.definitionRevision }}</h3>
         <template v-if="current.protocols">
           <span
@@ -336,7 +404,7 @@ watch(
                 >
               </template>
               <button
-                v-else-if="r.maker && !r.full"
+                v-else-if="r.maker && !r.full && !current.protocols"
                 type="button"
                 class="llm-text"
                 :aria-label="'为 ' + r.id + ' 添加客户端请求名'"
@@ -344,7 +412,13 @@ watch(
               >
                 添加名称
               </button>
-              <small v-else>{{ r.maker ? "入口名称已满" : "未指定厂商" }}</small>
+              <small v-else>{{
+                current.protocols
+                  ? "见兼容入口设置"
+                  : r.maker
+                    ? "入口名称已满"
+                    : "未指定厂商"
+              }}</small>
             </div>
             <div data-label="实际模型">
               <small v-if="current.protocols">{{ nativeName(r.protocol) }}</small>

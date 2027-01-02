@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectReader;
 import tools.jackson.databind.json.JsonMapper;
 import static com.xa.mass.shortsse.InferenceResponse.invalid;
 
@@ -38,7 +39,21 @@ public final class ResponsesEvents {
         return value.asString();
     }
 
-    void accept(JsonNode event) {
+    // Records already have normalized LF endings. Only a standalone transport trailer may
+    // follow a validated completion. Never expose it as a Responses event or early EOF.
+    private boolean trailer;
+    JsonNode read(String raw, ObjectReader reader) {
+        if ("data: [DONE]\n".equals(raw) || "data:[DONE]\n".equals(raw)) {
+            if (!completed || trailer) throw invalid(completed ? "sse_after_stop" : "sse_incomplete");
+            trailer = true;
+            return null;
+        }
+        var event = InferenceResponse.payload(raw, reader, true);
+        if (event != null) accept(event);
+        return event;
+    }
+
+    private void accept(JsonNode event) {
         if (completed || failed) throw invalid("sse_after_stop");
         String type = required(event, "type");
         if ("error".equals(type)) { failed = true; return; }
@@ -131,10 +146,9 @@ public final class ResponsesEvents {
         var raw = body.replace("\r\n", "\n").replace('\r', '\n');
         int start = 0, end;
         while ((end = raw.indexOf("\n\n", start)) >= 0) {
-            var event = InferenceResponse.payload(raw.substring(start, end + 1), reader, true);
+            var event = check.read(raw.substring(start, end + 1), reader);
             start = end + 2;
             if (event == null) continue;
-            check.accept(event);
             if (check.completed) model = required(event.path("response"), "model");
         }
         if (!check.completed || !check.calls.isEmpty() || !raw.substring(start).isBlank())

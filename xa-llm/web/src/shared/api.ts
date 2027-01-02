@@ -150,7 +150,9 @@ export const apiErrors: Record<string, string> = {
   channel_unqualified: "请先核对渠道定义、接入版本及审批。",
   invalid_review: "接入核对信息与当前渠道不一致，请重新检查目标版本与映射。",
   invalid_supply: "请检查地址、凭据、模型范围和并发预算。",
-  model_denied: "仅可验证已授权的普通目录模型。",
+  model_denied: "当前型号不在允许验证的模型目录中。",
+  not_verifiable: "请停用并排空账号，核对所选协议和型号。本次未访问上游。",
+  host_upgrade_required: "仍有旧版 Host 在线。请先升级受影响的 Host，再扩展协议。",
   [HttpOriginError.code]: HttpOriginError.hint
 };
 

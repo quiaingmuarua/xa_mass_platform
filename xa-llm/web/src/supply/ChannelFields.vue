@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { messagesAddress, videoAddress } from "./draft";
+import { messagesAddress, videoAddress, responsesAddress } from "./draft";
 import ProtocolField from "./ProtocolField.vue";
 import { presets, type Preset } from "./references";
 import type { Pair } from "./onboarding";
 import type { Model } from "../shared/observations";
 import { quickFill } from "./quickFill";
+import { importTemplate, type ChannelDocument } from "./templates";
 import { validId } from "./summary";
 import type { Directory } from "./definitions";
 
@@ -21,6 +22,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   fill: [service?: Preset];
   imported: [rows: Pair[]];
+  template: [doc: ChannelDocument];
   paste: [open: boolean];
 }>();
 const input = ref(""),
@@ -43,6 +45,13 @@ function togglePaste(open: boolean) {
 }
 function applyPaste() {
   try {
+    const template = importTemplate(input.value);
+    if (template) {
+      if (props.hasModels && !window.confirm("使用此模板替换当前渠道草稿？")) return;
+      togglePaste(false);
+      emit("template", template);
+      return;
+    }
     const draft = quickFill(input.value, true, props.directory, props.catalog);
     if (
       (props.hasModels ||
@@ -88,7 +97,11 @@ const manual = computed(
   () => props.creating && !props.preset && mode.value === "fixed"
 );
 const finalAddress = computed(() =>
-  video.value ? videoAddress(typed.value) : messagesAddress(typed.value, full.value)
+  video.value
+    ? videoAddress(typed.value)
+    : protocol.value === "openai_responses"
+      ? responsesAddress(typed.value)
+      : messagesAddress(typed.value, full.value)
 );
 function update() {
   if (manual.value) address.value = finalAddress.value;
@@ -156,7 +169,10 @@ const existing = computed(() =>
     </nav>
     <div v-if="pasting" class="paste">
       <strong>填入渠道配置</strong>
-      <span>可粘贴模型清单或完整渠道配置。请移除 API Key，账号凭据单独填写。</span>
+      <span
+        >可粘贴带 protocols 的渠道模板或单协议型号清单。请移除 API
+        Key，账号凭据单独填写。</span
+      >
       <textarea
         v-model="input"
         aria-label="渠道 JSON"
@@ -215,9 +231,7 @@ const existing = computed(() =>
             @change="changeProtocol"
           >
             <option value="anthropic_messages">对话 · Anthropic Messages</option>
-            <option v-if="protocol === 'openai_responses'" value="openai_responses">
-              对话 · OpenAI Responses
-            </option>
+            <option value="openai_responses">对话 · OpenAI Responses</option>
             <option value="seedance">视频 · Seedance Native</option>
           </select>
         </label>
@@ -238,7 +252,9 @@ const existing = computed(() =>
           >认证方式<select
             v-model="auth"
             aria-label="认证方式"
-            :disabled="!creating || !!preset || video"
+            :disabled="
+              !creating || !!preset || video || protocol === 'openai_responses'
+            "
           >
             <option value="bearer">Bearer</option>
             <option value="x-api-key">x-api-key</option>
@@ -249,10 +265,10 @@ const existing = computed(() =>
       <div>
         <div class="address-heading">
           <label v-if="mode === 'fixed'" for="channel-address">{{
-            manual && !full ? "Base URL" : "API 地址"
+            manual && !full && protocol !== "openai_responses" ? "Base URL" : "API 地址"
           }}</label>
           <button
-            v-if="manual && !video"
+            v-if="manual && protocol === 'anthropic_messages'"
             type="button"
             class="llm-text"
             @click="
@@ -277,7 +293,9 @@ const existing = computed(() =>
             :placeholder="
               video
                 ? 'https://cheapi.cc/doubao/api/v3'
-                : 'https://gateway.example.com/v1/messages'
+                : protocol === 'openai_responses'
+                  ? 'https://api.example.com/v1/responses'
+                  : 'https://gateway.example.com/v1/messages'
             "
             @input="
               typed = ($event.target as HTMLInputElement).value.trim();
@@ -289,16 +307,23 @@ const existing = computed(() =>
               >实际请求地址 · {{ finalAddress }}</small
             >
             <small v-else-if="typed" class="llm-warning" role="alert"
-              >请填写公网 HTTPS 地址{{ full ? "，以 /v1/messages 结尾" : "" }}。仅支持
-              443 端口，不包含凭据、查询参数或其他协议的接口路径。</small
+              >请填写公网 HTTPS 地址{{
+                protocol === "openai_responses"
+                  ? "，以 /responses 结尾"
+                  : full
+                    ? "，以 /v1/messages 结尾"
+                    : ""
+              }}。仅支持 443 端口，不包含凭据、查询参数或其他协议的接口路径。</small
             >
             <small
               >保存后目标和认证方式固定。{{
                 video
                   ? "支持内置账号。自动补齐视频任务路径，凭据仅用于同一上游。"
-                  : full
-                    ? ""
-                    : "将自动补齐 /v1/messages。"
+                  : protocol === "openai_responses"
+                    ? "请填写完整的 Responses 请求地址。"
+                    : full
+                      ? ""
+                      : "将自动补齐 /v1/messages。"
               }}</small
             >
           </template>

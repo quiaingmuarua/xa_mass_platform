@@ -214,7 +214,8 @@ class ManagedSupplyTest {
                 var stop = "data: {\"type\":\"response.completed\",\"sequence_number\":1,\"response\":{\"id\":\"r\",\"model\":\"official\",\"status\":\"completed\",\"output\":[]}}\n\n";
                 return new okhttp3.Response.Builder().request(request).code(200).protocol(okhttp3.Protocol.HTTP_1_1)
                         .message("ok").header("content-type","text/event-stream")
-                        .body(okhttp3.ResponseBody.create(success ? start+stop : start, okhttp3.MediaType.get("text/event-stream"))).build();
+                        .body(okhttp3.ResponseBody.create(start + (success ? stop : "") + "data: [DONE]\n\n",
+                                okhttp3.MediaType.get("text/event-stream"))).build();
             }).build();
             var result = ManagedBuiltInChatHost.verify(provider,provider.upstream().channel.protocols.keySet().iterator().next(),"model",client);
             assertThat(result.result()).isEqualTo(success ? "verified" : "invalid_response");

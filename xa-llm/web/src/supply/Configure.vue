@@ -5,6 +5,8 @@ import { ElDrawer, ElMessage } from "element-plus";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import {
   channelChoices,
+  keyRequired,
+  selectCapabilities,
   generate,
   newDraft,
   pathFor,
@@ -15,6 +17,8 @@ import {
 } from "./draft";
 import { channelDraft, downloadJSON, type Directory } from "./definitions";
 import { validId, authenticationLabel } from "./summary";
+import ProtocolModels from "./ProtocolModels.vue";
+import { nativeName } from "../shared/protocols";
 import InstanceFields from "./InstanceFields.vue";
 
 const props = defineProps<{
@@ -113,7 +117,7 @@ if (
   props.definition &&
   props.directory &&
   Object.hasOwn(props.directory.apiProviders, props.definition) &&
-  !props.directory.apiProviders[props.definition].protocols
+  props.directory.apiProviders[props.definition].protocol !== "seedance"
 ) {
   d.channels.push(
     channelDraft(props.definition, props.directory.apiProviders[props.definition])
@@ -292,14 +296,17 @@ async function copy() {
               <option
                 v-for="(def, id) in directory.apiProviders"
                 :key="id"
-                :disabled="!!def.protocols"
+                :disabled="def.protocol === 'seedance'"
                 :value="id"
               >
                 {{ def.displayName }} · {{ id }} · v{{ def.definitionRevision }}
               </option>
             </select></label
           >
-          <small v-if="c.definitionId"
+          <small v-if="c.protocols"
+            >仅采用模板内的全部文本路由。视频服务请使用受管内置 Host。</small
+          >
+          <small v-else-if="c.definitionId"
             >使用支持全局引用的新版本 Host。{{
               c.fixed ? "固定目标" : "由部署者核对本机地址"
             }}
@@ -313,7 +320,22 @@ async function copy() {
               autocomplete="off"
               @input="c.customId = true"
           /></label>
-          <label
+          <template v-if="c.protocols">
+            <label v-for="(route, key) in c.protocols" :key="key">
+              <template v-if="route"
+                >{{ nativeName(key) }} · {{ authenticationLabel(route.authentication) }}
+                <input
+                  v-model.trim="route.endpoint"
+                  :readonly="route.addressMode === 'fixed'"
+                  @change="resetBindings(c.id)"
+                />
+                <small v-for="(m, id) in route.modelMapping" :key="id"
+                  >{{ id }} → {{ m }}</small
+                ></template
+              >
+            </label>
+          </template>
+          <label v-else
             >API 地址<input
               v-model.trim="c.endpoint"
               :readonly="c.fixed"
@@ -377,19 +399,29 @@ async function copy() {
           <label v-if="p.confirmTarget" class="choice"
             ><input type="checkbox" @change="p.confirmTarget = false" /> 保留自定义
             ID，已核对 {{ p.channel }} 的目标和
-            {{ routes.get(p.channel)?.key ? pathFor(p.id) : "免认证方式" }}
+            {{ keyRequired(routes.get(p.channel), p) ? pathFor(p.id) : "免认证方式" }}
           </label>
+          <ProtocolModels
+            v-if="routes.get(p.channel)?.scope && p.modelsByProtocol"
+            :available="routes.get(p.channel)!.scope!"
+            :model-value="p.modelsByProtocol"
+            @update:model-value="
+              selectCapabilities(p, $event);
+              dirty = true;
+            "
+          />
           <InstanceFields
             v-model:usage="p.usage"
             v-model:count="p.count"
             v-model:models="p.models"
+            :scope-selected="!!p.modelsByProtocol"
             :candidates="routes.get(p.channel)?.models ?? []"
           >
-            <small v-if="routes.get(p.channel)?.key && validId(p.id)"
+            <small v-if="keyRequired(routes.get(p.channel), p) && validId(p.id)"
               >主机凭据文件 · {{ pathFor(p.id) }}</small
             >
           </InstanceFields>
-          <label v-if="d.deployment === 'remote'" class="choice"
+          <label v-if="d.deployment === 'remote' && !p.modelsByProtocol" class="choice"
             ><input v-model="p.awaitHealth" type="checkbox" />等待上游 /health
             就绪（仅限支持此检查的服务）</label
           >
@@ -436,14 +468,30 @@ async function copy() {
           <fieldset v-for="p in d.instances" :key="p.id">
             <legend>{{ p.id }} · {{ p.count }} 份共享并发</legend>
             <b>{{ p.channel }} · {{ p.models.join("、") }}</b>
-            <code v-if="destinations.has(p.channel)"
+            <template
+              v-if="p.modelsByProtocol && destinations.get(p.channel)?.protocols"
+            >
+              <code v-for="(ids, k) in p.modelsByProtocol" :key="k"
+                >{{ nativeName(k) }} ·
+                {{ destinations.get(p.channel)?.protocols?.[k]?.endpoint }} ·
+                {{
+                  authenticationLabel(
+                    destinations.get(p.channel)?.protocols?.[k]?.authentication
+                  )
+                }}
+                · {{ ids?.join("、") }}</code
+              >
+            </template>
+            <code v-else-if="destinations.has(p.channel)"
               >{{ destinations.get(p.channel)!.endpoint }} ·
               {{ authenticationLabel(destinations.get(p.channel)!.auth) }}</code
             >
             <small v-else
               >复用主机已有配置，请在 {{ d.host }} 核对该渠道的目标和认证方式。</small
             >
-            <code>{{ routes.get(p.channel)?.key ? pathFor(p.id) : "无需凭据" }}</code>
+            <code>{{
+              keyRequired(routes.get(p.channel), p) ? pathFor(p.id) : "无需凭据"
+            }}</code>
           </fieldset>
           <small v-if="[...allModels].some((m) => !catalog.includes(m))"
             >未在模型库中找到 ·

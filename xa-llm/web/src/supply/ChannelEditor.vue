@@ -31,7 +31,14 @@ import { inspect, type Pair } from "./onboarding";
 import { presets, type Preset } from "./references";
 import ServiceModels from "./ServiceModels.vue";
 import ChannelFields from "./ChannelFields.vue";
+import ChannelTemplate from "./ChannelTemplate.vue";
 import MappingFields from "./MappingFields.vue";
+import { templateFor, checkTemplate, type ChannelDocument } from "./templates";
+function templateIds(doc: ChannelDocument) {
+  return [
+    ...new Set(Object.values(doc.protocols).flatMap((r) => Object.keys(r.modelMapping)))
+  ];
+}
 
 const props = defineProps<{
   base: string;
@@ -69,6 +76,26 @@ const aliases = computed(() => new Set(props.catalog.flatMap((m) => m.aliases ??
 const preset = shallowRef<Preset | undefined>(
   props.definition ? undefined : presets.find((p) => p.id === props.initialPreset)
 );
+const native = ref<ChannelDocument>();
+const templateMakers = ref<Record<string, string>>({});
+function openTemplate(doc: ChannelDocument, service?: Preset) {
+  native.value = doc;
+  preset.value = service;
+  const maker =
+    service?.id === "ark-native"
+      ? "ByteDance"
+      : service?.id === "deepseek-direct"
+        ? "DeepSeek"
+        : "";
+  templateMakers.value = { "": maker };
+}
+if (initialChannel.value?.protocols)
+  openTemplate(templateFor(props.definition!, initialChannel.value));
+else if (preset.value && "responses" in preset.value)
+  openTemplate(
+    { id: preset.value.id, displayName: preset.value.name, protocols: {} },
+    preset.value
+  );
 function draftFor(service?: Preset) {
   const existing = initialChannel.value;
   const start = props.model ?? "";
@@ -119,6 +146,10 @@ function fill(next?: Preset) {
   )
     return;
   drafts.set(preset.value?.id ?? "", { ...form });
+  if (next && "responses" in next) {
+    openTemplate({ id: next.id, displayName: next.name, protocols: {} }, next);
+    return;
+  }
   preset.value = next;
   Object.assign(form, drafts.get(next?.id ?? "") ?? draftFor(next));
   error.value = "";
@@ -196,7 +227,25 @@ const draftPlan = computed(() =>
   )
 );
 function matchesChannel(d: Directory) {
-  const current = d.apiProviders[id.value];
+  const key = native.value?.id ?? id.value;
+  const current = d.apiProviders[key];
+  if (native.value) {
+    if (!current || current.displayName !== native.value.displayName) return false;
+    const actual = templateFor(key, current).protocols;
+    return (
+      Object.keys(actual).length === Object.keys(native.value.protocols).length &&
+      Object.entries(native.value.protocols).every(([name, r]) => {
+        const route = actual[name as keyof typeof actual];
+        return (
+          !!route &&
+          route.endpoint === r.endpoint &&
+          route.authentication === r.authentication &&
+          route.addressMode === r.addressMode &&
+          sameMapping(route.modelMapping, r.modelMapping)
+        );
+      })
+    );
+  }
   return (
     !!current &&
     current.displayName === name.value &&
@@ -250,7 +299,24 @@ const missing = computed(() => [
       )
   )
 ]);
+const templatePlan = computed(() => {
+  const doc = native.value;
+  if (!doc) return;
+  const plan = checkTemplate(doc, props.directory, initialChannel.value);
+  if (!Object.keys(doc.protocols).length) plan.issue = "请添加至少一个协议和型号";
+  for (const m of plan.models.values()) {
+    m.maker = templateMakers.value[m.id] ?? templateMakers.value[""] ?? "";
+    if (!validId(m.maker)) {
+      plan.issue = "请确认 " + m.id + " 的模型厂商";
+      continue;
+    }
+    if (!Object.hasOwn(props.directory.modelProviders, m.maker))
+      plan.makers.set(m.maker, m.maker);
+  }
+  return plan;
+});
 const problem = computed(() => {
+  if (templatePlan.value) return templatePlan.value.issue;
   if (!validId(id.value)) return "请填写合法的渠道 ID";
   if (creating.value && Object.hasOwn(props.directory.apiProviders, id.value))
     return "渠道 ID 已存在";
@@ -331,6 +397,10 @@ function close() {
 }
 function finish() {
   finished.value = true;
+  if (native.value) {
+    emit("saved", native.value.id, templateIds(native.value));
+    return;
+  }
   emit(
     "saved",
     id.value,
@@ -347,7 +417,7 @@ async function recheck() {
       await supply(props.base, signal.signal, "/definitions")
     );
     if (signal.signal.aborted) return;
-    const prior = next.apiProviders[id.value];
+    const prior = next.apiProviders[native.value?.id ?? id.value];
     if (prior && matchesChannel(next)) creating.value = false;
     else if (
       prior &&
@@ -388,7 +458,6 @@ async function recheck() {
 }
 const write = definitionWriter(props.base, signal.signal, transport);
 async function save(extraId?: string) {
-  if (initialChannel.value?.protocols) return;
   if (
     saving.value ||
     checkRequired.value ||
@@ -412,7 +481,7 @@ async function save(extraId?: string) {
     )
   )
     return;
-  const changes = extraId ? [] : draftPlan.value.changes;
+  const changes = extraId || native.value ? [] : draftPlan.value.changes;
   if (
     changes.length &&
     !window.confirm(
@@ -440,7 +509,7 @@ async function save(extraId?: string) {
   try {
     const library = modelLibrary(props.base, signal.signal, transport);
     if (extraId && !registration) throw new SupplyFailure("unknown_model_provider");
-    const pending = registrations.value;
+    const pending = templatePlan.value ?? registrations.value;
     result = await library.register(
       before,
       extraId ? new Map() : pending.makers,
@@ -453,26 +522,29 @@ async function save(extraId?: string) {
       );
     if (!extraId) {
       if (writeChannel.value) {
+        const doc = native.value;
         result = await write(
           "api-providers",
-          id.value,
-          {
-            displayName: name.value,
-            addressMode: mode.value,
-            ...(protocol.value !== "anthropic_messages"
-              ? { protocol: protocol.value }
-              : {}),
-            authentication: auth.value,
-            ...(mode.value === "fixed" ? { endpoint: endpoint.value } : {}),
-            modelMapping: Object.fromEntries(pairs.value)
-          },
+          doc?.id ?? id.value,
+          doc
+            ? { displayName: doc.displayName, protocols: doc.protocols }
+            : {
+                displayName: name.value,
+                addressMode: mode.value,
+                ...(protocol.value !== "anthropic_messages"
+                  ? { protocol: protocol.value }
+                  : {}),
+                authentication: auth.value,
+                ...(mode.value === "fixed" ? { endpoint: endpoint.value } : {}),
+                modelMapping: Object.fromEntries(pairs.value)
+              },
           result.revision,
           creating.value
         );
         if (signal.signal.aborted) return;
         confirmedSteps.value.push("渠道已保存");
         creating.value = false;
-        initialChannel.value = result.apiProviders[id.value];
+        initialChannel.value = result.apiProviders[doc?.id ?? id.value];
       }
       for (const change of changes) {
         result = await saveDesktop(
@@ -533,7 +605,67 @@ async function save(extraId?: string) {
         接入 Magpie · 从网关发现模型 →
       </button>
       <p v-if="creating && hostNotice" role="status">{{ hostNotice }}</p>
+      <template v-if="native">
+        <ChannelTemplate
+          v-model="native"
+          :directory="directory"
+          :preset="preset"
+          :editing="!!definition"
+          @pending="pasting = $event"
+          @changed="
+            dirty = true;
+            error = '';
+          "
+          @back="
+            native = undefined;
+            preset = undefined;
+            Object.assign(form, drafts.get('') ?? draftFor());
+            error = '';
+          "
+        />
+        <template v-if="!pasting && templatePlan">
+          <datalist id="template-makers">
+            <option v-for="(info, k) in directory.modelProviders" :key="k" :value="k">
+              {{ info.displayName }}
+            </option>
+          </datalist>
+          <label
+            v-for="m in templatePlan.models.values()"
+            :key="m.id"
+            class="inline-field"
+          >
+            同时登记 · {{ m.id }} · {{ m.kind === "video" ? "视频" : "文本" }}
+            <input
+              :value="templateMakers[m.id] ?? templateMakers['']"
+              list="template-makers"
+              :aria-label="m.id + ' 的厂商 ID'"
+              required
+              maxlength="64"
+              placeholder="选择或输入厂商 ID"
+              @input="
+                templateMakers[m.id] = ($event.target as HTMLInputElement).value.trim()
+              "
+            />
+          </label>
+          <small v-if="templatePlan.models.size"
+            >先提交模型库登记，再保存渠道。已登记的型号会保留，厂商归属锁定。{{
+              templatePlan.makers.size
+                ? "新增厂商 · " + [...templatePlan.makers.keys()].join("、")
+                : ""
+            }}</small
+          >
+        </template>
+      </template>
+      <button
+        v-if="!native && initialChannel"
+        type="button"
+        class="llm-text"
+        @click="openTemplate(templateFor(id, initialChannel))"
+      >
+        用标准 JSON 扩展协议
+      </button>
       <ChannelFields
+        v-if="!native"
         v-model:name="name"
         v-model:channel-id="id"
         v-model:address="endpoint"
@@ -549,6 +681,10 @@ async function save(extraId?: string) {
         :busy="checkRequired"
         @paste="pasting = $event"
         @imported="importRows"
+        @template="
+          openTemplate($event);
+          dirty = true;
+        "
         @fill="fill"
       >
         <ChannelCatalog
@@ -572,127 +708,133 @@ async function save(extraId?: string) {
           @manual="manualMapping"
         />
       </ChannelFields>
-      <p v-if="strict && !creating">
+      <p v-if="!native && strict && !creating">
         已有映射固定，只可追加新型号。新增账号可使用新版，原有实例不变。
       </p>
-      <template v-else-if="!creating && service">
+      <template v-else-if="!native && !creating && service">
         <small
           >更新后，已安装的账号仍使用原版本。请在 Host 渠道核对差异并显式采用。</small
         >
       </template>
       <template v-if="!pasting">
-        <p v-if="registrations.models.size" class="llm-warning">
-          保存时同时登记<template v-if="registrations.makers.size">
-            {{ registrations.makers.size }} 个厂商、</template
-          >
-          {{ registrations.models.size }} 个型号。请核对厂商归属，保存后将锁定。
-          <template v-if="personal">请核对已有个人 Key 的适用范围。</template>
-        </p>
-        <p v-if="prefixedNames.length" class="llm-warning" role="status">
-          {{ prefixedNames.length }} 个上游请求名沿用了带前缀的实际模型 ID，包括
-          <code>{{ prefixedNames[0] }}</code
-          >。网关会发送完整名称。若上游使用其他名称，请在模型映射中修改「上游请求模型」。
-        </p>
-        <details
-          ref="mappingEditor"
-          class="advanced-mappings"
-          :open="!creating || !!missing.length || !!draftPlan.issue"
-        >
-          <summary v-if="creating">模型映射、自定义型号与客户端请求名</summary>
-          <div class="mapping-editor">
-            <MappingFields
-              v-model="pairs"
-              :catalog="
-                Object.keys(directory.actualModels).filter(
-                  (id) => (directory.actualModels[id].kind === 'video') === video
-                )
-              "
-              :directory="directory"
-              :published="byId"
-              :desktop-names="desktopNames"
-              :desktop-edits="edits"
-              :activating="activate"
-              :focus-model="focusModel"
-              :creating-channel="creating"
-              :fixed="strict ? initialChannel?.modelMapping : undefined"
-              :definitions="!video"
-              @desktop="
-                (key, value) => {
-                  edits.set(key, value);
-                  dirty = true;
-                }
-              "
-              @changed="dirty = true"
-            />
-          </div>
-          <label
-            v-for="owner in draftPlan.inactive"
-            :key="owner"
-            class="choice enable-entry"
-          >
-            <input v-model="activate" type="checkbox" :value="owner" />
-            启用 {{ directory.modelProviders[owner].displayName }} 共享入口
-            <small>影响该厂商所有已配置名称</small>
-          </label>
-        </details>
-        <div v-for="key in missing" :key="key" class="detail-actions registration">
-          <b>{{ key }}</b>
-          <small v-if="aliases.has(key)"
-            >该名称已用作入口别名，请换用实际模型 ID。</small
-          >
-          <template v-else>
-            <select
-              :aria-label="'为 ' + key + ' 选择厂商'"
-              :value="registerMaker.get(key) ?? ''"
-              @change="
-                registerMaker.set(key, ($event.target as HTMLSelectElement).value)
-              "
+        <template v-if="!native">
+          <p v-if="registrations.models.size" class="llm-warning">
+            保存时同时登记<template v-if="registrations.makers.size">
+              {{ registrations.makers.size }} 个厂商、</template
             >
-              <option value="">选择已登记的厂商</option>
-              <option
-                v-for="(info, owner) in directory.modelProviders"
-                :key="owner"
-                :value="owner"
+            {{ registrations.models.size }} 个型号。请核对厂商归属，保存后将锁定。
+            <template v-if="personal">请核对已有个人 Key 的适用范围。</template>
+          </p>
+          <p v-if="prefixedNames.length" class="llm-warning" role="status">
+            {{ prefixedNames.length }} 个上游请求名沿用了带前缀的实际模型 ID，包括
+            <code>{{ prefixedNames[0] }}</code
+            >。网关会发送完整名称。若上游使用其他名称，请在模型映射中修改「上游请求模型」。
+          </p>
+          <details
+            ref="mappingEditor"
+            class="advanced-mappings"
+            :open="!creating || !!missing.length || !!draftPlan.issue"
+          >
+            <summary v-if="creating">模型映射、自定义型号与客户端请求名</summary>
+            <div class="mapping-editor">
+              <MappingFields
+                v-model="pairs"
+                :catalog="
+                  Object.keys(directory.actualModels).filter(
+                    (id) => (directory.actualModels[id].kind === 'video') === video
+                  )
+                "
+                :directory="directory"
+                :published="byId"
+                :desktop-names="desktopNames"
+                :desktop-edits="edits"
+                :activating="activate"
+                :focus-model="focusModel"
+                :creating-channel="creating"
+                :fixed="strict ? initialChannel?.modelMapping : undefined"
+                :definitions="!video"
+                @desktop="
+                  (key, value) => {
+                    edits.set(key, value);
+                    dirty = true;
+                  }
+                "
+                @changed="dirty = true"
+              />
+            </div>
+            <label
+              v-for="owner in draftPlan.inactive"
+              :key="owner"
+              class="choice enable-entry"
+            >
+              <input v-model="activate" type="checkbox" :value="owner" />
+              启用 {{ directory.modelProviders[owner].displayName }} 共享入口
+              <small>影响该厂商所有已配置名称</small>
+            </label>
+          </details>
+          <div v-for="key in missing" :key="key" class="detail-actions registration">
+            <b>{{ key }}</b>
+            <small v-if="aliases.has(key)"
+              >该名称已用作入口别名，请换用实际模型 ID。</small
+            >
+            <template v-else>
+              <select
+                :aria-label="'为 ' + key + ' 选择厂商'"
+                :value="registerMaker.get(key) ?? ''"
+                @change="
+                  registerMaker.set(key, ($event.target as HTMLSelectElement).value)
+                "
               >
-                {{ info.displayName
-                }}{{ info.displayName === owner ? "" : " · " + owner }}
-              </option>
-            </select>
-            <button
-              class="llm-button"
-              :disabled="saving || checkRequired || !registerMaker.get(key)"
-              @click="save(key)"
-            >
-              登记实际模型
-            </button>
-          </template>
-        </div>
+                <option value="">选择已登记的厂商</option>
+                <option
+                  v-for="(info, owner) in directory.modelProviders"
+                  :key="owner"
+                  :value="owner"
+                >
+                  {{ info.displayName
+                  }}{{ info.displayName === owner ? "" : " · " + owner }}
+                </option>
+              </select>
+              <button
+                class="llm-button"
+                :disabled="saving || checkRequired || !registerMaker.get(key)"
+                @click="save(key)"
+              >
+                登记实际模型
+              </button>
+            </template>
+          </div>
 
-        <div v-if="draftPlan.changes.length" class="mapping-impact" role="status">
-          <b>客户端名称由同厂商的渠道共用</b>
-          <div v-for="change in draftPlan.changes" :key="change.maker">
-            <strong v-if="!change.enabled">{{ change.maker }} · 保存后仍停用</strong>
-            <p v-for="line in change.delta" :key="line">{{ line }}</p>
-            <small v-if="change.others.length"
-              >其他相关渠道 · {{ change.others.join("、") }}</small
+          <div v-if="draftPlan.changes.length" class="mapping-impact" role="status">
+            <b>客户端名称由同厂商的渠道共用</b>
+            <div v-for="change in draftPlan.changes" :key="change.maker">
+              <strong v-if="!change.enabled">{{ change.maker }} · 保存后仍停用</strong>
+              <p v-for="line in change.delta" :key="line">{{ line }}</p>
+              <small v-if="change.others.length"
+                >其他相关渠道 · {{ change.others.join("、") }}</small
+              >
+            </div>
+            <small v-if="!personal"
+              >请先配置个人 API Key，客户端接入需要本人有效的消费凭据。</small
             >
           </div>
-          <small v-if="!personal"
-            >请先配置个人 API Key，客户端接入需要本人有效的消费凭据。</small
-          >
-        </div>
+        </template>
         <p v-if="confirmedSteps.length" role="status">
           {{ confirmedSteps.join(" · ") }}
         </p>
         <p
-          v-if="error || (!creating && problem)"
+          v-if="error || ((!creating || native) && problem)"
           :class="error || draftPlan.issue ? 'llm-warning' : 'llm-muted'"
           :role="error || draftPlan.issue ? 'alert' : 'status'"
         >
           {{ error || problem }}
         </p>
         <div class="detail-actions form-actions">
-          <span v-if="creating" class="draft-total" role="status"
+          <span v-if="native" class="draft-total"
+            >{{ Object.keys(native.protocols).length }} 个协议 ·
+            {{ templateIds(native).length }} 个实际模型</span
+          >
+          <span v-else-if="creating" class="draft-total" role="status"
             >已选 {{ pairs.filter(([model]) => model).length }} 个模型
             <template v-if="problem && !error">
               ·
@@ -724,7 +866,7 @@ async function save(extraId?: string) {
             "
             @click="save()"
           >
-            {{ saving ? "保存中…" : channelAction }}
+            {{ saving ? "保存中…" : native ? "保存渠道" : channelAction }}
           </button>
         </div>
       </template>

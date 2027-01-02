@@ -1,10 +1,14 @@
 import {
   SupplyFailure,
+  accountScope,
+  validTargets,
+  accountTargets,
   type Management,
   type QuotaSettings,
   type EditSupply,
   type Verification
 } from "../supply/managed";
+import { type ModelScope, protocolModels, routeEntries } from "../shared/protocols";
 import { makers, presets } from "../supply/references";
 import { createGroupAccess } from "./groups";
 import { supports } from "../consumption/access";
@@ -14,6 +18,9 @@ import {
   type Directory,
   type Definition,
   directorySchema,
+  localTarget,
+  protocolRoutes,
+  type Endpoints,
   sameMapping
 } from "../supply/definitions";
 import { shallowRef } from "vue";
@@ -44,7 +51,7 @@ export interface Channel {
   mapping: Record<string, string>;
 }
 export interface Instance {
-  modelsByProtocol?: { anthropic_messages: string[]; openai_responses?: string[] };
+  modelsByProtocol?: ModelScope;
   stopVideo?: boolean;
   // An older offline summary can disagree with the current Host.
   settings?: QuotaSettings;
@@ -91,6 +98,7 @@ const savedRoutes = {
 } as const;
 function prepareDirectory(directory: Directory, models: Listing[]) {
   for (const service of presets) {
+    if (service.id === "ark-native") continue;
     const modelMapping: Record<string, string> = {};
     for (const [id, maker, name, upstream] of savedRoutes[service.id]) {
       directory.modelProviders[maker] ??= { displayName: makers[maker].name };
@@ -503,6 +511,7 @@ function binding(data: Declarations, model: string, index = 0, required?: string
       (p.cooldownUntil ?? 0) <= Date.now() &&
       (p.quota?.automatic ?? 0) < p.count &&
       p.models.includes(model) &&
+      (!p.modelsByProtocol || p.modelsByProtocol.anthropic_messages?.includes(model)) &&
       ((!required && !data.strict) ||
         data.channels.some(
           (c) =>
@@ -515,7 +524,10 @@ function binding(data: Declarations, model: string, index = 0, required?: string
   const p = matches[index % matches.length];
   if (!p) return;
   const channel = data.channels.find((c) => c.host === p.host && c.id === p.channel);
-  const upstreamRequestModel = channel?.mapping[model] ?? model;
+  const upstreamRequestModel =
+    channel?.protocols?.anthropic_messages?.modelMapping[model] ??
+    channel?.mapping[model] ??
+    model;
   return {
     workerId: workerId(p, 1 + (p.quota?.automatic ?? 0)),
     provider: p.host + "/" + p.id,
@@ -805,7 +817,10 @@ export function createDemo({ prepared = true, official = false, strict = false }
         if (
           keyId &&
           (!required ||
-            !data.value.directory.apiProviders[required]?.modelMapping[model] ||
+            (!granted[required]?.modelsByProtocol?.anthropic_messages?.includes(
+              model
+            ) &&
+              !!granted[required]?.modelsByProtocol) ||
             !maker ||
             !supports(granted[required], model) ||
             granted[required]?.models[model] !== maker)
@@ -985,6 +1000,9 @@ export function createDemo({ prepared = true, official = false, strict = false }
             modelMapping: c.mapping,
             endpoint: c.endpoint,
             protocols: c.protocols,
+            ...(!c.protocols && c.definitionId
+              ? { protocol: state.directory.apiProviders[c.definitionId]?.protocol }
+              : {}),
             definitionId: c.definitionId,
             definitionRevision: c.definitionRevision
           }
@@ -1001,16 +1019,20 @@ export function createDemo({ prepared = true, official = false, strict = false }
             models: p.models,
             modelsByProtocol: p.modelsByProtocol,
             maxParallel: p.count,
-            credentialConfigured: apiProviders[p.channel]?.authentication !== "none",
+            credentialConfigured: p.modelsByProtocol
+              ? accountTargets(apiProviders[p.channel], p.modelsByProtocol).some(
+                  (t) => t.authentication !== "none"
+                )
+              : apiProviders[p.channel]?.authentication !== "none",
             usageType: (p.usage ||
               null) as Management["providers"][string]["usageType"],
             enabled: !p.disabled,
             verifying: false,
             state: p.draining ? "draining" : p.disabled ? "disabled" : "enabled",
             installedWorkers: p.disabled ? 0 : p.count,
-            ...(state.directory.apiProviders[
-              apiProviders[p.channel]?.definitionId ?? ""
-            ]?.protocol === "seedance"
+            ...(p.modelsByProtocol?.seedance ||
+            state.directory.apiProviders[apiProviders[p.channel]?.definitionId ?? ""]
+              ?.protocol === "seedance"
               ? {
                   video: {
                     stopped: !!p.stopVideo,
@@ -1066,11 +1088,22 @@ export function createDemo({ prepared = true, official = false, strict = false }
     if (action === "verify") {
       const p = current.providers[id],
         model = String(body.model);
+      if (!p || p.enabled || p.state !== "disabled")
+        throw new SupplyFailure("not_verifiable");
+      const c = current.apiProviders[p.apiProvider];
+      const targets = accountTargets(c, accountScope(c, p));
+      const target = targets.find(
+        (t) =>
+          t.protocol ===
+          (body.protocol ?? (targets.length === 1 ? targets[0].protocol : ""))
+      );
+      if (!target || !Object.hasOwn(target.modelMapping, model))
+        throw new SupplyFailure("not_verifiable");
       return {
         passed: true,
         status: 200,
         model,
-        upstreamRequestModel: current.apiProviders[p.apiProvider].modelMapping[model],
+        upstreamRequestModel: target.modelMapping[model],
         upstreamModel: "demo-result",
         durationMillis: 82,
         result: "verified"
@@ -1146,7 +1179,27 @@ export function createDemo({ prepared = true, official = false, strict = false }
       } else if (!edit.quotaOnly) {
         if (typeof body.stopVideo === "boolean") p.stopVideo = body.stopVideo;
         if (body.maxParallel) p.count = Number(body.maxParallel);
-        if (body.models) p.models = body.models as string[];
+        if (body.modelsByProtocol) {
+          const selected = protocolModels.safeParse(body.modelsByProtocol);
+          const route = current.apiProviders[p.channel];
+          if (
+            !selected.success ||
+            !route ||
+            body.models ||
+            !validTargets(route, selected.data)
+          )
+            throw new SupplyFailure("invalid_supply");
+          if (old && (!old.disabled || old.draining || busy.has(id)))
+            throw new SupplyFailure("busy");
+          if (old && (selected.data.seedance || current.providers[id].video))
+            throw new SupplyFailure("immutable_instance");
+          p.modelsByProtocol = selected.data;
+          p.models = [...new Set(Object.values(selected.data).flat())];
+        } else if (body.models) {
+          if (current.apiProviders[p.channel]?.protocols)
+            throw new SupplyFailure("invalid_supply");
+          p.models = body.models as string[];
+        }
         if (Object.hasOwn(body, "usageType")) p.usage = String(body.usageType ?? "");
         if (body.demoCredential) p.credential = String(body.demoCredential);
       }
@@ -1177,33 +1230,56 @@ export function createDemo({ prepared = true, official = false, strict = false }
     delete values.profileRevision;
     if (kind === "apiProviders") {
       const was = d.apiProviders[id];
-      if (
-        was &&
-        (!!was.protocols ||
-          (was.protocol ?? "anthropic_messages") !==
-            (values.protocol ?? "anthropic_messages") ||
-          was.endpoint !== values.endpoint ||
-          was.authentication !== values.authentication ||
-          was.addressMode !== values.addressMode)
-      )
-        throw new SupplyFailure("fixed_target");
-      if (
-        strict &&
-        was &&
-        Object.entries(was.modelMapping).some(
-          ([m, u]) => (values.modelMapping as Definition["modelMapping"])[m] !== u
-        )
-      )
-        throw new SupplyFailure("append_only");
-      values.definitionRevision = was
-        ? was.definitionRevision +
-          Number(
-            !sameMapping(
-              was.modelMapping,
-              values.modelMapping as Definition["modelMapping"]
+      if (values.protocols) {
+        const next = protocolRoutes.parse(values.protocols);
+        if (was)
+          for (const [name, r] of routeEntries(was)) {
+            const target = next[name];
+            if (
+              !target ||
+              target.endpoint !== r.endpoint ||
+              target.authentication !== r.authentication ||
+              target.addressMode !== r.addressMode
             )
-          )
-        : 1;
+              throw new SupplyFailure("fixed_target");
+            if (
+              Object.entries(r.modelMapping).some(
+                ([m, up]) => target.modelMapping[m] !== up
+              )
+            )
+              throw new SupplyFailure("append_only");
+          }
+        values.definitionRevision = was
+          ? was.definitionRevision +
+            Number(
+              Object.keys(next).length !== routeEntries(was).length ||
+                routeEntries(was).some(
+                  ([p, r]) => !sameMapping(r.modelMapping, next[p]!.modelMapping)
+                )
+            )
+          : 1;
+      } else {
+        if (
+          was &&
+          (was.protocols ||
+            (was.protocol ?? "anthropic_messages") !==
+              (values.protocol ?? "anthropic_messages") ||
+            was.endpoint !== values.endpoint ||
+            was.authentication !== values.authentication ||
+            was.addressMode !== values.addressMode)
+        )
+          throw new SupplyFailure("fixed_target");
+        const mapping = values.modelMapping as Definition["modelMapping"];
+        if (
+          strict &&
+          was &&
+          Object.entries(was.modelMapping).some(([m, u]) => mapping[m] !== u)
+        )
+          throw new SupplyFailure("append_only");
+        values.definitionRevision = was
+          ? was.definitionRevision + Number(!sameMapping(was.modelMapping, mapping))
+          : 1;
+      }
     }
     let state = data.value;
     if (kind === "actualModels") {
@@ -1262,39 +1338,71 @@ export function createDemo({ prepared = true, official = false, strict = false }
     host: string,
     id: string,
     definitionId: string,
-    endpoint: string,
+    endpoint: string | Endpoints,
     changes: Record<string, string[]>
   ) {
     const state = data.value,
       def = state.directory.apiProviders[definitionId];
     const prior = state.channels.find((c) => c.id === id && c.host === host);
-    if (strict && prior?.definitionId) throw new SupplyFailure("append_only");
+    const affected = state.instances.filter((p) => p.channel === id && p.host === host);
+    if (
+      strict &&
+      prior &&
+      affected.some((p) => !p.disabled || p.draining || busy.has(p.id))
+    )
+      throw new SupplyFailure("busy");
+    if (strict && Object.keys(changes).length)
+      throw new SupplyFailure("immutable_instance");
     if (
       prior?.definitionId &&
       (prior.definitionId !== definitionId ||
         (prior.definitionRevision ?? 0) >= def.definitionRevision)
     )
       throw new SupplyFailure("revision_conflict");
-    if (prior && def.addressMode === "fixed" && prior.endpoint !== def.endpoint)
-      throw new SupplyFailure("fixed_target");
+    const before = managed().apiProviders[id];
+    const addresses = {
+      ...(typeof endpoint === "string"
+        ? { [def.protocol ?? "anthropic_messages"]: endpoint }
+        : endpoint)
+    };
+    if (prior && before)
+      for (const [p, r] of routeEntries(before)) addresses[p] = r.endpoint;
+    const target = localTarget(definitionId, def, addresses);
+    if (routeEntries(target).some(([, r]) => !r.endpoint))
+      throw new SupplyFailure("host_address");
+    if (prior && before)
+      for (const [p, r] of routeEntries(before)) {
+        const next = new Map(routeEntries(target)).get(p);
+        if (
+          !next ||
+          r.endpoint !== next.endpoint ||
+          r.authentication !== next.authentication
+        )
+          throw new SupplyFailure("fixed_target");
+      }
     const next: Channel = {
       host,
       id,
       definitionId,
       definitionRevision: def.definitionRevision,
-      auth: def.authentication === "x-api-key" ? "x-api-key" : "bearer",
-      anonymous: def.authentication === "none",
-      endpoint: def.endpoint ?? prior?.endpoint ?? endpoint,
-      mapping: { ...def.modelMapping }
+      auth: target.authentication === "x-api-key" ? "x-api-key" : "bearer",
+      anonymous: target.authentication === "none",
+      endpoint: target.endpoint,
+      mapping: { ...target.modelMapping },
+      protocols: target.protocols
     };
     version++;
     data.value = {
       ...state,
       channels: [...state.channels.filter((c) => c.host !== host || c.id !== id), next],
       instances: state.instances.map((p) =>
-        p.host === host && p.channel === id && Object.hasOwn(changes, p.id)
-          ? { ...p, models: changes[p.id] }
-          : p
+        p.host !== host || p.channel !== id
+          ? p
+          : Object.hasOwn(changes, p.id)
+            ? { ...p, models: changes[p.id] }
+            : target.protocols && before
+              ? { ...p, modelsByProtocol: accountScope(before, p) }
+              : p
       )
     };
     return managed();

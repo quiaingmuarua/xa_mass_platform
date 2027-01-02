@@ -135,6 +135,10 @@ class Workspace:
         }))
         click(p, "填入表单")
         click(p, "保存渠道")
+        expect(p.locator("#supply-edit")).to_contain_text(ENDPOINT)
+        expect(p.locator("#upstream-key")).to_have_count(0)
+        p.locator("#supply-edit .choice input[required]").check()
+        click(p, "确认并继续")
         p.locator("#upstream-key").fill("sk-fake-pro-b")
         for model in (FLASH, PRO):
             expect(p.locator(f'#supply-edit input[value="{model}"]')).to_be_checked()
@@ -152,6 +156,28 @@ class Workspace:
         click(p, "启用并参与调度")
         click(p, "完成")
         p.get_by_role("link", name="内置供给", exact=True).click()
+
+    def second_account(self, p):
+        """Reuse the installed route in the actual browser while the first account serves a stream."""
+        self.page = p
+        p.get_by_role("link", name="模型服务", exact=True).click()
+        click(p.get_by_role("article", name="Subscription", exact=True), "添加账号")
+        form = p.locator("#supply-edit")
+        expect(form).to_contain_text(ENDPOINT)
+        expect(form.locator("#upstream-key")).to_have_value("")
+        for model in (FLASH, PRO):
+            expect(form.locator(f'input[value="{model}"]')).to_be_checked()
+        form.locator("details.advanced summary").click()
+        form.get_by_label("账号 ID", exact=True).fill("pro-a")
+        form.get_by_label("并发容量", exact=True).fill("8")
+        form.locator("#upstream-key").fill("sk-fake-pro-a")
+        form.locator(".choice input[required]").check()
+        click(p, "保存账号")
+        click(p, "启用实例")
+        form.locator(".choice input[required]").check()
+        click(p, "启用并参与调度")
+        expect(p.get_by_text("账号已启用", exact=True)).to_be_visible()
+        click(p, "完成")
 
     def authorize(self, p):
         p.get_by_text("已启用", exact=True).first.wait_for()

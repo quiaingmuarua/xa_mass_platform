@@ -393,7 +393,12 @@ immediately. From the first client tool item, retain the ordered tail until
 `response.completed` and a verified XA receipt agree. The current record
 and retained tail together have a 4 MiB UTF-8 limit per request and 32 MiB
 per Runtime. Overflow, gaps, incomplete or failed responses, disconnection
-and malformed terminals discard any unreleased tools. Once delivery starts,
+and malformed terminals discard any unreleased tools. A single standalone
+`data: [DONE]` record is optional after a validated `response.completed`.
+Both the administrator probe and the consumer ignore this transport trailer.
+It cannot complete a response, replace a receipt or release a tool. A second
+trailer, a premature trailer or more business events fail the stream.
+Once delivery starts,
 a client disconnect can leave local effects unknown. Inspect files before
 issuing another task.
 
@@ -874,25 +879,26 @@ choose **添加 API 渠道**. Choose **固定公网地址** for a public HTTPS s
 Use **核对并扩展渠道模型** to review a channel with a limited mapping.
 Account model choices reflect the current Host and channel configuration.
 The public reference cannot confirm a particular subscription's scope.
-Use the [management API](deployment/README.md#responses-supply) to
-create or extend a dual-protocol channel and change its instance scope.
-The single-protocol editor cannot overwrite those definitions. One channel
-may also expose video through a separate managed instance.
-Check the displayed protocols, actual models, their makers and
-upstream names. **保存渠道** registers the channel independently and selects
-it in the account form. Cancelling the account leaves that channel available.
-**保存账号** applies any required Host association and checks the returned
-target before submitting the secret. After a partial save, refresh and
-resume from the existing objects.
+Use **API 渠道** to create a channel from a preset or paste the portable
+[JSON template](deployment/README.md#responses-supply). **导出 JSON** omits
+credentials and write confirmations. **更新模板** reviews new protocol/model
+pairs and the existing grants they affect. A flat edit cannot replace a
+multi-protocol template. The model library owns registration even when the
+operator has no personal grant. Closing setup leaves completed writes intact.
 
-For a second subscription, choose **添加账号** on the same Host and service.
-Check the complete destination, enter the upstream secret when required, select
-the model subset and set a shared budget. The workspace generates separate
-UUIDs for new managed Host channels and accounts. **高级设置** shows these
-read-only IDs and the optional usage type. Existing identities stay unchanged.
-The instance starts disabled. An optional
-check can incur a charge. Enable separately and inspect the installed routes.
-Use **筛选** to find disabled accounts and open an account to inspect or edit it.
+For the first account, confirm the Host reference before entering a secret.
+Check each adopted endpoint, authentication method and mapping. A mixed
+channel requires separate text and video accounts. Choose a subset per
+protocol under one shared capacity. **保存账号** leaves the account disabled.
+Select one protocol and model for each optional, potentially billable probe.
+Video probes only check read access. Enable separately and check delivery.
+
+For another subscription choose **添加账号** on the same service and reuse
+the installed reference. **高级设置** allows a new account ID and usage type.
+Check the proposed subset, supply a new key and set the capacity. A version
+difference needs explicit adoption or a separate local reference. Existing
+accounts retain their selection. Edit text capabilities on a stopped, drained
+account separately from a capacity or key change.
 
 Choose a matching group or use the account subset to
 create one. Review the full scope before assigning membership. Open the guide
@@ -920,10 +926,10 @@ never change with a later configuration edit.
 | `GET /supply` | Read the managed Host and revision. Disabled management returns 404. |
 | `POST /supply/channels` | Rejected. Reference a global channel. |
 | `POST /supply/instances` | Save a disabled instance with one write-only upstream key. |
-| `POST /supply/instances/{id}/verify` | Make one optional, potentially billable check while stopped. Read the result even on HTTP 200. |
+| `POST /supply/instances/{id}/verify` | Submit revision, model and protocol for one stopped account. Inspect passed and result even on HTTP 200. |
 | `POST /supply/instances/{id}/enable` | Save enabled intent and install routes, or retry a failed installation. |
 | `POST /supply/instances/{id}/disable` | Stop new intake. A 202 response means executions are still draining. |
-| `POST /supply/instances/{id}/configure` | Send one of capacity, credential or quota settings. Replacement requires a new instance. |
+| `POST /supply/instances/{id}/configure` | Change capacity, credential, quota or the protocol/model subset individually. For the subset, disable and drain the text account first. |
 | `POST /supply/instances/{id}/retire` | Strict managed supply only. Send the current revision and the exact instance ID in `confirmation` once disabled and drained. |
 
 POST bodies are JSON up to 128 KiB with the current `revision`. The single

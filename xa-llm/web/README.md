@@ -5,7 +5,7 @@
 ## 1. 唯一契约与代码边界
 
 - **API 真相源**：[openapi.json](../../frontend/public/reference/openapi.json)（完整声明全部 `/api/v1/llm/*` 路径与 DTO Schema）。
-- [渠道与实例](../deployment/README.md#share-a-text-instance)仅在管理 API 维护多协议映射。工作台分协议展示上游型号，旧表单不得覆盖复合模板。Seedance 与文本可处在同一模板，账号按类型分离，关闭视频授权保留文本。个人 Key 每厂商选择一个渠道。模型广场按型号合并可用协议，选择 Key 后以实际渠道为准，Playground 只接受该型号的 Messages 路径。
+- [渠道与实例](../deployment/README.md#share-a-text-instance)共用管理 API 的协议映射。DeepSeek 和火山方舟预设、标准 JSON 均先核对型号与厂商，旧表单不得覆盖复合模板。首次采用校验 Host 返回的全部目标，之后按账号实际选择的协议展示凭据去向。Seedance 与文本可处在同一模板，账号按类型分离，关闭视频授权保留文本。个人 Key 每厂商选择一个渠道。模型广场按型号合并可用协议，选择 Key 后以实际渠道为准，Playground 只接受该型号的 Messages 路径。
 - 模型库按型号匹配、官方请求名匹配、缺价和身份冲突筛选。厂商内的唯一官方请求名只用于[价格查找](../README.md#historical-usage-and-standard-value)，保持实际模型和渠道映射不变。
 - **唯一 HTTP 边界**：业务域统一通过 [shared/api.ts](src/shared/api.ts) 的 `useWorkspaceApi()` / `apiTransportKey` 发起请求，禁止在业务组件内新增 `if (demo)` 双轨或直接引用 `preview/`。
 - **架构护栏**：[architecture.test.ts](tests/architecture.test.ts) 强制校验领域依赖方向、无环、类型化 `InjectionKey`、`preview/` 隔离与主控台 `@/` 白名单；[openapi-contract.test.ts](tests/openapi-contract.test.ts) 校验路径、Zod Schema 与 [preview/transport.ts](src/preview/transport.ts) 对齐。
@@ -29,7 +29,7 @@
 
 [工作台导航](src/navigation.ts)按当前权限生成入口及选中状态。[站内任务衔接](src/shared/useWorkspaceJourney.ts)只传递本次登录中的模型、渠道、分组和目标页面。供给编辑器通过插槽交出已经启用的账号范围，[消费模块](src/consumption/ServiceAccess.vue)处理本人授权、团队授权和签发操作。新增入口复用这些判断。正式页面和演示共用组件，凭据只留在提交表单或一次性交付视图。
 
-[服务列表](src/resources/serviceInventory.ts)按全局渠道归集配置和核准的样本，同名本地渠道不能据此合并。新登记 Worker 缺少实例身份时，保留登记提示，连接完成后可手动重新核对账号。缺失的并发保持未知。列表按需展开，每次显示 20 个账号。管理员主动从账号进入“查看全局调用”时，当前登录实例会把 Host 和账号传给下一次历史查询，刷新或分享链接不会继承全局范围。目录登记、实例启用、本人授权、真实交付分别核对。使用[首次接入流程](../../frontend/README.md#xa-llm-workspace)体验空受管 Host、新消费者和多渠道账号。
+[服务列表](src/resources/serviceInventory.ts)按全局渠道归集配置和核准的样本，同名本地渠道不能据此合并。新登记 Worker 缺少实例身份时，保留登记提示，连接完成后可手动重新核对账号。缺失的并发保持未知。已安装、网络连接、调度状态、在途执行和实际交付分别核对。保留中可能来自执行租约或重连恢复。列表按需展开，每次显示 20 个账号。管理员主动从账号进入“查看全局调用”时，当前登录实例会把 Host 和账号传给下一次历史查询，刷新或分享链接不会继承全局范围。目录登记、实例启用、本人授权、真实交付分别核对。使用[首次接入流程](../../frontend/README.md#xa-llm-workspace)体验空受管 Host、新消费者和多渠道账号。
 
 ## 2. 本地验证（Windows / Linux 通用）
 

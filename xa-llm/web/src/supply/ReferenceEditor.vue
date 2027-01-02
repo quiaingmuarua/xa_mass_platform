@@ -6,6 +6,10 @@ import { useWorkspaceApi } from "../shared/api";
 import {
   compare,
   applyReference,
+  hostAddress,
+  localTarget,
+  sameRoutes,
+  type Endpoints,
   downloadJSON,
   fragment,
   type Directory,
@@ -13,7 +17,7 @@ import {
 } from "./definitions";
 import { hostTargetIssue, states, SupplyFailure, type Management } from "./managed";
 import { authenticationLabel, validId, origin, type Declaration } from "./summary";
-import { messagesAddress, responsesAddress, validEndpoint } from "./draft";
+import { nativeName, routeEntries, type Protocol } from "../shared/protocols";
 const props = defineProps<{
   target: Reference;
   directory: Directory;
@@ -40,8 +44,8 @@ const name = ref(
 const c = computed(() => props.directory.apiProviders[definition.value]);
 const adopt = !!previous?.definitionId;
 const title = adopt ? "采用最新定义" : previous ? "关联全局渠道" : "引用全局渠道";
-const endpoint = ref(""),
-  error = ref(""),
+const endpoints = ref<Endpoints>({});
+const error = ref(""),
   saving = ref(false),
   confirmed = ref(false);
 const comparison = computed(() =>
@@ -49,72 +53,62 @@ const comparison = computed(() =>
     ? compare(props.source, name.value, definition.value, c.value, live.value)
     : undefined
 );
-const choices = ref<Record<string, string[]>>({});
-const allModels = computed(() => [
-  ...new Set([
-    ...Object.keys(previous?.modelMapping ?? {}),
-    ...Object.keys(c.value?.modelMapping ?? {})
-  ])
-]);
-const updates = computed(() =>
+const oldRoutes = computed(() => {
+  const installed = live.value?.apiProviders[name.value];
+  return new Map(installed ? routeEntries(installed) : []);
+});
+const nextRoutes = computed(() => (c.value ? routeEntries(c.value) : []));
+const resolved = computed(() =>
   Object.fromEntries(
-    (comparison.value?.instances ?? []).flatMap(([id, p]) => {
-      const next = choices.value[id] ?? [];
-      return next.length === p.models.length && next.every((m) => p.models.includes(m))
-        ? []
-        : [[id, next]];
-    })
+    nextRoutes.value
+      .filter(([p, r]) => r.addressMode === "host" && !oldRoutes.value.has(p))
+      .map(([p]) => [p, hostAddress(p, endpoints.value[p])])
   )
 );
+function prior(p: Protocol) {
+  return (
+    oldRoutes.value.get(p) ??
+    previous?.protocols?.[p] ??
+    (!previous?.protocols && p === (c.value?.protocol ?? "anthropic_messages")
+      ? previous
+      : undefined)
+  );
+}
 watch(
   c,
   () => {
     confirmed.value = false;
     error.value = "";
-    if (!previous) {
-      if (!live.value) name.value = definition.value;
-      endpoint.value = "";
-    }
-    choices.value = Object.fromEntries(
-      (comparison.value?.instances ?? []).map(([id, p]) => [
-        id,
-        p.models.filter((m) => Object.hasOwn(c.value.modelMapping, m))
-      ])
-    );
+    endpoints.value = {};
+    if (!previous && !live.value) name.value = definition.value;
   },
   { immediate: true }
-);
-const targetAddress = computed(() =>
-  c.value?.protocol === "openai_responses"
-    ? responsesAddress(endpoint.value, true)
-    : messagesAddress(endpoint.value, false, true)
 );
 const issues = computed(() => {
   if (live.value?.revision !== hostRevision)
     return ["Host 配置已更新，请关闭后重新核对。"];
   if (!c.value) return ["请选择全局渠道"];
-  if (previous?.protocols || c.value.protocols)
-    return ["多协议渠道请使用管理 API 采用或更新。"];
   if (!validId(name.value)) return ["请填写 Host 内渠道名"];
   if (!previous && Object.hasOwn(props.source.apiProviders, name.value))
     return ["本机名称已使用"];
-  if (live.value && !previous && c.value.addressMode === "host") {
-    const issue = hostTargetIssue(live.value, targetAddress.value);
-    if (issue) return [issue];
-  }
-  if (
-    !previous &&
-    !live.value &&
-    c.value.addressMode === "host" &&
-    ((c.value.protocol === "openai_responses"
-      ? !responsesAddress(endpoint.value, true)
-      : !validEndpoint(endpoint.value)) ||
-      (c.value.authentication === "none" && !endpoint.value.startsWith("http:")))
-  )
-    return ["请填写本机服务地址，免认证仅支持 127.0.0.1 回环 HTTP"];
+  if (!live.value && (c.value.protocols || previous?.protocols))
+    return ["请在独立 Host 配置向导中生成新引用，保留原账号及凭据。"];
+  if (adopt && live.value?.requireQualifiedChannels && c.value.protocol === "seedance")
+    return ["视频账号保留原渠道，请为新版本创建独立引用。"];
   const list = [...(comparison.value?.issues ?? [])];
-  if (adopt && Object.values(updates.value).some((models) => !models.length))
-    list.push("请为每份受影响的实例选择至少一个实际模型。");
+  for (const [p, url] of Object.entries(resolved.value)) {
+    const issue = live.value
+      ? hostTargetIssue(live.value, url)
+      : !url
+        ? "请填写服务地址"
+        : "";
+    if (issue) list.push(nativeName(p) + " · " + issue);
+  }
+  for (const [id] of comparison.value?.instances ?? []) {
+    const v = live.value?.providers[id]?.video;
+    if (v && (v.queued || v.running || v.uncertain))
+      list.push(id + " · 请先完成已有视频任务及对账");
+  }
   return list;
 });
 const signal = new AbortController();
@@ -129,7 +123,7 @@ async function confirm() {
       ".channel-" +
       (adopt ? "update" : "link") +
       ".fragment.json";
-    downloadJSON(file, fragment(local, definition.value, def, adopt, updates.value));
+    downloadJSON(file, fragment(local, definition.value, def, adopt, {}));
     return;
   }
   saving.value = true;
@@ -143,10 +137,20 @@ async function confirm() {
       local,
       definition.value,
       def,
-      def.addressMode === "host" ? targetAddress.value : endpoint.value,
-      previous,
-      updates.value
+      resolved.value,
+      previous
     );
+    const addresses = {
+      ...Object.fromEntries([...oldRoutes.value].map(([key, r]) => [key, r.endpoint])),
+      ...resolved.value
+    };
+    if (
+      !sameRoutes(
+        localTarget(definition.value, def, addresses),
+        result.apiProviders[local]
+      )
+    )
+      throw new SupplyFailure("revision_conflict");
     if (!signal.signal.aborted) emit("saved", result, local, "channels");
   } catch (e) {
     error.value = e instanceof SupplyFailure ? e.message : "操作结果未知，请刷新核对。";
@@ -176,7 +180,7 @@ async function confirm() {
           <option
             v-for="(item, id) in directory.apiProviders"
             :key="id"
-            :disabled="!!item.protocols"
+            :disabled="!live && !!item.protocols"
             :value="id"
           >
             {{ item.displayName }} · {{ id }} · v{{ item.definitionRevision }}
@@ -194,31 +198,35 @@ async function confirm() {
           @input="confirmed = false"
       /></label>
       <template v-if="c">
-        <p>
-          {{ c.endpoint || "Host 自选地址" }} ·
-          {{ authenticationLabel(c.authentication) }} · v{{ c.definitionRevision }}
-        </p>
-        <label v-if="!previous && c.addressMode === 'host'"
-          >{{ live ? "当前 Host 服务地址" : "模拟本机地址"
-          }}<input
-            v-model.trim="endpoint"
-            :placeholder="
-              c.protocol === 'openai_responses'
-                ? 'https://api.openai.com/v1/responses'
-                : 'http://127.0.0.1:18090/v1/messages'
-            "
-            @input="confirmed = false"
-          /><code v-if="live">{{ targetAddress }}</code></label
+        <strong
+          >渠道 v{{ c.definitionRevision }} ·
+          {{ previous ? "采用差异" : "配置预览" }}</strong
         >
-        <small v-if="live && previous"
-          >当前目标 {{ live.apiProviders[name].endpoint }}</small
-        >
-        <h3>{{ previous ? "映射差异" : "模型映射" }}</h3>
-        <div v-for="m in allModels" :key="m" class="ref-row">
-          <b>{{ m }}</b
-          ><span v-if="previous">{{ previous.modelMapping[m] ?? "新增" }} → </span
-          ><span>{{ c.modelMapping[m] ?? "移除" }}</span>
-        </div>
+        <section v-for="[protocol, r] in nextRoutes" :key="protocol">
+          <b
+            >{{ nativeName(protocol) }} · {{ authenticationLabel(r.authentication) }}
+            {{ prior(protocol) ? "" : " · 新增" }}</b
+          >
+          <label v-if="Object.hasOwn(resolved, protocol)">
+            {{ nativeName(protocol) }} 服务地址<input
+              v-model.trim="endpoints[protocol]"
+              maxlength="2048"
+              autocomplete="off"
+              @input="confirmed = false"
+            />
+          </label>
+          <code>{{
+            r.endpoint ||
+            oldRoutes.get(protocol)?.endpoint ||
+            resolved[protocol] ||
+            "由 Host 指定"
+          }}</code>
+          <div v-for="(up, m) in r.modelMapping" :key="m" class="ref-row">
+            <b>{{ m }}</b
+            ><span>{{ prior(protocol)?.modelMapping[m] === up ? "保留" : "新增" }}</span
+            ><span>{{ up }}</span>
+          </div>
+        </section>
         <fieldset v-for="[key, p] in comparison?.instances" :key="key">
           <legend>{{ key }} · {{ p.maxParallel }} 份共享容量</legend>
           <div>
@@ -228,21 +236,12 @@ async function confirm() {
           <router-link v-if="live" :to="resourceLink('instances', source.hostKey, key)"
             >{{ states[live.providers[key].state] }} · 管理实例 →</router-link
           >
-          <template v-if="adopt"
-            ><label v-for="(_, m) in c.modelMapping" :key="m" class="check"
-              ><input
-                v-model="choices[key]"
-                type="checkbox"
-                :value="m"
-                @change="confirmed = false"
-              />{{ m }}</label
-            ></template
-          >
+          <small v-if="adopt">采用只更新本机渠道，已选协议和型号保持不变。</small>
         </fieldset>
         <p v-if="!live">
           摘要无法证明真实地址或当前运行状态。核对原文件目标、认证及版本，保留凭据和身份。{{
             adopt
-              ? "完整替换该渠道映射，仅调整列出的实例 models。"
+              ? "完整替换该渠道映射，保留已有账号的能力范围。"
               : "仅合并引用信息并核对显式认证。"
           }}
           先备份、合并到副本并执行

@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { mappings, nativeName } from "../supply/summary";
+import AccountTargets from "../supply/AccountTargets.vue";
 import OwnerSamples from "./OwnerSamples.vue";
 import { authenticationLabel, capacity, origin } from "../supply/summary";
 import type { Directory, Reference } from "../supply/definitions";
 import { demoKey } from "../preview/key";
 import {
   states,
+  accountScope,
+  accountTargets,
   canRemoveAccount,
   SupplyFailure,
   modeLabel,
@@ -14,7 +17,9 @@ import {
   type Management,
   type EditSupply
 } from "../supply/managed";
-import { computed, inject } from "vue";
+import { computed, inject, onBeforeUnmount, ref } from "vue";
+import { useWorkspaceApi } from "../shared/api";
+import { historySchema } from "../usage/history";
 import { useRouter } from "vue-router";
 import { ElDrawer } from "element-plus";
 import { ArrowRight } from "@element-plus/icons-vue";
@@ -73,6 +78,51 @@ const live = computed(() =>
     ? local.value.providers[p.value.id]
     : undefined
 );
+// One explicit, bounded read of persisted receipts for this Host/instance.
+const { request } = useWorkspaceApi();
+const checkingReceipt = ref(false),
+  receipt = ref("");
+const controller = new AbortController();
+onBeforeUnmount(() => controller.abort());
+async function lastSuccess() {
+  const account = p.value;
+  if (!account || !props.configure || checkingReceipt.value) return;
+  checkingReceipt.value = true;
+  receipt.value = "";
+  const args = new URLSearchParams({
+    scope: "global",
+    host: account.host,
+    instance: account.id,
+    outcome: "completed",
+    period: "7d",
+    limit: "1"
+  });
+  try {
+    const page = historySchema.parse(
+      await request(props.base, controller.signal, "/usage/history?" + args)
+    );
+    const call = page.rows[0]?.call;
+    if (controller.signal.aborted || p.value?.key !== account.key) return;
+    receipt.value =
+      call?.provider === account.host + "/" + account.id &&
+      call.outcome === "completed" &&
+      call.receiptVerified &&
+      call.terminalWritten &&
+      !call.writeFailed
+        ? [
+            new Date(call.finishedAt).toLocaleString(),
+            call.model,
+            call.entrypoint,
+            "回执通过"
+          ].join(" · ")
+        : "当前记录未观察到可核验的成功交付";
+    if (page.gap || page.scanLimited) receipt.value += " · 仅覆盖已读取的记录";
+  } catch {
+    if (!controller.signal.aborted) receipt.value = "读取失败，请核对权限与用量存储。";
+  } finally {
+    checkingReceipt.value = false;
+  }
+}
 const activeRoute = computed(
   () => live.value && local.value?.apiProviders[live.value.apiProvider]
 );
@@ -190,10 +240,7 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
             }}</router-link
           >
           <button
-            v-if="
-              !group.declaration.protocols &&
-              (!local?.requireQualifiedChannels || !group.declaration.definitionId)
-            "
+            v-if="directory && (!group.declaration.protocols || local)"
             class="llm-button"
             @click="$emit('reference', { host: group.host, local: group.id })"
           >
@@ -266,18 +313,14 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
             </template>
             <template v-else> · 仅本机</template>
           </dd>
-          <dt>上游地址</dt>
-          <dd>
-            <template v-if="activeRoute?.protocols">
-              <div
-                v-for="[name, r] in Object.entries(activeRoute.protocols)"
-                :key="name"
-              >
-                {{ nativeName(name) }} · <code>{{ r.endpoint }}</code>
-              </div>
-            </template>
-            <code v-else>{{ local.apiProviders[live.apiProvider].endpoint }}</code>
+          <dt>实际目标</dt>
+          <dd v-if="activeRoute">
+            <AccountTargets
+              :targets="accountTargets(activeRoute, accountScope(activeRoute, live))"
+              compact
+            />
           </dd>
+          <dd v-else>未取得本机配置</dd>
           <dt>在途请求</dt>
           <dd>{{ live.activeExecutions }}</dd>
           <template v-if="live.video">
@@ -401,7 +444,19 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
             替换 Key
           </button>
           <button
-            v-if="local.requireQualifiedChannels && !activeRoute?.protocols"
+            v-if="
+              !live.enabled &&
+              !live.video &&
+              local.requireQualifiedChannels &&
+              activeRoute?.protocols
+            "
+            class="llm-button"
+            @click="$emit('manage', { action: 'configure', scopeOnly: true, id: p.id })"
+          >
+            调整协议与型号
+          </button>
+          <button
+            v-if="local.requireQualifiedChannels"
             class="llm-button"
             @click="
               $emit('manage', {
@@ -444,9 +499,8 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
         >
           添加账号
         </button>
-        <template
-          v-if="tab === 'channels' && group.declaration && !group.declaration.protocols"
-          ><code>{{ local.apiProviders[group.id].endpoint }}</code
+        <template v-if="tab === 'channels' && group.declaration"
+          ><code>{{ group.id }}</code
           ><button
             class="solid-action"
             @click="$emit('manage', { action: 'create', channel: group.id })"
@@ -605,6 +659,20 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
       </section>
       <OwnerSamples v-if="p?.workers.length" :workers="p.workers" :data="data" />
       <dl v-if="p" class="detail-facts">
+        <template v-if="configure && !live?.video">
+          <dt>最近成功</dt>
+          <dd>
+            <button
+              type="button"
+              class="llm-text"
+              :disabled="checkingReceipt"
+              @click="lastSuccess"
+            >
+              {{ checkingReceipt ? "正在读取…" : "核对近 7 天" }}
+            </button>
+            <small v-if="receipt" role="status">{{ receipt }}</small>
+          </dd>
+        </template>
         <dt>Host</dt>
         <dd>
           <router-link :to="resourceLink('hosts', p.host)">{{ p.host }}</router-link>

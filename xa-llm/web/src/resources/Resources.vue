@@ -388,6 +388,7 @@ watch(
       :directory="directory"
       :personal="personal"
       :online="!readingManaged && !!gatewayHost?.available"
+      :host="gatewayHost"
       :checking="readingManaged"
       :host-notice="
         readFailure || (openingGateway ? '正在读取受管 Host…' : gatewayNotice)
@@ -506,7 +507,7 @@ watch(
           @magpie="connect({}, true)"
           @create-file-service="filePreset = $event"
           @deploy="deploy"
-          @adjust="manage = { action: 'configure', id: $event }"
+          @manage="manage = $event"
         >
           <template v-if="personal" #access="{ service }">
             <ServiceAccess

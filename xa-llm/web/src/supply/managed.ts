@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { routeEntries, type ModelScope } from "../shared/protocols";
 import { captureTaskCaller } from "../identity";
 import {
   apiErrors,
@@ -108,10 +109,13 @@ const secure = (r: z.infer<typeof installed>) =>
   r.addressMode === "host" ||
   (r.endpoint.startsWith("https://") && r.authentication !== "none");
 const reference = z.preprocess(
-  (raw) => unpackRoutes(raw),
+  (raw) => unpackRoutes(raw, true),
   installed
     .extend({
       ...referenceFields,
+      protocol: z
+        .enum(["anthropic_messages", "openai_responses", "seedance"])
+        .optional(),
       protocols: z
         .strictObject({
           anthropic_messages: installed,
@@ -133,10 +137,12 @@ const reference = z.preprocess(
         .refine((routes) => Object.keys(routes).length > 1)
         .optional()
     })
-    .refine(
-      (c) =>
-        secure(c) &&
-        (c.addressMode !== "host" || (!!c.definitionId && !!c.definitionRevision))
+    .refine((c) =>
+      (c.protocols ? Object.values(c.protocols) : [c]).every(
+        (r) =>
+          secure(r) &&
+          (r.addressMode !== "host" || (!!c.definitionId && !!c.definitionRevision))
+      )
     )
 );
 export const managementSchema = z
@@ -162,7 +168,7 @@ export const managementSchema = z
     Object.values(v.providers).every(
       (p) =>
         Object.hasOwn(v.apiProviders, p.apiProvider) &&
-        validSelection(v.apiProviders[p.apiProvider], p)
+        validSelection(v.apiProviders[p.apiProvider], p, true)
     )
   );
 const verification = z.strictObject({
@@ -176,6 +182,54 @@ const verification = z.strictObject({
 });
 export type Verification = z.infer<typeof verification>;
 export type Management = z.infer<typeof managementSchema>;
+export type InstalledChannel = Management["apiProviders"][string];
+export type Account = Management["providers"][string];
+
+export function accountScope(
+  channel: InstalledChannel,
+  account?: Pick<Account, "models" | "modelsByProtocol">
+): ModelScope {
+  if (account?.modelsByProtocol) return account.modelsByProtocol;
+  if (account && channel.protocols) return {};
+  return Object.fromEntries(
+    routeEntries(channel).map(([name, r]) => [
+      name,
+      account?.models ?? Object.keys(r.modelMapping)
+    ])
+  );
+}
+
+export function accountTargets(channel: InstalledChannel, scope: ModelScope) {
+  return routeEntries(channel).flatMap(([protocol, r]) => {
+    const ids = scope[protocol];
+    if (!ids?.length) return [];
+    return [
+      {
+        protocol,
+        endpoint: r.endpoint,
+        authentication: r.authentication,
+        modelMapping: Object.fromEntries(ids.map((id) => [id, r.modelMapping[id]]))
+      }
+    ];
+  });
+}
+export type AccountTarget = ReturnType<typeof accountTargets>[number];
+export function validTargets(channel: InstalledChannel, scope: ModelScope) {
+  const targets = accountTargets(channel, scope);
+  return (
+    protocolModels.safeParse(scope).success &&
+    new Set(Object.values(scope).flat()).size <= 100 &&
+    targets.length === Object.keys(scope).length &&
+    targets.every(
+      (t) =>
+        t.endpoint &&
+        Object.keys(t.modelMapping).length === scope[t.protocol]?.length &&
+        Object.values(t.modelMapping).every(
+          (id) => typeof id === "string" && validModel(id)
+        )
+    )
+  );
+}
 export function hostTargetIssue(view: Management, endpoint: string) {
   if (!view.upstreamAccess || view.upstreamAccess === "public-only")
     return apiErrors.private_disabled;
@@ -222,6 +276,7 @@ export type EditSupply = {
   replace?: boolean;
   predecessor?: string;
   quotaOnly?: boolean;
+  scopeOnly?: boolean;
 };
 function summaryRoute({ authentication, modelMapping }: z.infer<typeof installed>) {
   return { authentication, modelMapping };
