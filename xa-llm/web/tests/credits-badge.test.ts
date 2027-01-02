@@ -3,12 +3,28 @@ import { expect, it, vi } from "vitest";
 import CreditsBadge from "@/llm/shared/CreditsBadge.vue";
 import { apiTransportKey } from "@/llm/shared/api";
 
-it("withholds a stale posted balance until the wallet is reconciled", async () => {
+function mountBadge(transport: () => Promise<unknown>) {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const app = createApp(CreditsBadge, { base: "/api/v1/llm", page: "usage", epoch: 0 });
+  const app = createApp(CreditsBadge, {
+    base: "/api/v1/llm",
+    page: "usage",
+    epoch: 0
+  });
+  app.provide(apiTransportKey, transport);
+  app.mount(host);
+  return {
+    host,
+    cleanup() {
+      app.unmount();
+      host.remove();
+    }
+  };
+}
+
+it("withholds a stale posted balance until the wallet is reconciled", async () => {
   let reconciling = true;
-  app.provide(apiTransportKey, async () => ({
+  const { host, cleanup } = mountBadge(async () => ({
     chargeCredits: true,
     activeCalls: 0,
     maxConcurrentCalls: 4,
@@ -20,12 +36,13 @@ it("withholds a stale posted balance until the wallet is reconciled", async () =
       reconciling
     }
   }));
-  app.mount(host);
   try {
     await nextTick();
     await vi.waitFor(() => expect(host.textContent).toContain("核对中"));
     host.querySelector<HTMLButtonElement>(".credit-badge")!.click();
-    await vi.waitFor(() => expect(document.body.textContent).toContain("付费调用暂停"));
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain("付费调用暂停")
+    );
     expect(document.body.textContent).not.toContain("12.34");
     reconciling = false;
     document.querySelector<HTMLButtonElement>(".credits button")!.click();
@@ -34,16 +51,12 @@ it("withholds a stale posted balance until the wallet is reconciled", async () =
     );
     expect(document.body.textContent).not.toContain("付费调用暂停");
   } finally {
-    app.unmount();
-    host.remove();
+    cleanup();
   }
 });
 
 it("wraps the observation-only suffix in a span so narrow mobile toolbars stay compact", async () => {
-  const host = document.createElement("div");
-  document.body.appendChild(host);
-  const app = createApp(CreditsBadge, { base: "/api/v1/llm", page: "usage", epoch: 0 });
-  app.provide(apiTransportKey, async () => ({
+  const { host, cleanup } = mountBadge(async () => ({
     chargeCredits: false,
     activeCalls: 0,
     maxConcurrentCalls: 4,
@@ -55,14 +68,14 @@ it("wraps the observation-only suffix in a span so narrow mobile toolbars stay c
       reconciling: false
     }
   }));
-  app.mount(host);
   try {
     await nextTick();
-    await vi.waitFor(() => expect(host.textContent).toContain("仅统计 · 不扣积分"));
+    await vi.waitFor(() =>
+      expect(host.textContent).toContain("仅统计 · 不扣积分")
+    );
     const span = host.querySelector(".credit-badge span");
     expect(span?.textContent).toBe(" · 不扣积分");
   } finally {
-    app.unmount();
-    host.remove();
+    cleanup();
   }
 });
