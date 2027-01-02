@@ -41,11 +41,11 @@ const network = {
   unknown: "未知"
 };
 const scheduling = {
-  "hot-score-overdue": "HOT 到期",
-  "held-hot": "HOT 保留",
+  "hot-score-overdue": "已到期，可尝试领取",
+  "held-hot": "保留中（执行占用或等待恢复）",
   paused: "已暂停",
   recovery: "恢复中",
-  cold: "Cold",
+  cold: "尚未激活",
   missing: "无记录"
 };
 </script>

@@ -138,7 +138,7 @@ const services = computed(() => {
       domain: endpoint?.split("/")[2] ?? "",
       outdated:
         definition && definition.definitionRevision !== declaration?.definitionRevision,
-      canAdd: canAdd && !declaration?.protocols,
+      canAdd,
       canRemove: canAdd && !inUse.has(id),
       declaration,
       rows: [] as ReturnType<typeof account>[],

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { modelIds, routeEntries, nativeName } from "../shared/protocols";
 import { Plus } from "@element-plus/icons-vue";
 import type { Directory } from "./definitions";
 
@@ -13,9 +14,7 @@ const emit = defineEmits<{ select: [id: string]; create: [] }>();
 // The account list always comes from saved definitions. A template or a
 // Host-local name cannot establish the identity of a global channel.
 const channels = computed(() => {
-  const options = Object.entries(props.directory.apiProviders).filter(
-    ([, c]) => !c.protocols
-  );
+  const options = Object.entries(props.directory.apiProviders);
   const names = new Set<string>(),
     duplicates = new Set<string>();
   for (const [, c] of options) {
@@ -25,9 +24,16 @@ const channels = computed(() => {
   return options.map(([id, c]) => ({
     id,
     name: duplicates.has(c.displayName) ? c.displayName + " · " + id : c.displayName,
-    domain: c.endpoint?.split("/")[2] ?? "由 Host 指定地址",
-    models: Object.keys(c.modelMapping),
-    supported: !props.model || Object.hasOwn(c.modelMapping, props.model)
+    domain: [
+      ...new Set(
+        routeEntries(c).map(([, r]) => r.endpoint?.split("/")[2] ?? "由 Host 指定地址")
+      )
+    ].join(" · "),
+    protocols: routeEntries(c)
+      .map(([name]) => nativeName(name))
+      .join(" · "),
+    models: modelIds(c),
+    supported: !props.model || modelIds(c).includes(props.model)
   }));
 });
 const search = ref("");
@@ -97,7 +103,8 @@ function choose(id: string) {
           @click="choose(c.id)"
         >
           <b>{{ c.name }}</b>
-          <small>{{ c.domain }}</small>
+          <small>{{ c.protocols }}</small
+          ><small>{{ c.domain }}</small>
           <span>{{
             c.supported ? c.models.length + " 个模型" : "不支持 " + model
           }}</span>

@@ -25,7 +25,7 @@ public final class ResponsesController {
     @Operation(summary = "Stream a stateless OpenAI Responses request",
             description = "Requires chat.use, chat Project and a personal Bearer Key selecting an openai_responses channel. "
                     + "Supply model, input, stream=true and store=false. Client owns tools and history. "
-                    + "Executable items and response.completed follow verified delivery. No stored conversations or hosted tools.",
+                    + "Executable items and response.completed follow verified delivery. The optional upstream [DONE] trailer is consumed locally. No stored conversations or hosted tools.",
             parameters = {
                 @Parameter(in = ParameterIn.HEADER, name = "thread-id", description = "Optional Provider preference for this thread"),
                 @Parameter(in = ParameterIn.HEADER, name = "session-id", description = "Fallback when thread-id is absent"),

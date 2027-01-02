@@ -102,6 +102,7 @@ class Origin:
                         b'data: {"type":"response.created","sequence_number":0,"response":{"id":"r","status":"in_progress"}}\n\n'
                         b'data: {"type":"response.completed","sequence_number":1,"response":{"id":"r","status":"completed",'
                         b'"model":"native-r","output":[],"usage":{"input_tokens":5,"output_tokens":1}}}\n\n'
+                        b'data: [DONE]\n\n'
                     )
                     self.start_response(200, "text/event-stream", len(events))
                     return self.wfile.write(events)
@@ -441,10 +442,13 @@ def exercise(args, root, runtime, live=None):
         # One Key, one channel. Stopping generation preserves the text Worker.
         for path, payload in (("/v1/messages", dict(max_tokens=8, messages=[dict(role="user", content="ok")])),
                               ("/v1/responses", dict(input="ok", stream=True, store=False))):
-            status, _, _ = gate.request("localhost", "POST", BASE + path, key["token"],
+            status, delivered, _ = gate.request("localhost", "POST", BASE + path, key["token"],
                                          headers={"Content-Type": "application/json"},
                                          body=json.dumps(dict(model=TEXT, **payload)))
             require(status == 200, "Text on a paused video grant was rejected")
+            if path == "/v1/responses":
+                require(delivered.count(b'"response.completed"') == 1 and b"[DONE]" not in delivered
+                        and b"event: error" not in delivered, "Missing completion or leaked transport trailer")
         rows = admin.request(BASE + "/usage?scope=global&limit=2")["recent"]
         expected = [("native", "native-m"), ("responses", "native-r")]
         require(not origin.bad_route and origin.chats == expected, "Wrong Ark endpoint, credential or text mapping")

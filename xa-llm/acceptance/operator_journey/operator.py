@@ -354,10 +354,29 @@ class Journey:
         self.install(account, name, [model], 2, account)
 
     def expand(self):
-        before = self.admin.writes
-        self.install("pro-a", self.local, [FLASH, PRO], 8, "pro-a")
-        self.effort["secondAccountWrites"] = self.admin.writes - before
-        require(self.effort["secondAccountWrites"] == 2, "Unexpected second account operations")
+        existing = self.ready({self.b: 4})
+        before = self.admin.request(SUPPLY)
+        start = len(self.ui.writes)
+        self.sim.deliver.clear()
+        try:
+            with self.alice.stream(FLASH, self.subscription, self.primary):
+                self.ui.second_account(self.page)
+                after = self.admin.request(SUPPLY)
+                active = after["providers"][self.b]
+                require(active["enabled"] and active["installedWorkers"] == 4 and active["activeExecutions"] == 1
+                        and before["apiProviders"] == after["apiProviders"]
+                        and after["providers"]["pro-a"]["apiProvider"] == self.local,
+                        "First account interrupted or channel replaced during expansion")
+                self.sim.deliver.set()
+        finally:
+            self.sim.deliver.set()
+        changes = [path for path in self.ui.writes[start:] if path.startswith(SUPPLY + "/")]
+        require(changes == [SUPPLY + "/instances", SUPPLY + "/instances/pro-a/enable"],
+                "Unexpected second account operations")
+        self.effort["secondAccountWrites"] = len(changes)
+        expanded = self.ready({self.b: 4, "pro-a": 8})
+        require(existing.items() <= expanded.items(), "First account lost Worker identities")
+        self.operations["secondAccountDuringStream"] = True
         self.primary["pro-a"] = "pro-a"
         self.channel("economy", FLASH, "free")
         self.channel("wallet", REASON, "balance")

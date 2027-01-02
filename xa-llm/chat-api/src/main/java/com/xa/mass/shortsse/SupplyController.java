@@ -75,7 +75,9 @@ public final class SupplyController {
                                     @Schema(accessMode = Schema.AccessMode.WRITE_ONLY) String confirmation) {
         @Override public String toString() { return "ConfigureInstance[redacted]"; }
     }
-    public record VerifyInstance(long revision, String model, String protocol) {}
+    public record VerifyInstance(long revision, String model,
+            @Schema(description = "Select an enabled protocol/model pair on this account. Required when the account has multiple protocols.",
+                    allowableValues = {"anthropic_messages", "openai_responses", "seedance"}) String protocol) {}
     public record SupplyRevision(long revision) {}
     public record SupplyError(String code) {}
 
@@ -331,7 +333,9 @@ public final class SupplyController {
 
     @Capability("projects.manage")
     @PostMapping(value = "/instances", consumes = "application/json")
-    @Operation(summary = "Create managed instance", description = ADMIN,
+    @Operation(summary = "Create a disabled managed account", description = ADMIN
+            + " Reference the adopted Host channel. Choose modelsByProtocol for a text or video subset."
+            + " All selected text routes share one credential and one maxParallel budget.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = CreateInstance.class))))
     @ApiResponse(responseCode = "201", description = "Local operation result",
@@ -407,11 +411,15 @@ public final class SupplyController {
 
     @Capability("projects.manage")
     @PostMapping(value = "/instances/{id}/verify", consumes = "application/json")
-    @Operation(summary = "Verify managed instance", description = ADMIN,
+    @Operation(summary = "Verify one protocol and model on a disabled account", description = ADMIN
+            + " One explicit text probe may incur charges. Video only checks read access."
+            + " Inspect passed and result even on HTTP 200. This does not enable the account.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = VerifyInstance.class))))
     @ApiResponse(responseCode = "200", description = "Local operation result",
             content = @Content(schema = @Schema(implementation = ManagedBuiltInChatHost.Verification.class)))
+    @ApiResponse(responseCode = "409", description = "Busy, stale revision or not_verifiable. Re-read the account before trying again.",
+            content = @Content(schema = @Schema(implementation = SupplyError.class)))
     public ResponseEntity<?> verifyInstance(@Parameter(hidden = true) TaskCaller caller,
             @PathVariable String id, HttpServletRequest request, HttpServletResponse response) {
         return execute(caller, request, response, ManagedBuiltInChatHost.Operation.VERIFY, id);
@@ -504,7 +512,9 @@ public final class SupplyController {
 
     @Capability("projects.manage")
     @PostMapping(value = "/channels/{id}/adopt", consumes = "application/json")
-    @Operation(summary = "Adopt mapping and model subsets while stopped", description = ADMIN,
+    @Operation(summary = "Adopt an expanded channel while stopped and drained", description = ADMIN
+            + " Omit modelsByProvider in qualified mode. Existing account capabilities stay pinned."
+            + " Configure text pairs separately on each stopped account.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ChannelAdoption.class))))
     @ApiResponse(responseCode = "200", description = "Saved configuration",

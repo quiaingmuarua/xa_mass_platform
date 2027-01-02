@@ -6,10 +6,19 @@ import { resourceLink } from "../pages";
 import { useWorkspaceApi } from "../shared/api";
 import { previewModeKey } from "../shared/context";
 import { presets } from "./references";
-import { messagesAddress } from "./draft";
+import {
+  modelIds,
+  mappings,
+  routeEntries,
+  nativeName,
+  type Routes
+} from "../shared/protocols";
+import AccountTargets from "./AccountTargets.vue";
 import { inspect, label, type Start, type Pair } from "./onboarding";
 import {
   compare,
+  hostAddress,
+  localTarget,
   modelLibrary,
   prepareAccountChannel,
   sameMapping,
@@ -17,6 +26,8 @@ import {
 } from "./definitions";
 import {
   declared,
+  accountScope,
+  accountTargets,
   hostTargetIssue,
   states,
   SupplyFailure,
@@ -50,16 +61,28 @@ const isPreview = inject(previewModeKey, false);
 const stage = ref<"create" | "register" | "status" | "link" | "account">("account");
 const firstChannel =
   !!props.start.preset || !Object.keys(props.directory.apiProviders).length;
-const hostInput = ref("");
-const needsAddress = computed(() => pending.value?.target.addressMode === "host");
-const hostEndpoint = computed(() => messagesAddress(hostInput.value, false, true));
+const hostInputs = ref<Routes<string>>({});
+const localProtocols = computed(() =>
+  pending.value?.target
+    ? routeEntries(pending.value.target)
+        .filter(([, r]) => r.addressMode === "host")
+        .map(([p]) => p)
+    : []
+);
+const endpoints = computed(() =>
+  Object.fromEntries(
+    localProtocols.value.map((p) => [p, hostAddress(p, hostInputs.value[p])])
+  )
+);
 const targetIssue = computed(() =>
-  needsAddress.value ? hostTargetIssue(props.view, hostEndpoint.value) : ""
+  localProtocols.value
+    .map((p) => hostTargetIssue(props.view, endpoints.value[p]))
+    .find(Boolean)
 );
 const selected = ref("");
 const installed = computed(() =>
   Object.entries(props.view.apiProviders).filter(
-    ([, c]) => !c.protocols && c.definitionId === selected.value
+    ([, c]) => c.definitionId === selected.value
   )
 );
 const resume = shallowRef<{ channel?: string; definition?: string }>();
@@ -75,9 +98,13 @@ const pending = shallowRef<{
   hostRevision: number;
 }>();
 const route = computed(() => {
-  const draft = pending.value?.target;
-  if (draft?.addressMode === "host") return { ...draft, endpoint: hostEndpoint.value };
-  return draft ?? props.view.apiProviders[channel.value];
+  if (pending.value) {
+    const definition = props.directory.apiProviders[selected.value];
+    return definition
+      ? localTarget(selected.value, definition, endpoints.value)
+      : pending.value.target;
+  }
+  return props.view.apiProviders[channel.value];
 });
 const binding = ref<{
   definition: string;
@@ -91,11 +118,26 @@ const def = computed(() =>
 );
 const instance = computed(() => props.view.providers[id.value]);
 const name = computed(() => def.value?.displayName || channel.value);
-const candidates = computed(() =>
-  Object.keys(route.value?.modelMapping ?? {}).filter(
-    (m) => !props.personal || (def.value && Object.hasOwn(def.value.modelMapping, m))
-  )
-);
+const candidates = computed(() => {
+  const current = route.value;
+  if (!current) return [];
+  if (!props.personal) return modelIds(current);
+  const permitted = mappings(def.value);
+  return [
+    ...new Set(
+      mappings(current)
+        .filter((row) =>
+          permitted.some(
+            (m) =>
+              m.id === row.id &&
+              row.protocol === m.protocol &&
+              m.upstream === row.upstream
+          )
+        )
+        .map((m) => m.id)
+    )
+  ];
+});
 const service = computed(() =>
   presets.find(
     (p) => p.endpoint === route.value?.endpoint && p.auth === route.value.authentication
@@ -118,6 +160,7 @@ const models = computed(() => new Map(props.catalog.map((m) => [m.modelId, m])))
 const linkOptions = computed(() =>
   Object.entries(props.directory.apiProviders).filter(
     ([, d]) =>
+      !route.value.protocols &&
       !d.protocols &&
       d.endpoint === route.value.endpoint &&
       d.authentication === route.value.authentication &&
@@ -125,7 +168,7 @@ const linkOptions = computed(() =>
   )
 );
 function pick() {
-  hostInput.value = "";
+  hostInputs.value = {};
   stage.value = "account";
   pending.value = undefined;
   action.value = undefined;
@@ -246,7 +289,7 @@ const setup = computed(() => {
         key,
         definition,
         prior,
-        target.endpoint
+        endpoints.value
       );
     }
   };
@@ -256,7 +299,6 @@ function local(key: string) {
   binding.value = undefined;
   channel.value = key;
   const c = route.value;
-  if (c.protocols) return pick();
   selected.value = c.definitionId ?? "";
   if ((props.personal || props.view.requireQualifiedChannels) && !c.definitionId) {
     stage.value = "link";
@@ -266,7 +308,6 @@ function local(key: string) {
 }
 function global(id: string, fresh = false) {
   const definition = props.directory.apiProviders[id];
-  if (definition?.protocols) return;
   if (!definition) return pick();
   pick();
   selected.value = id;
@@ -280,14 +321,7 @@ function global(id: string, fresh = false) {
   localIds.set(id, localId);
   channel.value = localId;
   pending.value = {
-    target: {
-      definitionId: id,
-      definitionRevision: definition.definitionRevision,
-      endpoint: definition.endpoint ?? "",
-      ...(definition.addressMode === "host" ? { addressMode: "host" as const } : {}),
-      authentication: definition.authentication,
-      modelMapping: definition.modelMapping
-    },
+    target: localTarget(id, definition, {}),
     revision: props.directory.revision,
     hostRevision: props.view.revision
   };
@@ -323,7 +357,7 @@ async function created(id: string, subset: string[]) {
 function inherit(subset: string[]) {
   if (channel.value)
     accounts.set(channel.value, {
-      id: crypto.randomUUID(),
+      id: "",
       count: 1,
       usage: service.value?.usage ?? "",
       models: subset.filter((m) => offered.value.includes(m))
@@ -334,15 +368,23 @@ if (props.start.channel) {
   const old = props.start.predecessor && props.view.providers[props.start.predecessor];
   if (old)
     accounts.set(channel.value, {
-      id: crypto.randomUUID(),
+      id: "",
       count: old.maxParallel,
       usage: old.usageType ?? "",
+      modelsByProtocol: old.modelsByProtocol,
       models: [...old.models]
     });
 } else if (props.start.definition) {
   global(props.start.definition);
   if (props.start.models && pending.value) inherit(props.start.models);
 } else if (firstChannel) stage.value = "create";
+async function prepared(v: Management, draft: AccountDraft) {
+  const localId = channel.value;
+  accounts.set(localId, draft);
+  emit("updated", v);
+  await nextTick();
+  local(localId);
+}
 function saved(v: Management, key: string) {
   emit("updated", v);
   pending.value = undefined;
@@ -351,18 +393,19 @@ function saved(v: Management, key: string) {
   action.value = undefined;
   stage.value = "status";
 }
-const verified = ref<boolean>();
+const verified = ref<Record<string, string>>({});
 function anotherAccount() {
   const previous = instance.value;
   if (previous)
     accounts.set(channel.value, {
-      id: crypto.randomUUID(),
+      id: "",
+      modelsByProtocol: previous.modelsByProtocol,
       models: [...previous.models],
       count: previous.maxParallel,
       usage: previous.usageType ?? ""
     });
   else accounts.delete(channel.value);
-  verified.value = undefined;
+  verified.value = {};
   id.value = "";
   local(channel.value);
 }
@@ -390,7 +433,7 @@ function details(tab: "instances" | "channels") {
   />
   <SupplyEditor
     v-else-if="action || stage === 'account'"
-    :key="action?.action ?? 'create'"
+    :key="action?.action ?? (setup ? 'setup' : 'create')"
     :base="base"
     :view="view"
     :directory="directory"
@@ -431,19 +474,26 @@ function details(tab: "instances" | "channels") {
         else selectChannel(selection);
       }
     "
-    @verified="verified = $event"
+    @prepared="prepared"
+    @verified="(pair, result) => (verified[pair] = result)"
     @close="action ? (action = undefined) : emit('close')"
     @refresh="emit('refresh')"
   >
     <template v-if="!action" #selection>
-      <label v-if="needsAddress"
-        >服务地址 · {{ view.hostKey }}
+      <label v-for="p in localProtocols" :key="p">
+        {{ nativeName(p) }} 服务地址 · {{ view.hostKey }}
         <input
-          v-model.trim="hostInput"
-          aria-label="服务地址"
+          v-model.trim="hostInputs[p]"
+          :aria-label="
+            localProtocols.length === 1 ? '服务地址' : nativeName(p) + ' 服务地址'
+          "
           autocomplete="off"
           maxlength="2048"
-          placeholder="http://127.0.0.1:8080 或 https://model-gateway:8443"
+          :placeholder="
+            p === 'openai_responses'
+              ? 'http://127.0.0.1:8080/v1/responses'
+              : 'http://127.0.0.1:8080/v1/messages'
+          "
         />
         <small>由执行 Host 访问。容器里的 localhost 指向容器自身。</small>
       </label>
@@ -459,8 +509,7 @@ function details(tab: "instances" | "channels") {
         >
           <option disabled value="">请选择生效配置</option>
           <option v-for="[key, c] in installed" :key="key" :value="key">
-            {{ key }} · v{{ c.definitionRevision }} ·
-            {{ Object.keys(c.modelMapping).length }} 个模型
+            {{ key }} · v{{ c.definitionRevision }} · {{ modelIds(c).length }} 个模型
           </option>
         </select>
       </label>
@@ -484,7 +533,9 @@ function details(tab: "instances" | "channels") {
           view.requireQualifiedChannels &&
           selected &&
           !pending &&
-          (versionDiff || !channel || def?.addressMode === 'host')
+          (versionDiff ||
+            !channel ||
+            (def && routeEntries(def).some(([, r]) => r.addressMode === 'host')))
         "
         type="button"
         class="llm-text"
@@ -492,12 +543,12 @@ function details(tab: "instances" | "channels") {
       >
         为新账号使用最新定义 · 新建本机配置
       </button>
-      <small v-if="pending">保存账号时将在 {{ view.hostKey }} 采用此渠道。</small>
+      <small v-if="pending">在 {{ view.hostKey }} 采用此渠道后，再填写账号凭据。</small>
       <small v-else-if="binding && !route.definitionId"
-        >保存账号时将关联 {{ name }}。</small
+        >确认后将关联 {{ name }}。</small
       >
       <small v-if="registration?.models.size" class="llm-warning"
-        >保存账号时将补齐
+        >确认后将补齐
         {{ registration.models.size }} 个模型的厂商归属。归属会锁定，已有个人 Key
         的适用范围可能变化。</small
       >
@@ -601,19 +652,17 @@ function details(tab: "instances" | "channels") {
               >✓ 已引用 {{ defId || "本机渠道" }}
               <template v-if="versionDiff"> · 与全局定义版本不同</template></span
             >
-            <code>{{ route.endpoint }}</code>
-            <small
-              >上游验证 ·
-              {{
-                verified == null ? "未在本次流程验证" : verified ? "通过" : "未通过"
-              }}。安装路由无法证明当前空闲或真实请求已成功。</small
-            >
+            <AccountTargets
+              :targets="accountTargets(route, accountScope(route, instance))"
+            />
+            <small>安装路由无法证明当前空闲或真实请求已成功。</small>
           </details>
+          <small v-for="(result, pair) in verified" :key="pair"
+            >{{ pair }} · {{ result }}</small
+          >
           <div v-if="instance.state === 'disabled'" class="connect-row">
             <button
-              v-if="
-                instance.video || instance.models.some((m) => models.get(m)?.allowed)
-              "
+              v-if="instance.models.some((m) => directory.actualModels[m])"
               class="llm-button"
               @click="action = { action: 'verify', id }"
             >
@@ -632,7 +681,7 @@ function details(tab: "instances" | "channels") {
         <p v-if="instance.state === 'failed'" class="llm-warning">
           执行路由安装失败，请查看实例状态并核对配置。
         </p>
-        <p v-else-if="!instance.models.some((m) => models.has(m))">
+        <p v-else-if="!instance.models.some((m) => directory.actualModels[m])">
           账号已保存，请刷新模型库和渠道映射。
         </p>
         <p v-else-if="!instance.models.some((m) => models.get(m)?.allowed)">
@@ -645,7 +694,7 @@ function details(tab: "instances" | "channels") {
             <b>{{ m }}</b
             ><small
               >{{
-                !models.has(m)
+                !directory.actualModels[m]
                   ? "请刷新目录并核对渠道映射"
                   : !models.get(m)?.allowed
                     ? "本人未获准，联系管理员"
@@ -655,7 +704,7 @@ function details(tab: "instances" | "channels") {
                         ? "请在实际模型中补齐厂商"
                         : "已登记"
               }}{{
-                def && !Object.hasOwn(def.modelMapping, m) ? " · 最新渠道已不支持" : ""
+                def && !modelIds(def).includes(m) ? " · 最新渠道已不支持" : ""
               }}</small
             >
           </div>

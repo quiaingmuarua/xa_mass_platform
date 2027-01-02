@@ -568,6 +568,8 @@ The member starts on a model card. Issuance returns to Playground with
 the same target and Key. Check the agent's first completed order against
 the browser and recorded delivery. A second agent has a zero-usage customer.
 Reject cross-agent reads and delegated assignment. Verify the roster on restart.
+A second account is added through the browser during an open SDK stream.
+The original account must retain its Workers and finish that delivery.
 The official SDK, member Usage, administrative receipts,
 installed Worker observations and independent simulator ledger must agree
 before and after a process restart. Check denial without forwarding,

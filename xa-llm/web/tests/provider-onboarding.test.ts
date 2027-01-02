@@ -41,6 +41,7 @@ describe("Provider onboarding", () => {
     expect(presets.map((p) => [p.endpoint, p.auth])).toEqual([
       ["https://opencode.ai/inference/go/anthropic/v1/messages", "bearer"],
       ["https://api.deepseek.com/anthropic/v1/messages", "bearer"],
+      ["https://ark.cn-beijing.volces.com/api/compatible/v1/messages", "x-api-key"],
       ["https://api.anthropic.com/v1/messages", "x-api-key"]
     ]);
     expect(label("direct", "direct")).toBe("direct");

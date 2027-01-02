@@ -645,8 +645,10 @@ Agents see customer data only for customers assigned to them.
 
 Open `/llm/providers?tab=overview&preview=admin` for coverage and issues.
 **模型服务 → 内置供给** groups accounts by service. Only a managed
-built-in Host offers online onboarding. **添加账号** inherits the service's
-local channel. Accounts display their model set and shared concurrency budget.
+built-in Host offers online onboarding. Choose a reviewed preset or paste a
+[portable channel template](../xa-llm/deployment/README.md#provider-setup-presets).
+**添加账号** reuses the adopted reference. Check the actual destinations before
+supplying a key. Text protocols share one budget. Video has its own account.
 File-based built-in supply uses **生成供给配置**. In **远程 Host**, use
 **生成远程配置** for a browser-local draft or **导入校验摘要**
 to compare an independent Host's version 1 or 2 declaration (up to 4 MiB).

@@ -3171,16 +3171,31 @@ it.each(["stale", "address", "different target", "failed account", "success"])(
     const form = host.querySelector<HTMLFormElement>("#supply-edit")!;
     expect(host.querySelector(".channel-edit")).toBeNull();
     expect(form.textContent).toContain(channel.endpoint);
-    expect(form.querySelector("input:not([type]),input[type=text]")).toBeNull();
-    const key = form.querySelector<HTMLInputElement>("input[type=password]")!;
-    key.value = "test-upstream-only";
-    key.dispatchEvent(new Event("input"));
-    checkField(form, 'input[value="small"]');
+    expect(form.querySelector("input[type=password]")).toBeNull();
+    expect(writes).toEqual([]);
     checkField(form, ".choice input[required]");
     await nextTick();
-    expect(writes).toEqual([]);
-    const submit = () => form.dispatchEvent(new Event("submit", { cancelable: true }));
+    let account = form;
+    const submit = () =>
+      account.dispatchEvent(new Event("submit", { cancelable: true }));
     submit();
+    if (scenario === "success" || scenario === "failed account") {
+      await vi.waitFor(() =>
+        expect(host.querySelector("#upstream-key")).not.toBeNull()
+      );
+      expect(writes).toHaveLength(1);
+      expect(bodyList[0]).not.toHaveProperty("apiKey");
+      account = host.querySelector<HTMLFormElement>("#supply-edit")!;
+      const key = account.querySelector<HTMLInputElement>("input[type=password]")!;
+      key.value = "test-upstream-only";
+      key.dispatchEvent(new Event("input"));
+      checkField(account, 'input[value="small"]');
+      checkField(account, ".choice input[required]");
+      await nextTick();
+      submit();
+      await nextTick();
+      expect(key.value).toBe("");
+    }
     await vi.waitFor(() =>
       expect(host.textContent).toContain(
         scenario === "success"
@@ -3192,7 +3207,6 @@ it.each(["stale", "address", "different target", "failed account", "success"])(
               : "配置已由其他操作更新"
       )
     );
-    expect(key.value).toBe("");
     expect(writes[0]).toMatch(/\/supply\/channels\/reference$/);
     expect(bodyList[0]).toEqual({
       revision: 2,
@@ -3224,7 +3238,7 @@ it.each(["stale", "address", "different target", "failed account", "success"])(
         models: ["small"],
         apiKey: "test-upstream-only",
         maxParallel: 1,
-        id: expect.stringMatching(uuid)
+        id: "vendor-01"
       });
       expect(bodyList[1].id).not.toBe(local);
     } else expect(writes).toHaveLength(1);
@@ -3304,6 +3318,68 @@ describe("Channel model selection and account onboarding", () => {
     find()!.click();
     await nextTick();
   }
+  async function adopt(host: Element) {
+    await vi.waitFor(() =>
+      expect(host.querySelector("#supply-edit .choice input[required]")).not.toBeNull()
+    );
+    expect(host.querySelector("#upstream-key, .credential-options")).toBeNull();
+    checkField(host, "#supply-edit .choice input[required]");
+    await nextTick();
+    host
+      .querySelector("#supply-edit")!
+      .dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(host.textContent).toContain("保存账号"));
+    return host.querySelector<HTMLFormElement>("#supply-edit")!;
+  }
+  it("confirms only the selected video destination before saving a separate account on a mixed channel", async () => {
+    const demo = createDemo({ strict: true });
+    const directory = demo.data.value.directory;
+    const { addressMode, authentication, endpoint, modelMapping } =
+      directory.apiProviders.video;
+    demo.define(
+      "apiProviders",
+      "mixed",
+      {
+        displayName: "Three routes",
+        protocols: {
+          ...directory.apiProviders.direct.protocols,
+          seedance: { addressMode, authentication, endpoint, modelMapping }
+        }
+      },
+      directory.revision
+    );
+    const { host } = await mount(
+      "/providers?tab=instances",
+      true,
+      source(),
+      vi.fn(),
+      catalog,
+      "admin",
+      demo
+    );
+    await click(host, "添加账号");
+    await click(host, "Three routes");
+    const form = await adopt(host);
+    await click(form, "文本服务");
+    expect(form.querySelector(".account-targets")?.textContent).toContain("Responses");
+    await click(form, "视频服务");
+    const targets = form.querySelector(".account-targets")!.textContent;
+    expect(targets).toContain("/api/v3/contents/generations/tasks");
+    expect(targets).not.toMatch(/Messages|Responses|deepseek/);
+    checkField(form, ".choice input[required]");
+    await nextTick();
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(host.textContent).toContain("已保存，等待启用"));
+    const installed = demo.managed();
+    const account = Object.values(installed.providers).find(
+      (p) => installed.apiProviders[p.apiProvider].definitionId === "mixed"
+    );
+    expect(account).toMatchObject({
+      enabled: false,
+      installedWorkers: 0,
+      modelsByProtocol: { seedance: ["doubao-seedance-2-0-fast-260128"] }
+    });
+  });
   function observedAccount(provider: string, route?: string, replica = "1") {
     const row = replicaRow("office", provider, replica, ["deepseek-flash"]);
     return {
@@ -3771,7 +3847,18 @@ describe("Channel model selection and account onboarding", () => {
       available: true,
       revision: 1,
       capturedAt: now,
-      apiProviders: {},
+      apiProviders: Object.fromEntries(
+        ["one", "two"].map((id) => [
+          id,
+          {
+            definitionId: id,
+            definitionRevision: 1,
+            endpoint: channel(id).endpoint,
+            authentication: "bearer",
+            modelMapping: channel(id).modelMapping
+          }
+        ])
+      ),
       providers: {}
     };
     const fetch = vi
@@ -3895,15 +3982,16 @@ describe("Channel model selection and account onboarding", () => {
     ).toEqual(defaults);
     await click(form, "OpenCode Go");
     expect(host.querySelector(".channel-edit")).toBeNull();
-    expect(form.querySelectorAll(".available-models input")).toHaveLength(2);
+    const entry = await adopt(host);
+    expect(entry.querySelectorAll(".available-models input")).toHaveLength(2);
     expect(
-      form.querySelector<HTMLSelectElement>('select[aria-label="账号使用类型"]')?.value
+      entry.querySelector<HTMLSelectElement>('select[aria-label="账号使用类型"]')?.value
     ).toBe("subscription");
     expect(demo.managed().providers).toEqual({});
-    checkField(form, 'input[value="glm-5.3"]');
-    checkField(form, ".choice input[required]");
+    checkField(entry, 'input[value="glm-5.3"]');
+    checkField(entry, ".choice input[required]");
     await nextTick();
-    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    entry.dispatchEvent(new Event("submit", { cancelable: true }));
     await vi.waitFor(() => expect(host.textContent).toContain("已保存，等待启用"));
     expect(demo.data.value.directory).toEqual(directory);
     const instance = Object.values(demo.managed().providers)[0];
@@ -3915,6 +4003,7 @@ describe("Channel model selection and account onboarding", () => {
     );
   });
   it("extends an existing channel from the account form without adopting it or expanding the account silently", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
     const demo = createDemo();
     demo.reset(true);
     const dir = demo.data.value.directory;
@@ -3993,7 +4082,7 @@ describe("Channel model selection and account onboarding", () => {
     });
     const writes = vi.spyOn(demo, "modify");
     for (let i = 0; i < 2; i++) {
-      const form = host.querySelector<HTMLFormElement>("#supply-edit")!;
+      let form = host.querySelector<HTMLFormElement>("#supply-edit")!;
       expect(form.querySelector("#upstream-key, .credential-options")).toBeNull();
       expect(form.textContent).toContain(endpoint);
       expect(form.textContent).toContain("免认证");
@@ -4019,6 +4108,11 @@ describe("Channel model selection and account onboarding", () => {
         expect(form.querySelector(".available-models input:checked")).not.toBeNull();
         expect(count.value).toBe("3");
         expect(field.matches(":disabled")).toBe(false);
+        form = await adopt(host);
+        expect(
+          form.querySelector<HTMLInputElement>('input[aria-label="并发容量"]')?.value
+        ).toBe("3");
+        expect(form.querySelector(".available-models input:checked")).not.toBeNull();
         checkField(form, ".choice input[required]");
         await nextTick();
       }
@@ -4083,10 +4177,7 @@ describe("Channel model selection and account onboarding", () => {
     expect(host.textContent).not.toContain("常用服务模板");
     expect(host.querySelector("#supply-edit .available-models")).toBeNull();
     expect(host.querySelector('[aria-label="演示凭据"]')).toBeNull();
-    const protocol = host.querySelector('#supply-edit [aria-label="API 协议"]');
-    expect(protocol?.textContent).toContain("Anthropic Messages");
-    expect(protocol?.textContent).toContain("Responses 渠道请通过管理 API 登记");
-    expect(protocol?.textContent).not.toContain("暂未支持");
+    expect(host.textContent).not.toContain("请通过管理 API 登记");
     await click(host, "添加 API 渠道");
     const editor = host.querySelector(".channel-edit")!;
     expect(editor.querySelector("#channel-address")).not.toBeNull();
@@ -4128,24 +4219,24 @@ describe("Channel model selection and account onboarding", () => {
     const provider = indexSnapshot(JSON.parse(rawCatalog)).providers.get("deepseek")!;
     const flash = provider.get("deepseek-flash")!.model!.id,
       pro = provider.get("deepseek-v4-pro")!.model!.id;
-    await selectOutlets(service, "deepseek-flash", "deepseek-v4-pro");
-    await click(service, "已选择 2");
-    expect(service.querySelectorAll(".options .outlet")).toHaveLength(2);
-    await click(service, "从模型库添加");
-    const toggleGoogle = service.querySelector<HTMLButtonElement>(
-      '.makers button[value="Google"]'
-    )!;
-    toggleGoogle.click();
-    await nextTick();
-    expect(service.querySelectorAll(".tokens button:not(.omitted)")).toHaveLength(3);
-    toggleGoogle.click();
-    await nextTick();
-    expect(service.querySelectorAll(".tokens button:not(.omitted)")).toHaveLength(2);
-    expect(
-      [...service.querySelectorAll<HTMLButtonElement>(".tokens button")].some((b) =>
-        b.title.includes(pro + " · → deepseek-v4-pro")
-      )
-    ).toBe(true);
+    for (const [actual, upstream] of [
+      [flash, "deepseek-flash"],
+      [pro, "deepseek-v4-pro"]
+    ]) {
+      for (const [label, value] of [
+        ["实际模型 ID", actual],
+        ["上游请求型号", upstream]
+      ]) {
+        const field = service.querySelector<HTMLInputElement>(
+          'input[aria-label="' + label + '"]'
+        )!;
+        field.value = value;
+        field.dispatchEvent(new Event("input"));
+      }
+      await click(service, "添加型号");
+    }
+    expect(service.querySelectorAll(".template-editor article")).toHaveLength(2);
+    expect(service.textContent).toContain("https://api.deepseek.com/responses");
     await click(service, "保存渠道");
     await vi.waitFor(() =>
       expect(
@@ -4158,23 +4249,28 @@ describe("Channel model selection and account onboarding", () => {
     expect(Object.keys(demo.managed().providers)).toHaveLength(0);
     const registered = demo.data.value.directory.revision;
     async function saveAccount(model: string) {
-      await vi.waitFor(() => expect(host.querySelector("#supply-edit")).not.toBeNull());
       const form = host.querySelector<HTMLFormElement>("#supply-edit")!;
-      expect(form.querySelectorAll(".available-models input:checked")).toHaveLength(0);
-      checkField(form, 'input[value="' + model + '"]');
+      for (const input of form.querySelectorAll<HTMLInputElement>(
+        ".protocol-models input"
+      )) {
+        if (input.checked !== (input.value === model)) {
+          input.checked = !input.checked;
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        await nextTick();
+      }
+      expect(
+        [
+          ...form.querySelectorAll<HTMLInputElement>(".protocol-models input:checked")
+        ].map((e) => e.value)
+      ).toEqual([model, model]);
       checkField(form, ".choice input[required]");
       await nextTick();
-      expect(form.textContent).toContain("本账号已选 1 个");
       form.dispatchEvent(new Event("submit", { cancelable: true }));
       await vi.waitFor(() => expect(host.textContent).toContain("已保存，等待启用"));
     }
-    expect(host.querySelector("#supply-edit")?.textContent).toContain("可选 2 个");
-    const form = host.querySelector<HTMLFormElement>("#supply-edit")!;
-    // A new channel starts with the reviewed selection. Subsequent accounts get a fresh credential.
-    expect(form.querySelectorAll(".available-models input:checked")).toHaveLength(2);
-    await click(form, "取消全选");
-    await click(form, "全选");
-    expect(form.querySelectorAll(".available-models input:checked")).toHaveLength(2);
+    const form = await adopt(host);
+    expect(form.querySelectorAll(".protocol-models input:checked")).toHaveLength(4);
     form.querySelectorAll<HTMLButtonElement>(".quick-count button")[2].click();
     await click(form, "凭据 C");
     const usage = form.querySelector<HTMLSelectElement>(
@@ -4189,7 +4285,6 @@ describe("Channel model selection and account onboarding", () => {
     expect(
       form.querySelector(".credential-options button[aria-pressed=true]")?.textContent
     ).toContain("凭据 C");
-    await click(form, "取消全选");
     await saveAccount(flash);
     const original = demo.managed();
     const directory = demo.data.value.directory;
@@ -4200,6 +4295,10 @@ describe("Channel model selection and account onboarding", () => {
     });
     const [id, p] = Object.entries(original.providers)[0];
     expect(p.models).toEqual([flash]);
+    expect(p.modelsByProtocol).toEqual({
+      anthropic_messages: [flash],
+      openai_responses: [flash]
+    });
     expect(p.maxParallel).toBe(4);
     expect(p.usageType).toBe("subscription");
     expect(p.enabled).toBe(false);
@@ -4214,12 +4313,12 @@ describe("Channel model selection and account onboarding", () => {
     await click(host, "继续添加账号");
     await vi.waitFor(() =>
       expect(
-        host.querySelector("#supply-edit .available-models input:checked")
+        host.querySelector("#supply-edit .protocol-models input:checked")
       ).not.toBeNull()
     );
     const second = host.querySelector<HTMLFormElement>("#supply-edit")!;
     expect(
-      second.querySelector<HTMLInputElement>(".available-models input:checked")?.value
+      second.querySelector<HTMLInputElement>(".protocol-models input:checked")?.value
     ).toBe(flash);
     expect(second.querySelector(".choice input[required]:checked")).toBeNull();
     expect(
@@ -4228,8 +4327,6 @@ describe("Channel model selection and account onboarding", () => {
     expect(
       second.querySelector<HTMLInputElement>('input[aria-label="并发容量"]')?.value
     ).toBe("4");
-    checkField(second, ".available-models input:checked", false);
-    await nextTick();
     await saveAccount(pro);
     const current = demo.managed();
     expect(current.providers[id]).toEqual(enabled.providers[id]);
@@ -4292,7 +4389,7 @@ describe("Channel model selection and account onboarding", () => {
     await vi.waitFor(() => expect(host.querySelector("#supply-edit")).not.toBeNull());
     const form = host.querySelector("#supply-edit")!;
     expect(form.textContent).not.toContain("厂商未指定");
-    expect(form.textContent).toContain("Anthropic · 未登记");
+    expect(form.textContent).toContain("Anthropic · 已登记");
     expect(form.querySelectorAll(".available-models input")).toHaveLength(2);
     checkField(form, 'input[value="claude-sonnet-5-5"]');
     checkField(form, ".choice input[required]");
@@ -5637,7 +5734,7 @@ it("allows independent definitions without an online Host only to a platform adm
   );
   expect(host.textContent).not.toContain("添加账号");
   expect(api.preview.mock.calls).toHaveLength(before);
-  expect(calls.mock.calls.some(([url]) => url.endsWith("/supply"))).toBe(false);
+  expect(calls.mock.calls.filter(([url]) => url.endsWith("/supply"))).toHaveLength(1);
   expect(host.textContent).not.toContain("已知引用");
   for (const tab of ["consumer-grants", "remote-approvals"]) {
     await router.push("/llm/providers?tab=" + tab);

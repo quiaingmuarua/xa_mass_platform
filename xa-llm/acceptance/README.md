@@ -76,6 +76,10 @@ receives a near-8-MiB synthetic Base64 field to check private delivery and rejec
 the encoded request size, not the supplier's image decoder. It never needs
 external credentials.
 
+For the Responses route the fixture ends a valid completed event with the
+optional Ark transport trailer. Require one consumer completion, no trailer,
+no stream error and a matching receipt. HTTP 200 alone is insufficient.
+
 The ordinary isolated fixture resolves `ark.cn-beijing.volces.com` to the
 local TLS supplier inside a network namespace without external routes.
 One channel follows the [Ark text API examples](https://console.volcengine.com/ark/region:cn-beijing/docs/choose-api)
@@ -176,6 +180,11 @@ charged personal Key, a revoked one and a customer relationship. After upgrade
 the launcher uses an observation-only member and checks committed Native and
 Playground receipts. The harness independently counts upstream deliveries.
 A public Hourly or browser run is unnecessary for target-side acceptance.
+
+Chromium adds a second subscription to the same installed reference while
+the first account has an outstanding SDK stream. Only create and enable
+may change supply. Check the first account's active execution, unchanged
+Worker IDs, final receipt and supplier debit as well as the new capacity.
 
 The browser opens **高级角色** to create a delegated issuer. Restricted
 observers can also be created through the role API. Exercise

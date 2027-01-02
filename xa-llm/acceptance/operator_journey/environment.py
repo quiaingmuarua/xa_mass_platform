@@ -19,6 +19,9 @@ from .lab import ENDPOINT, FLASH, HOST, ORIGIN, PRO, REASON
 
 
 def proxy(sim):
+    # The browser can add supply under a real, outstanding call without timing the UI.
+    sim.deliver = threading.Event()
+    sim.deliver.set()
     class Origin(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -48,6 +51,9 @@ def proxy(sim):
                 self.end_headers()
                 while chunk := result.read1(65536):
                     self.wfile.write(chunk)
+                # Keep the HTTP response open after the last event. Worker delivery cannot
+                # close or verify the final receipt until the browser releases this call.
+                sim.deliver.wait(25)
             finally:
                 conn.close()
 

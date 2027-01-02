@@ -38,23 +38,34 @@ export const nativeNames = z.enum([
   "openai_responses",
   "seedance"
 ]);
+export type Protocol = z.infer<typeof nativeNames>;
+export type ModelScope = z.infer<typeof protocolModels>;
+export type Routes<R> = Partial<Record<Protocol, R>>;
 export type Mapping = { modelMapping: Record<string, string> };
 export type Channel = Mapping & {
   protocol?: string;
   protocols?: Partial<Record<z.infer<typeof nativeNames>, Mapping>>;
 };
 
-export function mappings(c?: Channel) {
+// Single-route declarations are still readable. Never infer additional pairs from
+// the union of a Provider's models, or use a template's first target for an account.
+export function routeEntries<R extends Mapping>(
+  c: R & { protocol?: string; protocols?: Routes<R> }
+): [Protocol, R][] {
+  return c.protocols
+    ? nativeNames.options.flatMap((p): [Protocol, R][] => {
+        const r = c.protocols?.[p];
+        return r ? [[p, r]] : [];
+      })
+    : [[nativeNames.parse(c.protocol ?? "anthropic_messages"), c]];
+}
+
+export function mappings(c?: Channel, scope?: ModelScope | null) {
   if (!c) return [];
-  const entries = Object.entries(
-    c.protocols ?? { [c.protocol ?? "anthropic_messages"]: c }
-  );
-  return entries.flatMap(([protocol, route]) =>
-    Object.entries(route.modelMapping).map(([id, upstream]) => ({
-      protocol,
-      id,
-      upstream
-    }))
+  return routeEntries(c).flatMap(([protocol, route]) =>
+    Object.entries(route.modelMapping)
+      .filter(([id]) => !scope || scope[protocol]?.includes(id))
+      .map(([id, upstream]) => ({ protocol, id, upstream }))
   );
 }
 export function modelIds(c?: Channel) {

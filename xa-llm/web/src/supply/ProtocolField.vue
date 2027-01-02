@@ -6,7 +6,6 @@ defineProps<{ responses?: boolean }>();
     <strong>API 协议</strong>
     <div class="options">
       <span>{{ responses ? "OpenAI Responses" : "Anthropic Messages" }}</span>
-      <small v-if="!responses">Responses 渠道请通过管理 API 登记。</small>
     </div>
   </div>
 </template>

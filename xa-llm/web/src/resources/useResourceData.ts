@@ -92,12 +92,7 @@ export function useResourceData(options: {
   const openingGateway = ref(false);
   const gatewayNotice = ref("");
   const actual = shallowRef<Management>();
-  const detail = computed(
-    () =>
-      tab.value === "api-providers" &&
-      !!route.query.definition &&
-      route.query.action !== "desktop"
-  );
+  const channels = computed(() => tab.value === "api-providers");
   const readFailure = ref("");
   const readingManaged = ref(false);
   const managed = computed(() =>
@@ -106,14 +101,14 @@ export function useResourceData(options: {
 
   let request: AbortController | undefined;
   watch(
-    [() => data.value.config, detail, () => isDefinitionTab(tab.value)],
+    [() => data.value.config, channels, () => isDefinitionTab(tab.value)],
     () => {
       request?.abort();
       readFailure.value = "";
       readingManaged.value = false;
       // A successful editor write refreshes observations. Keep the confirmed
       // snapshot mounted while the replacement is being read.
-      if (snapshots && (!isDefinitionTab(tab.value) || detail.value)) {
+      if (snapshots && (!isDefinitionTab(tab.value) || channels.value)) {
         if (data.value.config) void readManagement();
         else if (!connecting.value) actual.value = undefined;
       } else actual.value = undefined;
@@ -149,8 +144,7 @@ export function useResourceData(options: {
     if (!connecting.value) onChanged();
   }
 
-  // Browsing definitions is cheap. Read management only on a channel detail
-  // or when explicitly opening the Magpie wizard from the list.
+  // The channel inventory shares one managed snapshot across its list and detail.
   async function openManaged(start?: Start) {
     if (
       openingGateway.value ||

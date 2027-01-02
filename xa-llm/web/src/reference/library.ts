@@ -42,7 +42,7 @@ export type Review = z.infer<typeof reviewSchema>;
 export const libraryPath = "/definitions/model-library";
 
 // JSON.parse silently discards duplicate object keys. Check them before re-encoding for HTTP.
-export function parseDocument(raw: string): ModelDocument {
+export function uniqueJson(raw: string): unknown {
   if (new TextEncoder().encode(raw).length > 131072)
     throw new Error("每批最多 128 KiB，请拆分后导入。");
   let value: unknown;
@@ -62,7 +62,10 @@ export function parseDocument(raw: string): ModelDocument {
       keys.add(k);
     }
   }
-  const checked = documentSchema.safeParse(value);
+  return value;
+}
+export function parseDocument(raw: string): ModelDocument {
+  const checked = documentSchema.safeParse(uniqueJson(raw));
   if (!checked.success) {
     const issue = checked.error.issues[0];
     throw new Error(

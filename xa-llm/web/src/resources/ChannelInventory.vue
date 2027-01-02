@@ -6,8 +6,9 @@ import { resourceLink } from "../pages";
 import { coordinate, type Inventory } from "./inventory";
 import type { Directory } from "../supply/definitions";
 import type { Start } from "../supply/onboarding";
+import { nativeName } from "../shared/protocols";
 import { presets } from "../supply/references";
-import { states, type Management } from "../supply/managed";
+import { states, type Management, type EditSupply } from "../supply/managed";
 import { serviceInventory } from "./serviceInventory";
 
 const props = defineProps<{
@@ -23,7 +24,7 @@ const emit = defineEmits<{
   magpie: [];
   deploy: [definition?: string];
   createFileService: [preset: Start["preset"]];
-  adjust: [id: string];
+  manage: [edit: EditSupply];
 }>();
 const journey = useJourney();
 const filters = journey.filters.services;
@@ -125,7 +126,6 @@ function create(preset: NonNullable<Start["preset"]>) {
       <button
         v-for="s in unused"
         :key="s.id"
-        :disabled="!!directory.apiProviders[s.id]?.protocols"
         @click="
           managedHere ? emit('connect', { definition: s.id }) : emit('deploy', s.id)
         "
@@ -133,13 +133,7 @@ function create(preset: NonNullable<Start["preset"]>) {
         <b>{{ s.name }}</b
         ><small
           >{{ s.models.length }} 个型号 ·
-          {{
-            directory.apiProviders[s.id]?.protocols
-              ? "多协议 · 请使用管理 API"
-              : managedHere
-                ? "添加账号"
-                : "生成配置"
-          }}</small
+          {{ managedHere ? "添加账号" : "生成配置" }}</small
         ><ArrowRight />
       </button>
       <button v-for="p in available" :key="p.id" @click="create(p.id)">
@@ -149,7 +143,7 @@ function create(preset: NonNullable<Start["preset"]>) {
       </button>
       <button @click="create('custom')">
         <b>自定义服务</b
-        ><small>Anthropic Messages{{ managedHere ? " · Seedance 视频" : "" }}</small
+        ><small>Messages · Responses{{ managedHere ? " · Seedance" : "" }}</small
         ><ArrowRight />
       </button>
       <button v-if="managedHere" @click="emit('magpie')">
@@ -199,11 +193,8 @@ function create(preset: NonNullable<Start["preset"]>) {
           <router-link :to="resourceLink('api-providers', undefined, g.id)"
             >详情</router-link
           >
-          <small v-if="directory.apiProviders[g.id]?.protocols"
-            >多协议 · 通过管理 API 添加账号</small
-          >
           <button
-            v-else-if="!failed"
+            v-if="!failed"
             class="llm-button primary-action"
             :disabled="busy"
             @click="managedHere ? addAccount(g.id) : emit('deploy', g.id)"
@@ -239,6 +230,14 @@ function create(preset: NonNullable<Start["preset"]>) {
                 <router-link :to="resourceLink('instances', r.host, r.id)"
                   >{{ r.host }} / {{ r.id }}</router-link
                 >
+                <small v-if="r.installed?.modelsByProtocol && !r.installed.video">
+                  {{
+                    Object.keys(r.installed.modelsByProtocol)
+                      .map(nativeName)
+                      .join(" · ")
+                  }}
+                  · {{ r.installed.activeExecutions }} 个执行中
+                </small>
                 <small>{{ r.models.join("、") }}</small>
                 <small v-if="r.installed?.video"
                   >Seedance ·
@@ -266,7 +265,12 @@ function create(preset: NonNullable<Start["preset"]>) {
                   >{{ states[r.installed.state] }} · 已安装
                   {{ r.installed.installedWorkers }}</span
                 >
-                <button class="llm-text" @click="emit('adjust', r.id)">管理账号</button>
+                <button
+                  class="llm-text"
+                  @click="emit('manage', { action: 'configure', id: r.id })"
+                >
+                  {{ r.installed.video ? "接单与并发" : "调整并发" }}
+                </button>
               </template>
               <template v-else>
                 <span>{{
@@ -279,6 +283,32 @@ function create(preset: NonNullable<Start["preset"]>) {
                 <router-link :to="resourceLink('hosts', r.host)">查看 Host</router-link>
               </template>
               <div class="account-options">
+                <template
+                  v-if="
+                    r.installed &&
+                    !r.installed.verifying &&
+                    !['enabling', 'draining'].includes(r.installed.state)
+                  "
+                >
+                  <button
+                    v-if="!r.installed.enabled"
+                    class="llm-text"
+                    @click="emit('manage', { action: 'verify', id: r.id })"
+                  >
+                    验证上游
+                  </button>
+                  <button
+                    class="llm-text"
+                    @click="
+                      emit('manage', {
+                        action: r.installed.enabled ? 'disable' : 'enable',
+                        id: r.id
+                      })
+                    "
+                  >
+                    {{ r.installed.enabled ? "停用" : "启用" }}
+                  </button>
+                </template>
                 <button
                   v-if="r.installed?.video"
                   class="llm-text"
@@ -295,9 +325,7 @@ function create(preset: NonNullable<Start["preset"]>) {
                   查看全局调用
                 </button>
                 <button
-                  v-if="
-                    r.installed && r.local && !directory.apiProviders[g.id]?.protocols
-                  "
+                  v-if="r.installed && r.local"
                   class="llm-text"
                   @click="emit('connect', { channel: r.local, predecessor: r.id })"
                 >

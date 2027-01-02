@@ -7046,6 +7046,8 @@
             "type" : "string"
           },
           "protocol" : {
+            "description" : "Select an enabled protocol/model pair on this account. Required when the account has multiple protocols.",
+            "enum" : [ "anthropic_messages", "openai_responses", "seedance" ],
             "type" : "string"
           },
           "revision" : {
@@ -12337,7 +12339,7 @@
     },
     "/api/v1/llm/supply/channels/{id}/adopt" : {
       "post" : {
-        "description" : "Managed built-in Host only. Requires projects.manage and chat.use for chat. Never retry a write or verification automatically.",
+        "description" : "Managed built-in Host only. Requires projects.manage and chat.use for chat. Never retry a write or verification automatically. Omit modelsByProvider in qualified mode. Existing account capabilities stay pinned. Configure text pairs separately on each stopped account.",
         "operationId" : "channelAdoption",
         "parameters" : [ {
           "in" : "path",
@@ -12434,7 +12436,7 @@
         }, {
           "browserSession" : [ ]
         } ],
-        "summary" : "Adopt mapping and model subsets while stopped",
+        "summary" : "Adopt an expanded channel while stopped and drained",
         "tags" : [ "Tasks" ]
       }
     },
@@ -13914,7 +13916,7 @@
     },
     "/api/v1/llm/supply/instances" : {
       "post" : {
-        "description" : "Managed built-in Host only. Requires projects.manage and chat.use for chat. Never retry a write or verification automatically.",
+        "description" : "Managed built-in Host only. Requires projects.manage and chat.use for chat. Never retry a write or verification automatically. Reference the adopted Host channel. Choose modelsByProtocol for a text or video subset. All selected text routes share one credential and one maxParallel budget.",
         "operationId" : "createInstance",
         "requestBody" : {
           "content" : {
@@ -14003,7 +14005,7 @@
         }, {
           "browserSession" : [ ]
         } ],
-        "summary" : "Create managed instance",
+        "summary" : "Create a disabled managed account",
         "tags" : [ "Tasks" ]
       }
     },
@@ -14431,7 +14433,7 @@
     },
     "/api/v1/llm/supply/instances/{id}/verify" : {
       "post" : {
-        "description" : "Managed built-in Host only. Requires projects.manage and chat.use for chat. Never retry a write or verification automatically.",
+        "description" : "Managed built-in Host only. Requires projects.manage and chat.use for chat. Never retry a write or verification automatically. One explicit text probe may incur charges. Video only checks read access. Inspect passed and result even on HTTP 200. This does not enable the account.",
         "operationId" : "verifyInstance",
         "parameters" : [ {
           "in" : "path",
@@ -14506,7 +14508,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "type" : "object"
+                  "$ref" : "#/components/schemas/SupplyError"
                 }
               }
             },
@@ -14528,7 +14530,7 @@
         }, {
           "browserSession" : [ ]
         } ],
-        "summary" : "Verify managed instance",
+        "summary" : "Verify one protocol and model on a disabled account",
         "tags" : [ "Tasks" ]
       }
     },
@@ -15726,7 +15728,7 @@
     },
     "/api/v1/llm/v1/responses" : {
       "post" : {
-        "description" : "Requires chat.use, chat Project and a personal Bearer Key selecting an openai_responses channel. Supply model, input, stream=true and store=false. Client owns tools and history. Executable items and response.completed follow verified delivery. No stored conversations or hosted tools.",
+        "description" : "Requires chat.use, chat Project and a personal Bearer Key selecting an openai_responses channel. Supply model, input, stream=true and store=false. Client owns tools and history. Executable items and response.completed follow verified delivery. The optional upstream [DONE] trailer is consumed locally. No stored conversations or hosted tools.",
         "operationId" : "responses",
         "parameters" : [ {
           "description" : "Optional Provider preference for this thread",
