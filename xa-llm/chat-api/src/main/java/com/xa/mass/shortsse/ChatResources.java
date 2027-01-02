@@ -38,17 +38,31 @@ public record ChatResources(String projectId, String workerGroupId, String event
         }
 
         WorkerQuery selector(ProviderAffinity.Provider preferred, String channel) {
+            return selector(preferred, channel, null);
+        }
+
+        WorkerQuery selector(ProviderAffinity.Provider preferred, String channel, String protocol) {
             var order = preferred == null ? Map.of("random", true)
                     : Map.of("random", true, "preferred",
                             Map.of("host", preferred.hostKey(), "provider", preferred.providerId()));
             var input = new java.util.LinkedHashMap<String, Object>(target);
             if (channel != null) input.put("apiProvider", List.of(channel));
+            if (protocol != null) input.put(switch (protocol) {
+                case ApiProviderConfig.MESSAGES -> "messagesModel";
+                case ApiProviderConfig.RESPONSES -> "responsesModel";
+                default -> throw new IllegalArgumentException("Unsupported text protocol");
+            }, List.of(modelId));
             input.put("$order", order);
             return new WorkerQuery(queryFunction, input);
         }
 
         public void validateQuery(java.util.function.Consumer<WorkerQuery> validator) {
             validator.accept(selector(null, "channel"));
+        }
+
+        public void validateShared(java.util.function.Consumer<WorkerQuery> validator) {
+            validator.accept(selector(null, "channel", ApiProviderConfig.MESSAGES));
+            validator.accept(selector(null, "channel", ApiProviderConfig.RESPONSES));
         }
     }
 

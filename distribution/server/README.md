@@ -640,6 +640,12 @@ immutable release in `distribution/release.json`. The target comes from the
 candidate producer. The job runs on affected changes and every full manual
 Proof. Promotion uses only a matching receipt in that run.
 
+The proof compares old single-protocol definitions to their normalized
+target routes. On a legacy Host it also verifies that adding a protocol is
+blocked while old Workers can still serve their original grant. Preserve
+the original Worker identities and Redis scope. See the
+[shared text upgrade](POSTGRESQL.md#shared-text-channels).
+
 For a selected source run the same job commands locally from a checkout.
 Add `--from-tag v5.5.0` to `.github/scripts/forward_inputs.py` for that baseline.
 Keep the networked acquisition step separate. Run

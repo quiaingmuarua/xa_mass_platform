@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { channel, provider, validId } from "./summary";
+import { declaredChannel, provider, validId } from "./summary";
 import { supplyRequest, SupplyFailure } from "./managed";
 
 const uuid = z.uuid();
@@ -30,7 +30,7 @@ const reply = z.strictObject({
   revision: z.number().int().positive(),
   lastOperationId: uuid.nullish(),
   observedAt: z.iso.datetime({ offset: true }),
-  apiProviders: z.record(id, channel),
+  apiProviders: z.record(id, declaredChannel),
   providers: z.record(id, instance),
   next: z.number().int().positive().nullish(),
   error: z.null().optional()

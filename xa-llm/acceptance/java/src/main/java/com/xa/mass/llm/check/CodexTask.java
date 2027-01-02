@@ -42,7 +42,6 @@ final class CodexTask {
     private final Consumer<String> stage;
     private final Cooldown cool;
     private final List<Call> calls = new CopyOnWriteArrayList<>();
-    private volatile JsonObject routes;
     private volatile String error;
     private final boolean repair;
     final java.util.concurrent.CountDownLatch textReceived = new java.util.concurrent.CountDownLatch(1);
@@ -59,10 +58,8 @@ final class CodexTask {
     int count() { return calls.size(); }
     private String value(String key) { return input.get(key).getAsString(); }
     private String marker(String key) { return input.getAsJsonObject("markers").get(key).getAsString(); }
-    void routes(JsonObject routes) { this.routes = routes; }
 
-    void exercise(JsonObject supply) throws Exception {
-        routes(supply);
+    void exercise() throws Exception {
         stage.accept("codex-original");
         RepairTask.judge(input, project, false);
         var file = project.resolve(FILE);
@@ -119,7 +116,7 @@ final class CodexTask {
                 [model_providers.xa-llm.capabilities]
                 remote_compaction = "unsupported"
                 """.formatted(value("model"), container ? "/models.json" : work.resolve("models.json"), marker("session"), value("url"));
-        env.put("XA_LLM_API_KEY", routes.get("token").getAsString());
+        env.put("XA_LLM_API_KEY", value("consumer"));
         var command = new ArrayList<String>();
         if (container) {
             // The outer sandbox has no network, privileges, repo, Docker socket or writable files outside
@@ -195,9 +192,10 @@ final class CodexTask {
             require(exchange.getRequestMethod().equals("POST") && exchange.getRequestURI().toString().equals("/v1/responses")
                     && !headers.containsKey("cookie") && !headers.containsKey("x-api-key")
                     && !headers.containsKey("thread-id") && !headers.containsKey("anthropic-version"), "responses_headers");
-            String seat = routes.getAsJsonObject("credentials").entrySet().stream()
-                    .filter(e -> ("Bearer " + e.getValue().getAsString()).equals(headers.getFirst("authorization")))
-                    .map(Map.Entry::getKey).findFirst().orElseThrow(() -> new Main.Failure("responses_credential"));
+            var accounts = repair ? List.of("a1","b1") : List.of("messagesCredential");
+            String seat = accounts.stream().filter(name -> ("Bearer " + (repair ? marker(name) : value(name)))
+                    .equals(headers.getFirst("authorization"))).findFirst()
+                    .orElseThrow(() -> new Main.Failure("responses_credential"));
             var body = JsonParser.parseString(new String(exchange.getRequestBody().readAllBytes(), UTF_8)).getAsJsonObject();
             require(body.get("model").getAsString().equals("upstream/" + value("model"))
                     && body.get("stream").getAsBoolean() && !body.get("store").getAsBoolean(), "responses_mapping");
@@ -329,7 +327,7 @@ final class CodexTask {
         send(out,"response.completed",seq,Map.of("response",response));
     }
 
-    void verify(JsonArray rows, JsonObject proof) {
+    void verify(JsonArray rows, JsonObject proof, JsonObject workers) {
         if (error != null) throw new Main.Failure(error);
         require(count() == (repair ? 7 : 1) && rows.size() == count(), "responses_count");
         Set<String> ids = new HashSet<>();
@@ -344,9 +342,9 @@ final class CodexTask {
                     && ids.add(row.get("messageId").getAsString()) && row.get("userId").getAsString().equals("consumer")
                     && row.get("model").getAsString().equals(value("model"))
                     && row.get("upstreamRequestModel").getAsString().equals("upstream/" + value("model"))
-                    && row.get("workerId").equals(routes.getAsJsonObject("workers").get(call.seat))
-                    && row.get("provider").getAsString().equals(host(call.seat)+"/p3")
-                    && row.get("actualApiProvider").getAsString().equals("responses"), "responses_placement");
+                    && row.get("workerId").equals(workers.get(call.seat))
+                    && row.get("provider").getAsString().equals(host(call.seat) + (repair ? "/p1" : "/messages"))
+                    && row.get("actualApiProvider").getAsString().equals(repair ? "x" : "metered"), "responses_placement");
             require(row.get("outcome").getAsString().equals("completed") == ok
                     && row.get("terminalWritten").getAsBoolean() == ok, "responses_delivery");
             var placement = new JsonObject();
@@ -364,7 +362,7 @@ final class CodexTask {
                     String home = calls.get(1).seat;
                     boolean onHome = call.seat.equals(home);
                     require((onHome ? "reused" : "borrowed").equals(selection)
-                            && (host(home) + "/p3").equals(row.get("preferredProvider").getAsString()),
+                            && (host(home) + "/p1").equals(row.get("preferredProvider").getAsString()),
                             "codex_placement_" + call.phase);
                     if (i == 2) require(!onHome, "codex_borrow");
                     else returned |= onHome;
@@ -378,7 +376,6 @@ final class CodexTask {
         }
         Evidence.privateData(rows.toString(), input);
         require(!repair || returned, "codex_return");
-        proof.addProperty("protocolIsolation", true);
         proof.addProperty("verified", true);
         proof.addProperty("upstreamCalls", count());
         proof.addProperty("usageRows", rows.size());

@@ -13,7 +13,7 @@ public final class HostManagement {
 
     public record RemoteInstance(String apiProvider, String authentication, String usageType, List<String> models,
                            int maxParallel, boolean credentialConfigured, boolean enabled, String state,
-                           int connected, int active, String readOnly) {}
+                           int connected, int active, String readOnly, Map<String,List<String>> modelsByProtocol) {}
     public record Reply(int schemaVersion, String hostKey, String bootId, long revision, String lastOperationId,
                         String observedAt, Map<String, SupplySummary.SupplyChannel> apiProviders,
                         Map<String, RemoteInstance> providers, Integer next, String error) {}
@@ -33,8 +33,8 @@ public final class HostManagement {
             keys.add("operationId");
             uuid(input.get("operationId"));
             if (op.equals("CONFIGURE") || op.equals("RESIZE")) {
-                if (op.equals("CONFIGURE")) keys.add("models");
-                keys.add("maxParallel");
+                if (op.equals("CONFIGURE")) keys.add(input.containsKey("modelsByProtocol") ? "modelsByProtocol" : "models");
+                if (!input.containsKey("modelsByProtocol") || input.containsKey("maxParallel")) keys.add("maxParallel");
                 InstanceChange.apply(Map.of(), op, input);
             }
         } else if (!Set.of("DESCRIBE","OBSERVE").contains(op)) throw invalid("operation");

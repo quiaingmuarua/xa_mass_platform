@@ -1,6 +1,7 @@
 package com.xa.mass.shortsse;
 
 import com.xa.mass.worker.javase.Consumption;
+import com.xa.mass.worker.javase.ApiProviderConfig;
 import com.xa.mass.worker.javase.HostManagement;
 import com.xa.mass.server.pool.ManagedRefillService;
 import com.xa.mass.server.project.ProjectDirectory;
@@ -46,9 +47,9 @@ public class ChatScenarioConfiguration {
 
     @Bean Map<String, Set<String>> observableWorkerProperties() {
         if (consumption != null)
-            return Map.of(ChatChannel.GROUP, Set.of("chat.models", "llm.hostKey", "llm.providerId", "llm.replica",
+            return Map.of(ChatChannel.GROUP, Set.of("chat.models", ApiProviderConfig.MESSAGES_MODELS, ApiProviderConfig.RESPONSES_MODELS, "llm.hostKey", "llm.providerId", "llm.replica",
                     "llm.apiProvider", "llm.usageType", Consumption.PROPERTY));
-        return Map.of(ChatChannel.GROUP, Set.of("chat.models", "llm.hostKey", "llm.providerId", "llm.replica",
+        return Map.of(ChatChannel.GROUP, Set.of("chat.models", ApiProviderConfig.MESSAGES_MODELS, ApiProviderConfig.RESPONSES_MODELS, "llm.hostKey", "llm.providerId", "llm.replica",
                 "llm.apiProvider", "llm.usageType"));
     }
 
@@ -86,7 +87,7 @@ public class ChatScenarioConfiguration {
                     var mappings = new java.util.TreeMap<String, Set<String>>();
                     directory.apiProviders().forEach((id, channel) -> {
                         channels.put(id, channel.displayName());
-                        mappings.put(id, channel.modelMapping().keySet());
+                        mappings.put(id, channel.modelIds());
                     });
                     directory.actualModels().forEach((id, model) -> models.put(id, model.displayName() == null ? id : model.displayName()));
                     return new ManagedRefillService.Options("apiProvider", "model", channels, models, mappings);
@@ -139,6 +140,11 @@ public class ChatScenarioConfiguration {
         var dimensions = pool.dimensions();
         requireDimension(context, dimensions, "model", "chat.models", true);
         if (consumption != null) requireDimension(context, dimensions, "apiProvider", Consumption.PROPERTY, false);
+        boolean split = dimensions.stream().anyMatch(d -> d.name().equals("messagesModel") || d.name().equals("responsesModel"));
+        if (split) {
+            requireDimension(context, dimensions, "messagesModel", ApiProviderConfig.MESSAGES_MODELS, false, true);
+            requireDimension(context, dimensions, "responsesModel", ApiProviderConfig.RESPONSES_MODELS, false, true);
+        }
         boolean affinity = dimensions.stream().anyMatch(d -> d.name().equals("host") || d.name().equals("provider"));
         if (affinity) {
             requireDimension(context, dimensions, "host", "llm.hostKey", false);
@@ -179,20 +185,26 @@ public class ChatScenarioConfiguration {
 
     private static void requireDimension(String context, List<Dimension> dimensions, String name,
                                          String property, boolean multiValue) {
+        requireDimension(context, dimensions, name, property, true, multiValue);
+    }
+
+    private static void requireDimension(String context, List<Dimension> dimensions, String name,
+                                         String property, boolean required, boolean multiValue) {
         var actual = dimensions.stream().filter(d -> d.name().equals(name)).findFirst().orElse(null);
-        var expected = new Dimension(name, "worker", property, true, multiValue);
+        var expected = new Dimension(name, "worker", property, required, multiValue);
         if (expected.equals(actual)) return;
         String found = actual == null ? "missing" : "source=" + actual.source()
                 + " property-key=" + (actual.propertyKey().matches("[A-Za-z0-9_.-]{1,128}") ? actual.propertyKey() : "<redacted>")
                 + " required=" + actual.required() + " multi-value=" + actual.multiValue();
         throw new IllegalArgumentException(context + ".dimensions to include " + name
-                + " source=worker property-key=" + property + " required=true multi-value=" + multiValue
+                + " source=worker property-key=" + property + " required=" + required + " multi-value=" + multiValue
                 + ", found " + found);
     }
 
     // The independent Host uses Gson. Keep the same v1 channel shape when Boot serializes a declaration.
     @Bean org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer supplySummaryJson() {
-        return builder -> builder.addMixIn(SupplySummary.SupplyChannel.class, OptionalReference.class);
+        return builder -> builder.addMixIn(SupplySummary.SupplyChannel.class, OptionalReference.class)
+                .addMixIn(com.xa.mass.worker.javase.ChannelReview.class, OptionalReference.class);
     }
 
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
@@ -230,7 +242,17 @@ public class ChatScenarioConfiguration {
     }
 
     @Bean SupplyController supplyController(java.util.Optional<ManagedBuiltInChatHost> managed,
-                                          java.util.Optional<SupplyDefinitions> definitions) {
+                                          java.util.Optional<SupplyDefinitions> definitions,
+                                          com.xa.mass.server.worker.resource.WorkerPropertyQuery properties) {
+        if (consumption != null) consumption.inspectLegacyHosts(id -> {
+            try {
+                return List.copyOf(properties.missingProperties(resources.workerGroupId(),
+                        Map.of("llm.definitionId",id), Map.of(Consumption.PROPERTY, id), Set.of(ApiProviderConfig.MESSAGES_MODELS,
+                                ApiProviderConfig.RESPONSES_MODELS), "llm.hostKey"));
+            } catch (com.xa.mass.server.error.ServerException unavailable) {
+                throw new ManagedBuiltInChatHost.Failure(503, "host_observation_unavailable");
+            }
+        });
         return new SupplyController(managed, resources, definitions, consumption);
     }
 

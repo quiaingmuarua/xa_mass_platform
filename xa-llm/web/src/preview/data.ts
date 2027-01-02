@@ -7,6 +7,7 @@ import {
 } from "../supply/managed";
 import { makers, presets } from "../supply/references";
 import { createGroupAccess } from "./groups";
+import { supports } from "../consumption/access";
 import type { PersonalKey } from "../consumption/keys";
 import type { Declaration } from "../supply/summary";
 import {
@@ -32,6 +33,7 @@ export interface Listing {
   aliases: string[];
 }
 export interface Channel {
+  protocols?: Management["apiProviders"][string]["protocols"];
   anonymous?: boolean;
   definitionId?: string;
   definitionRevision?: number;
@@ -42,6 +44,7 @@ export interface Channel {
   mapping: Record<string, string>;
 }
 export interface Instance {
+  modelsByProtocol?: { anthropic_messages: string[]; openai_responses?: string[] };
   stopVideo?: boolean;
   // An older offline summary can disagree with the current Host.
   settings?: QuotaSettings;
@@ -164,6 +167,9 @@ function initial(fleet = false, prepared = true, official = false, strict = fals
     });
   }
   route(local, "direct", { [a]: "deepseek-v4-flash", [b]: "deepseek-v4-pro" });
+  if (strict && prepared)
+    channels[channels.length - 1].endpoint =
+      "https://api.deepseek.com/anthropic/v1/messages";
   route(local, "gateway", {
     [f]: "google/models/gemini-3.1-flash-lite",
     [a]: "vendor/deepseek-v4-flash",
@@ -195,9 +201,11 @@ function initial(fleet = false, prepared = true, official = false, strict = fals
     channel: string,
     models: string[],
     count: number,
-    usage: string
+    usage: string,
+    modelsByProtocol?: Instance["modelsByProtocol"]
   ) {
     instances.push({
+      ...(strict && prepared && modelsByProtocol ? { modelsByProtocol } : {}),
       workerPrefix: crypto.randomUUID().slice(0, -5),
       host,
       id,
@@ -211,8 +219,13 @@ function initial(fleet = false, prepared = true, official = false, strict = fals
   supply(lab, "primary", "aggregator", [a, b, e], 5, "subscription");
   supply(lab, "backup", "aggregator", [a, g, f], 3, "subscription");
   supply(lab, "gateway-01", "gateway", [f, g], 4, "pay-as-you-go");
-  supply(local, "direct-01", "direct", [a, b], 8, "pay-as-you-go");
-  supply(local, "direct-02", "direct", [a], 4, "pay-as-you-go");
+  supply(local, "direct-01", "direct", [a, b], 8, "pay-as-you-go", {
+    anthropic_messages: [a, b],
+    openai_responses: [a]
+  });
+  supply(local, "direct-02", "direct", [a], 4, "pay-as-you-go", {
+    anthropic_messages: [a]
+  });
   supply(local, "gateway-01", "gateway", [a, f, "future-model"], 3, "subscription");
   supply(edge, "qwen-01", "local-qwen", [c, d, "qwen-next"], 3, "self-hosted");
   supply(edge, "qwen-02", "local-qwen", [h, c], 2, "self-hosted");
@@ -294,6 +307,22 @@ function initial(fleet = false, prepared = true, official = false, strict = fals
       modelMapping: { ...route.mapping },
       definitionRevision: 1
     };
+    if (strict && prepared && route.id === "direct") {
+      route.protocols = directory.apiProviders.direct.protocols = {
+        anthropic_messages: {
+          addressMode: "fixed",
+          authentication: "bearer",
+          endpoint: route.endpoint,
+          modelMapping: { ...route.mapping }
+        },
+        openai_responses: {
+          addressMode: "fixed",
+          authentication: "bearer",
+          endpoint: "https://api.deepseek.com/responses",
+          modelMapping: { [a]: "deepseek-flash" }
+        }
+      };
+    }
     if (
       route.id === "direct" ||
       route.id === "aggregator" ||
@@ -738,13 +767,11 @@ export function createDemo({ prepared = true, official = false, strict = false }
           false,
           reference
         );
-        const text = Object.values(choicesFor(userId)).filter(
-          (c) => c.protocol !== "openai_responses"
-        );
+        const text = Object.values(choicesFor(userId));
         return {
           ...visible,
           playgroundModels: visible.playgroundModels.filter((m) =>
-            text.some((c) => Object.hasOwn(c.models, m))
+            text.some((c) => supports(c, m))
           ),
           canCreateMembers,
           requireQualifiedChannels: strict,
@@ -780,7 +807,7 @@ export function createDemo({ prepared = true, official = false, strict = false }
           (!required ||
             !data.value.directory.apiProviders[required]?.modelMapping[model] ||
             !maker ||
-            granted[required]?.protocol === "openai_responses" ||
+            !supports(granted[required], model) ||
             granted[required]?.models[model] !== maker)
         )
           throw new Error("该 Key 无法使用此模型");
@@ -905,6 +932,7 @@ export function createDemo({ prepared = true, official = false, strict = false }
                 : c.auth,
             definitionId: c.definitionId,
             definitionRevision: c.definitionRevision,
+            ...protocolSummary(c),
             modelMapping: c.mapping
           }
         ])
@@ -916,6 +944,7 @@ export function createDemo({ prepared = true, official = false, strict = false }
             apiProvider: p.channel || undefined,
             authentication: p.channel ? undefined : "none",
             models: p.models,
+            modelsByProtocol: p.modelsByProtocol,
             usageType:
               p.usage === "subscription" ||
               p.usage === "pay-as-you-go" ||
@@ -928,6 +957,17 @@ export function createDemo({ prepared = true, official = false, strict = false }
         ])
       )
     }));
+  }
+  function protocolSummary(c: Channel) {
+    if (!c.protocols) return {};
+    return {
+      protocols: Object.fromEntries(
+        Object.entries(c.protocols).map(([name, { authentication, modelMapping }]) => [
+          name,
+          { authentication, modelMapping }
+        ])
+      )
+    };
   }
   function managed(): Management {
     const state = data.value;
@@ -944,6 +984,7 @@ export function createDemo({ prepared = true, official = false, strict = false }
               : {}),
             modelMapping: c.mapping,
             endpoint: c.endpoint,
+            protocols: c.protocols,
             definitionId: c.definitionId,
             definitionRevision: c.definitionRevision
           }
@@ -958,6 +999,7 @@ export function createDemo({ prepared = true, official = false, strict = false }
             apiProvider: p.channel,
             quota: p.settings,
             models: p.models,
+            modelsByProtocol: p.modelsByProtocol,
             maxParallel: p.count,
             credentialConfigured: apiProviders[p.channel]?.authentication !== "none",
             usageType: (p.usage ||
@@ -1137,8 +1179,9 @@ export function createDemo({ prepared = true, official = false, strict = false }
       const was = d.apiProviders[id];
       if (
         was &&
-        ((was.protocol ?? "anthropic_messages") !==
-          (values.protocol ?? "anthropic_messages") ||
+        (!!was.protocols ||
+          (was.protocol ?? "anthropic_messages") !==
+            (values.protocol ?? "anthropic_messages") ||
           was.endpoint !== values.endpoint ||
           was.authentication !== values.authentication ||
           was.addressMode !== values.addressMode)

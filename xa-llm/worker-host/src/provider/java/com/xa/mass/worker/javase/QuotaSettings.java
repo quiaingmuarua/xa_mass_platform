@@ -39,9 +39,14 @@ public record QuotaSettings(String mode, String currency, BigDecimal referenceBa
     }
 
     static String preset(ApiProviderConfig channel) {
-        if (channel.hostAddress) return null;
-        URI uri = channel.endpoint;
-        if (!"bearer".equals(channel.authentication) || !"https".equals(uri.getScheme())
+        var messages = channel.protocols.get(ApiProviderConfig.MESSAGES);
+        if (messages == null || messages.hostAddress()) return null;
+        var responses = channel.protocols.get(ApiProviderConfig.RESPONSES);
+        if (responses != null && (responses.hostAddress()
+                || !URI.create("https://api.deepseek.com/responses").equals(responses.endpoint())
+                || !"deepseek".equals(TARGETS.get(messages.endpoint().toASCIIString())))) return null;
+        URI uri = messages.endpoint();
+        if (!"bearer".equals(messages.authentication()) || !"https".equals(uri.getScheme())
                 || (uri.getPort() != -1 && uri.getPort() != 443)) return null;
         return TARGETS.get("https://" + uri.getHost().toLowerCase(java.util.Locale.ROOT) + uri.getRawPath());
     }
@@ -51,8 +56,9 @@ public record QuotaSettings(String mode, String currency, BigDecimal referenceBa
         if (!(instance.get("quota") instanceof Map<?, ?> q) || q.values().stream().anyMatch(java.util.Objects::isNull)) throw invalid("quota");
         if ("magpie".equals(q.get("source"))) {
             fields(q, "mode", "source", "accountWindows");
-            if (!"bearer".equals(channel.authentication) || !channel.endpoint.getRawPath().equals("/v1/messages")
-                    || !"https".equals(channel.endpoint.getScheme())) throw invalid("quota.endpoint");
+            if (channel.protocols.size() != 1 || !"bearer".equals(channel.single().authentication())
+                    || !channel.single().endpoint().getRawPath().equals("/v1/messages")
+                    || !"https".equals(channel.single().endpoint().getScheme())) throw invalid("quota.endpoint");
             Object ids = q.get("accountWindows");
             if (ids != null && !(ids instanceof List<?>)) throw invalid("quota.accountWindows");
             return new QuotaSettings(text(q.get("mode")), null, null, "magpie", ids == null ? List.of()

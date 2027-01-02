@@ -93,6 +93,8 @@ const issues = computed(() => {
   if (live.value?.revision !== hostRevision)
     return ["Host 配置已更新，请关闭后重新核对。"];
   if (!c.value) return ["请选择全局渠道"];
+  if (previous?.protocols || c.value.protocols)
+    return ["多协议渠道请使用管理 API 采用或更新。"];
   if (!validId(name.value)) return ["请填写 Host 内渠道名"];
   if (!previous && Object.hasOwn(props.source.apiProviders, name.value))
     return ["本机名称已使用"];
@@ -171,7 +173,12 @@ async function confirm() {
       <label
         >全局渠道<select v-model="definition" :disabled="adopt">
           <option disabled value="">请选择</option>
-          <option v-for="(item, id) in directory.apiProviders" :key="id" :value="id">
+          <option
+            v-for="(item, id) in directory.apiProviders"
+            :key="id"
+            :disabled="!!item.protocols"
+            :value="id"
+          >
             {{ item.displayName }} · {{ id }} · v{{ item.definitionRevision }}
           </option>
         </select></label

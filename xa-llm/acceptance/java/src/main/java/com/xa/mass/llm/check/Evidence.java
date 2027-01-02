@@ -100,6 +100,26 @@ final class Evidence {
         return recent;
     }
 
+    /** Match actual execution receipts even if both callers accidentally selected equivalent accounts. */
+    static void sharedSupply(JsonArray messages, JsonArray responses, String channel) {
+        var keys = new HashSet<String>();
+        var workers = new HashSet<String>();
+        for (var entry : messages) {
+            var row = entry.getAsJsonObject();
+            if (channel.equals(string(row, "actualApiProvider")) && "completed".equals(string(row, "outcome"))) {
+                keys.add(string(row, "consumptionKeyId"));
+                workers.add(string(row, "workerId"));
+            }
+        }
+        require(keys.size() == 1 && !keys.contains("") && !workers.contains("") && !responses.isEmpty(),
+                "missing_shared_evidence");
+        for (var entry : responses) {
+            var row = entry.getAsJsonObject();
+            require(keys.contains(string(row, "consumptionKeyId")) && workers.contains(string(row, "workerId"))
+                    && channel.equals(string(row, "actualApiProvider")), "protocol_supply_split");
+        }
+    }
+
     // This isolated workload starts with empty histories and has a single admitted caller.
     static void verifyConsumerRows(JsonArray global, JsonObject personal, JsonObject input) {
         var rows = window(personal, 0, global.size());
@@ -168,12 +188,6 @@ final class Evidence {
     static void privateData(String text, JsonObject input) {
         for (var key : Set.of("admin", "input", "consumer", "messagesCredential"))
             require(!text.contains(input.get(key).getAsString()), "private_data");
-        if (input.has("routes")) {
-            var routes = input.getAsJsonObject("routes");
-            require(!text.contains(routes.get("token").getAsString()), "private_responses_key");
-            for (var marker : routes.getAsJsonObject("credentials").entrySet())
-                require(!text.contains(marker.getValue().getAsString()), "private_responses_credential");
-        }
         if (input.has("markers"))
             for (var marker : input.getAsJsonObject("markers").entrySet())
                 require(!text.contains(marker.getValue().getAsString()), "private_marker");
@@ -199,7 +213,6 @@ final class Evidence {
         } else {
             expected.addAll(Set.of("messagesCredential", "denied", "provider", "personal"));
         }
-        expected.addAll(Set.of("responsesKey", "a3"));
         if (!hits.keySet().equals(expected)) throw new Main.Unavailable("redis_categories");
         for (var hit : hits.entrySet()) require(hit.getValue().getAsLong() == 0, "redis_leak");
         var logs = deployment.equals("repair") ? Set.of("server.log", "installed-host/host.log", "second/installed-host/host.log")

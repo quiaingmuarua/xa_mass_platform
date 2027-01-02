@@ -16,6 +16,8 @@ import { label as identityLabel } from "../supply/onboarding";
 import {
   clients,
   coversRequest,
+  supports,
+  protocolLabel,
   requestedModels,
   type ConnectionIntent
 } from "./access";
@@ -142,7 +144,7 @@ const makerName = (maker: string) =>
   identityLabel(session.catalog.value?.providerDisplayNames?.[maker], maker);
 const channelName = (id: string) =>
   identityLabel(choices.value[id]?.displayName, id) +
-  (choices.value[id]?.protocol === "openai_responses" ? " · Responses" : "");
+  (choices.value[id] ? " · " + protocolLabel(choices.value[id]) : "");
 const groupTitle = computed(() =>
   liveGroup.value
     ? liveGroup.value.name + (liveGroup.value.enabled ? "" : " · 已停用")
@@ -210,11 +212,13 @@ const showModelIds = ref(false);
 const reviewRows = computed(() =>
   Object.entries(selected.value)
     .filter(([, id]) => !!id)
-    .map(([maker, channel]) => ({
-      maker,
-      channel,
-      ids: models(maker, channel)
-    }))
+    .map(([maker, channel]) => {
+      const ids = models(maker, channel);
+      const text = ids.filter(
+        (id) => !supports(choices.value[channel], id, "seedance")
+      );
+      return { maker, channel, ids, text };
+    })
 );
 const displayNames = computed(() => session.catalog.value?.modelDisplayNames ?? {});
 const hasModelNames = computed(() =>
@@ -240,9 +244,9 @@ function covered(assignments: Record<string, string>) {
 }
 function chatModel(key: PersonalKey) {
   if (key.enabled === false || key.expired) return;
-  const offered = Object.entries(key.effectiveAssignments ?? key.assignments)
-    .filter(([, id]) => choices.value[id]?.protocol !== "openai_responses")
-    .flatMap(([maker, id]) => models(maker, id));
+  const offered = Object.entries(key.effectiveAssignments ?? key.assignments).flatMap(
+    ([maker, id]) => models(maker, id).filter((m) => supports(choices.value[id], m))
+  );
   if (key.keyId === delivered.value?.keyId && preferred.value.length) {
     return preferred.value.find(
       (id) =>
@@ -255,9 +259,12 @@ function chatModel(key: PersonalKey) {
   return ordinary;
 }
 function configure(key: PersonalKey) {
-  const responses = Object.entries(key.effectiveAssignments ?? key.assignments)
-    .filter(([, id]) => choices.value[id]?.protocol === "openai_responses")
-    .flatMap(([maker, id]) => models(maker, id));
+  const responses = Object.entries(key.effectiveAssignments ?? key.assignments).flatMap(
+    ([maker, id]) =>
+      models(maker, id).filter((m) =>
+        supports(choices.value[id], m, "openai_responses")
+      )
+  );
   if (responses.length && !chatModel(key) && !videoModel(key)) {
     clear();
     void router.push({
@@ -1033,12 +1040,12 @@ function revoke(key: PersonalKey) {
                   row.ids.slice(reviewLimit).map(modelLabel).join(" · ")
                 }}</small>
               </details>
-              <small v-if="choices[row.channel]?.videoDeleteSupported != null"
+              <small v-if="row.text.length < row.ids.length"
                 >视频按实际生成 Token
                 计价。保存后在视频接入指南中核对规格与预留。</small
               >
               <details
-                v-else-if="choices[row.channel]"
+                v-if="row.text.length"
                 class="key-prices"
                 @toggle="
                   openPrices[row.maker] = ($event.target as HTMLDetailsElement).open
@@ -1048,20 +1055,20 @@ function revoke(key: PersonalKey) {
                 <template v-if="openPrices[row.maker]">
                   <select
                     :aria-label="makerName(row.maker) + ' 的模型报价'"
-                    :value="quoteId(row.maker, row.ids)"
+                    :value="quoteId(row.maker, row.text)"
                     @change="
                       quoteModels[row.maker] = (
                         $event.target as HTMLSelectElement
                       ).value
                     "
                   >
-                    <option v-for="id in row.ids" :key="id" :value="id">
+                    <option v-for="id in row.text" :key="id" :value="id">
                       {{ modelLabel(id) }}
                     </option>
                   </select>
                   <PriceTable
-                    :rates="prices[quoteId(row.maker, row.ids)]?.rates"
-                    :revision="prices[quoteId(row.maker, row.ids)]?.revision"
+                    :rates="prices[quoteId(row.maker, row.text)]?.rates"
+                    :revision="prices[quoteId(row.maker, row.text)]?.revision"
                     :multiplier="choices[row.channel].multiplier"
                   />
                 </template>

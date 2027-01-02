@@ -134,12 +134,20 @@ Keep the existing reviewed `acceptance.worker-inventory-file` for a strict upgra
 
 ## Model library upgrade
 
-V24 requires Runtime contract 17. Upgrade the database and Runtime before
-creating Responses channels. Existing Messages and video channels keep their
-approvals. Use an updated Worker Host for a new Responses route. Configure the
-exact upstream endpoint, then authorize a separate channel and personal Key.
-The standard installer still verifies its existing Messages and Playground
-calls. It does not consume a real Responses credential.
+V25 requires Runtime contract 18. The offline upgrade preserves each old
+channel and its adopted targets as a separate single-protocol definition.
+Preserve the Redis scope. Review the Worker inventory and custom dimensions
+before draining. The text Pool needs two optional collection dimensions
+in addition to model, qualified channel and any affinity dimensions. Keep
+the total within six. Upgrade legacy Hosts before adding a protocol.
+Review the affected groups and Keys, install the desired mappings, approve
+each new remote target and verify the instance scope and Worker count.
+Use one Key for both clients where both mappings are granted on one channel.
+The installer still verifies its existing Messages and Playground calls.
+No extra paid Responses call is part of the upgrade.
+
+V24 introduced Responses-only channels under Runtime contract 17. Their
+existing identities and approvals are retained.
 
 V23 requires Runtime contract 16. Review existing chat model grants before
 switching. Authorized Keys can use the same chat models from any Messages

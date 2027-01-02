@@ -13,7 +13,9 @@ const emit = defineEmits<{ select: [id: string]; create: [] }>();
 // The account list always comes from saved definitions. A template or a
 // Host-local name cannot establish the identity of a global channel.
 const channels = computed(() => {
-  const options = Object.entries(props.directory.apiProviders);
+  const options = Object.entries(props.directory.apiProviders).filter(
+    ([, c]) => !c.protocols
+  );
   const names = new Set<string>(),
     duplicates = new Set<string>();
   for (const [, c] of options) {

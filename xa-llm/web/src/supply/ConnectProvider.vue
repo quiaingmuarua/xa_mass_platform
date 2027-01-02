@@ -59,7 +59,7 @@ const targetIssue = computed(() =>
 const selected = ref("");
 const installed = computed(() =>
   Object.entries(props.view.apiProviders).filter(
-    ([, c]) => c.definitionId === selected.value
+    ([, c]) => !c.protocols && c.definitionId === selected.value
   )
 );
 const resume = shallowRef<{ channel?: string; definition?: string }>();
@@ -118,6 +118,7 @@ const models = computed(() => new Map(props.catalog.map((m) => [m.modelId, m])))
 const linkOptions = computed(() =>
   Object.entries(props.directory.apiProviders).filter(
     ([, d]) =>
+      !d.protocols &&
       d.endpoint === route.value.endpoint &&
       d.authentication === route.value.authentication &&
       sameMapping(d.modelMapping, route.value.modelMapping)
@@ -255,6 +256,7 @@ function local(key: string) {
   binding.value = undefined;
   channel.value = key;
   const c = route.value;
+  if (c.protocols) return pick();
   selected.value = c.definitionId ?? "";
   if ((props.personal || props.view.requireQualifiedChannels) && !c.definitionId) {
     stage.value = "link";
@@ -264,6 +266,7 @@ function local(key: string) {
 }
 function global(id: string, fresh = false) {
   const definition = props.directory.apiProviders[id];
+  if (definition?.protocols) return;
   if (!definition) return pick();
   pick();
   selected.value = id;

@@ -130,6 +130,14 @@ the original encryption master key and deployment binding. No deployment user
 list participates in authorization. Existing grants stay paused at upgrade and
 historical tasks retain their original treatment, including pending ones.
 
+A [mixed channel template](../deployment/README.md#mix-text-and-video-on-one-channel)
+can serve chat and video under the same ID. Select only Seedance in
+the managed video instance. A text credential cannot submit, poll or
+cancel tasks for that video account. The video switch on a mixed grant
+does not disable text or grant extra text models. The text-only portion
+can also be installed on independent Hosts. For a video-only setup use
+the following procedure.
+
 1. Create a video model with its maker and stable ID, or register it during
    service creation. Select **模型服务 → 自定义服务 → 视频 · Seedance Native**.
    Use the approved fixed HTTPS base URL and Bearer authentication. Examples

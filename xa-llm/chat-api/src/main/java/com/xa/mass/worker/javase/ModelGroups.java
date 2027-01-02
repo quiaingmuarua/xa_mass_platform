@@ -41,7 +41,7 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
             return other != null && scope.equals(other.scope) && models.equals(other.models) && videoEnabled==other.videoEnabled;
         }
         public Set<String> covered(SupplyDefinitions.ApiProvider target) {
-            return scope.equals("all") ? target.modelMapping().keySet() : models;
+            return scope.equals("all") ? target.modelIds() : models;
         }
         boolean includes(String model) { return scope.equals("all") || models.contains(model); }
     }
@@ -76,7 +76,9 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
         boolean covers(String channel, String model, Directory d) {
             var grant = channels.get(channel);
             var target = d.apiProviders().get(channel);
-            return grant != null && target != null && (!target.video() || grant.videoEnabled()) && grant.includes(model) && target.modelMapping().containsKey(model);
+            if (grant == null || target == null || !grant.includes(model)) return false;
+            if (target.supports(ApiProviderConfig.VIDEO, model)) return grant.videoEnabled();
+            return target.supports(ApiProviderConfig.MESSAGES, model) || target.supports(ApiProviderConfig.RESPONSES, model);
         }
 
         Map<String, Consumption.EligibleChannel> choices(Directory d) {
@@ -90,19 +92,25 @@ public record ModelGroups(Map<String, Group> groups, Map<String, String> members
             channels.forEach((channel, grant) -> {
                 var target = d.apiProviders().get(channel);
                 if (target == null) throw new Failure(409, "invalid_group_mapping");
-                if (!target.video() && grant.videoEnabled()) throw invalid("videoEnabled");
-                if (target.video() && !grant.videoEnabled() && !includeStopped) return;
+                if (!target.hasVideo() && grant.videoEnabled()) throw invalid("videoEnabled");
                 var models = new TreeMap<String,String>();
+                var available = target.modelIds();
                 for (String id : grant.covered(target)) {
                     var actual = d.actualModels().get(id);
-                    if (actual == null || actual.modelProvider() == null || !target.modelMapping().containsKey(id))
+                    if (actual == null || actual.modelProvider() == null || !available.contains(id))
                         throw new Failure(409, "invalid_group_mapping");
-                    models.put(id, actual.modelProvider());
+                    if (!actual.video() || grant.videoEnabled() || includeStopped) models.put(id, actual.modelProvider());
                 }
+                if (models.isEmpty()) return;
                 var drafts = target.doubaoVideo()
                         ? models.keySet().stream().filter(target::supportsVideoDraft).toList() : List.<String>of();
-                result.put(channel, new Consumption.EligibleChannel(target.displayName(), Map.copyOf(models), grant.multiplier, target.protocol(),
-                        target.video() ? !target.doubaoVideo() : null, drafts));
+                var protocols = new TreeMap<String,List<String>>();
+                target.protocols().forEach((protocol,route) -> {
+                    var subset = models.keySet().stream().filter(route.modelMapping()::containsKey).toList();
+                    if (!subset.isEmpty()) protocols.put(protocol,subset);
+                });
+                result.put(channel, new Consumption.EligibleChannel(target.displayName(), Map.copyOf(models), grant.multiplier, Map.copyOf(protocols),
+                        protocols.containsKey(ApiProviderConfig.VIDEO) ? !target.doubaoVideo() : null, drafts));
             });
             return Map.copyOf(result);
         }

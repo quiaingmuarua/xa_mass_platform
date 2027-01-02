@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { decide } from "../consumption/access";
+import { decide, supports, protocolLabel } from "../consumption/access";
 import { useJourney } from "../shared/journey";
 import { computed, ref, toRefs, watch } from "vue";
 import { eligible, useKeys } from "../consumption/keys";
@@ -63,13 +63,18 @@ watch(
 const key = computed(() => keys.value.find((k) => k.keyId === selection.value));
 // Until a Key is selected, display free access only when every eligible channel is free.
 const groupOffers = computed(() => {
-  const offers = new Map<string, { free: boolean; messages: boolean }>();
+  const offers = new Map<
+    string,
+    { free: boolean; messages: boolean; responses: boolean }
+  >();
   for (const channel of Object.values(choices.value)) {
     const free = trim(channel.multiplier) === "0";
     for (const id of Object.keys(channel.models)) {
       offers.set(id, {
         free: free && offers.get(id)?.free !== false,
-        messages: channel.protocol !== "openai_responses" || !!offers.get(id)?.messages
+        messages: supports(channel, id) || !!offers.get(id)?.messages,
+        responses:
+          supports(channel, id, "openai_responses") || !!offers.get(id)?.responses
       });
     }
   }
@@ -141,11 +146,14 @@ const models = computed(() => {
         : undefined);
     const video = !!props.catalog.videoModels?.includes(id);
     const channel = target(id);
-    const responses =
-      !video &&
-      (channel
-        ? choices.value[channel]?.protocol === "openai_responses"
-        : groupOffers.value.get(id)?.messages === false);
+    const offer = groupOffers.value.get(id);
+    const hasMessages = channel
+      ? supports(choices.value[channel], id)
+      : !!offer?.messages;
+    const hasResponses = channel
+      ? supports(choices.value[channel], id, "openai_responses")
+      : !!offer?.responses;
+    const responses = hasResponses && !hasMessages;
     return {
       id,
       aliases,
@@ -163,6 +171,7 @@ const models = computed(() => {
       allowed: grants.has(id),
       playground: !responses && playground.has(id),
       responses,
+      hasResponses,
       channel
     };
   });
@@ -352,6 +361,9 @@ function guide(model: (typeof models.value)[number]) {
           {{ priceSummary(prices[m.id]?.rates, choices[m.channel].multiplier) }}
           <ArrowRight />
         </router-link>
+        <small v-if="m.allowed && m.hasResponses && !m.responses" class="supply"
+          >Messages · Responses</small
+        >
         <small v-if="observe && sources.has(m.id)" class="supply"
           >采样来源 · {{ [...sources.get(m.id)!].join(" / ") }}</small
         >
@@ -464,26 +476,26 @@ function guide(model: (typeof models.value)[number]) {
           >
             开始对话
           </button>
-          <span v-if="detail.responses">OpenAI Responses · Codex</span>
-          <router-link v-else :to="guide(detail)"
+          <span v-if="detail.hasResponses">OpenAI Responses · Codex</span>
+          <router-link v-if="!detail.responses" :to="guide(detail)"
             >{{ detail.video ? "视频接入指南" : "接入指南" }} ↗</router-link
           >
         </div>
       </ModelFacts>
       <template v-if="detail.allowed">
-        <div v-if="!detail.video" class="endpoint-url">
-          <span>Base URL</span><code>{{ detail.responses ? base + "/v1" : base }}</code
-          ><CopyValue
-            label="Base URL"
-            :value="detail.responses ? base + '/v1' : base"
-          />
+        <div v-if="!detail.video && !detail.responses" class="endpoint-url">
+          <span>Messages · Base URL</span><code>{{ base }}</code>
+          <CopyValue label="Base URL" :value="base" />
+        </div>
+        <div v-if="detail.hasResponses" class="endpoint-url">
+          <span>Responses · Base URL</span><code>{{ base + "/v1" }}</code>
+          <CopyValue label="Responses Base URL" :value="base + '/v1'" />
         </div>
         <section v-if="quotes.length">
           <h3>{{ key ? key.name + " 的适用价格" : "按渠道比较价格" }}</h3>
           <section v-for="[id, choice] in quotes" :key="id" class="channel-quote">
             <strong
-              >{{ choice.displayName
-              }}{{ choice.protocol === "openai_responses" ? " · Responses" : "" }}
+              >{{ choice.displayName }} · {{ protocolLabel(choice, detail.id) }}
               <small>{{ id }}</small></strong
             >
             <PriceTable

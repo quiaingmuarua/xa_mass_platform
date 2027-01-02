@@ -345,10 +345,11 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/short-sse-python"
           "$RUNNER_TEMP/short-sse-python/bin/pip" install -r distribution/server/requirements-preview.txt
           echo "XA_MASS_PYTHON_EXECUTABLE=$RUNNER_TEMP/short-sse-python/bin/python" >> "$GITHUB_ENV"
-      - name: Verify Java-owned Runtime boundary and the six short SSE cases
+      - name: Verify Runtime boundary, shared text Workers and the six short SSE cases
         run: >-
           ./gradlew --no-daemon
           :server_jvm:runtimeBoundaryIntegrationTest
+          :server_boot_jvm:sharedTextWorkersTest
           :scenarios:short-sse-jvm:test
           :scenarios:short-sse-jvm:shortSseBoundaryTest
       - name: Summarize Runtime proof
@@ -358,6 +359,7 @@ jobs:
           --label "Runtime Boundary"
           --require-reports
           "server_jvm/build/test-results/runtimeBoundaryIntegrationTest/TEST-*.xml"
+          "server_boot_jvm/build/test-results/sharedTextWorkersTest/TEST-*.xml"
       - name: Summarize short SSE acceptance
         if: always()
         run: >-
@@ -373,6 +375,8 @@ jobs:
           path: |
             server_jvm/build/test-results/runtimeBoundaryIntegrationTest/**
             server_jvm/build/reports/tests/runtimeBoundaryIntegrationTest/**
+            server_boot_jvm/build/test-results/sharedTextWorkersTest/**
+            server_boot_jvm/build/reports/tests/sharedTextWorkersTest/**
             scenarios/short-sse-jvm/build/test-results/shortSseBoundaryTest/**
             scenarios/short-sse-jvm/build/short-sse/*/*/summary.json
             build/reports/problems/**

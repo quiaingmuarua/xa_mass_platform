@@ -97,7 +97,7 @@ class VerifyUpgradeTest(unittest.TestCase):
         supplier = dict(userId=target["providerUserId"], workerProvider=True, workerGroupIds=["chat-workers", "llm-host-managers"], hasAccessKey=False, enabled=True)
         policy = dict(groups=[team], members=[dict(id=member["userId"], groupId=team["id"])])
         definitions = dict(schemaVersion=3, actualModels={"a": dict(modelProvider="maker")},
-                           apiProviders={channel: dict(modelMapping={"a": "private/upstream"})})
+                           apiProviders={channel: dict(protocols={"anthropic_messages":dict(modelMapping={"a": "private/upstream"})})})
         replies = {"/me": dict(userId="private-admin", role=dict(id="admin",permissions=["platform.manage"])),
                    "/roles": [dict(id="member",permissions=["chat.use"]),dict(id="admin",permissions=["projects.manage","chat.use"])], "/users": [member, supplier],
                    "/llm/catalog": catalog, "/llm/supply/hosts": manager, configuration: config,

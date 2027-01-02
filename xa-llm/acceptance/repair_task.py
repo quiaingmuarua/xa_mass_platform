@@ -1,4 +1,4 @@
-"""Provision the two isolated suppliers. The Java consumer owns all seven requests and the verdict."""
+"""Provision the two isolated suppliers. The Java consumer owns both native protocols and the verdict."""
 from argparse import ArgumentParser, Namespace
 from contextlib import ExitStack
 import json
@@ -9,32 +9,37 @@ import tempfile
 import traceback
 
 from archives import runtime_inputs, verified_runtime
-from fixture_channels import approve_host
+from fixture_channels import approve_host, text_protocols
 from candidate_host import CandidateHost, digest
 from coding_project import codex_session, project
-from gateway_process import native_origin, responses_supply
+from gateway_process import native_origin
 from member_proof import create_member
 from standard_runtime import create_user, standard_runtime
 
 MODEL = "pagination-model"
 API = "/api/v1/llm"
-SEATS = {tag: {"p1": "x", "p2": "y", "p3": "responses"} for tag in ("a", "b")}
+SEATS = {tag: {"p1": "x", "p2": "y"} for tag in ("a", "b")}
 
 
 def provision(api, run, witness):
-    def define(kind, name, **values):
+    def define(collection, name, **values):
         path = API + "/supply/definitions"
         revision = api.http(run.url, path)["revision"]
-        api.http(run.url, path + "/" + kind, dict(revision=revision, operation="create", id=name, **values),
+        api.http(run.url, path + "/" + collection, dict(revision=revision, operation="create", id=name, **values),
                  expected=201)
 
     define("model-providers", "example", displayName="Example")
     define("models", MODEL, modelProvider="example")
-    for channel in ("x", "y"):
-        define("channels", channel, displayName=channel, addressMode="host", authentication="bearer",
-               modelMapping={MODEL: channel + "/" + MODEL})
-    define("channels", "responses", displayName="Responses", addressMode="host",
-           authentication="bearer", protocol="openai_responses", modelMapping={MODEL: "upstream/" + MODEL})
+    # The remote Hosts adopt the full text subset. Neither can ever serve the video mapping.
+    define("models", "film", modelProvider="example", kind="video")
+    define("channels", "x", displayName="x", protocols={
+        **text_protocols({MODEL: "x/" + MODEL}),
+        "seedance": dict(addressMode="fixed", authentication="bearer",
+                         endpoint="https://media.example.com/api/v3/contents/generations/tasks",
+                         modelMapping={"film": "doubao-seedance-2-0-fast-260128"}),
+    })
+    define("channels", "y", displayName="y", addressMode="host", authentication="bearer",
+           modelMapping={MODEL: "y/" + MODEL})
     user = create_member(api, run, witness)
     policy = API + "/consumption/groups"
 
@@ -78,10 +83,9 @@ def run_repair(args, work, result, runtime):
     project(work / "project")
     project(work / "codex-project")
     (work / "models.json").write_bytes((Path(__file__).with_name("codex") / "models.json").read_bytes())
-    markers = {k: secrets.token_hex(24) for k in ("input", "tool", "answer", "session", "a1", "a2", "a3", "b1", "b2", "b3")}
+    markers = {k: secrets.token_hex(24) for k in ("input", "tool", "answer", "session", "a1", "a2", "b1", "b2")}
     markers["source"] = "page_count(total: int, page_size: int)"
-    # One Y call is deliberately held during the X reuse checks. The three
-    # idle Messages seats and two independent Responses seats can be Ready together.
+    # Both X seats and the alternate Y seat must remain Ready throughout the held Y request.
     catalog = {"enabled": True, "channel-id": "project-rpc-llm-repair",
                "member-creation-enabled": True, "candidate-count": sum(map(len, SEATS.values())) - 1}
     settings = Namespace(gateway_fixture=args.gateway_fixture, redis_image=args.redis_image, provider_affinity=True)
@@ -115,23 +119,22 @@ def run_repair(args, work, result, runtime):
             for provider, channel in seats.items():
                 seat = tag + provider[-1]
                 host.aliases[provider] = (seat,)
-                responses = channel == "responses"
+                protocols = text_protocols({MODEL: channel + "/" + MODEL}, endpoint)
+                if channel == "y":
+                    del protocols["openai_responses"]
                 host.config["apiProviders"][channel] = dict(
-                        endpoint=endpoint.removesuffix("/messages") + "/responses" if responses else endpoint,
-                        authentication="bearer", modelMapping={MODEL: ("upstream" if responses else channel) + "/" + MODEL},
-                        addressMode="host", definitionId=channel, definitionRevision=1)
+                    definitionId=channel, definitionRevision=1, protocols=protocols)
                 key = host.dir / (seat + ".key")
                 key.write_text(markers[seat])
                 key.chmod(0o600)
-                host.config["providers"][provider] = dict(models=[MODEL], apiProvider=channel, apiKeyFile=key.name,
+                host.config["providers"][provider] = dict(apiProvider=channel, apiKeyFile=key.name,
                                                          maxParallel=1, usageType="pay-as-you-go")
             approve_host(host, "supplier" + tag)
             host.start_host()
             workers.update(host.connected(tuple(tag + p[-1] for p in seats)))
         result["stage"] = "consumer"
         try:
-            execute(workers=workers, provision=lambda: responses_supply(
-                    api, run, witness, MODEL, login, "x", {s: markers[s] for s in ("a3", "b3")}, workers))
+            execute(workers=workers)
         except (RuntimeError, TimeoutError):
             # native_origin reads the verdict during outer teardown, after both Hosts
             # have stopped. Capture a separate failure-time snapshot while they live.

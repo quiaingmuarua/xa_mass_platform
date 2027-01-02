@@ -47,7 +47,7 @@ Android 设备和测试网关。认证或公网连接能力的改动也不默认
 | --- | --- |
 | 算法、参数校验、合法状态、受控并发次序 | focused Owner JVM tests |
 | Redis 原子性、精确 fence、实际命令成本 | real Redis Owner |
-| HTTP、DTO、Adapter/Worker 协议跨界 | Runtime Boundary |
+| HTTP、DTO、Adapter/Worker 协议跨界 | Runtime Boundary 覆盖同一 Worker 的 Messages 与 Responses 互斥交付。Chat Provider 用两个独立 Host 核对同一把 Key 的编码任务、回执与消费。 |
 | 解压候选 Runtime 后启动，通过网关接入同批次的 Worker Simulator | [Runtime And Worker SDK Distribution](../testing/proof-registry.md#runtime_distribution) |
 | 外部 Java Caller 和 Worker 从候选 SDK 构建，验证 Project 的 Pool 授权及在线 Worker 的自定义 Handler 执行 | [Independent Runtime Consumer](../testing/proof-registry.md#independent_consumer) |
 | 活属性变化下真正选中执行的 Worker 与 Host 重启身份保持 | Worker Dynamic Matching（PR 跑 200-Worker 高密度规模，Nightly 跑 1,000-Worker） |

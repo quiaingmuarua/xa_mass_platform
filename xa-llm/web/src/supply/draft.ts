@@ -132,7 +132,7 @@ export function validEndpoint(value: string) {
 export function channelChoices(d: Draft, base?: Declaration) {
   const choices = new Map(
     Object.entries(base?.apiProviders ?? {})
-      .filter(([, c]) => !!c.definitionId)
+      .filter(([, c]) => !!c.definitionId && !c.protocols)
       .map(([id, c]) => [
         id,
         { models: Object.keys(c.modelMapping), key: c.authentication !== "none" }

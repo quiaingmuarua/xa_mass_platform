@@ -56,19 +56,7 @@ public final class WorkerPropertyQuery {
                 if (adapter != null) for (String id : adapter.installedIds(group, localName))
                     endpoints.put(id, WorkerEndpointDirectory.BUILT_IN);
             } else {
-                String payload = Jsons.toJson(Map.of("workerGroupId", group, "properties", match));
-                for (String adapter : remote) {
-                    var result = query(adapter, payload);
-                    if (!(result.get("workerIds") instanceof List<?> ids)
-                            || !(result.get("unknown") instanceof Long unknown) || unknown < 0)
-                        throw new IllegalStateException("Malformed observation");
-                    if (unknown > 0) complete = false;
-                    for (var id : ids) {
-                        if (!(id instanceof String worker) || worker.isBlank()
-                                || endpoints.putIfAbsent(worker, adapter) != null || endpoints.size() > 15_000)
-                            throw new IllegalStateException("Invalid or ambiguous route");
-                    }
-                }
+                complete = connected(group, match, endpoints);
             }
 
             var deadlines = new LinkedHashMap<String, Long>();
@@ -103,6 +91,55 @@ public final class WorkerPropertyQuery {
         } catch (Exception failure) {
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
             throw new ServerException(ServerErrorCode.WORKER_RESOURCE_UNAVAILABLE, "workerResource.observeSelection",
+                    null, failure);
+        }
+    }
+
+    private boolean connected(String group, Map<String,String> match, Map<String,String> endpoints) throws Exception {
+        boolean complete = true;
+        String payload = Jsons.toJson(Map.of("workerGroupId", group, "properties", match));
+        for (String adapter : remote) {
+            var result = query(adapter, payload);
+            if (!(result.get("workerIds") instanceof List<?> ids)
+                    || !(result.get("unknown") instanceof Long unknown) || unknown < 0)
+                throw new IllegalStateException("Malformed observation");
+            if (unknown > 0) complete = false;
+            for (var id : ids) {
+                if (!(id instanceof String worker) || worker.isBlank()
+                        || endpoints.putIfAbsent(worker, adapter) != null || endpoints.size() > 15_000)
+                    throw new IllegalStateException("Invalid or ambiguous route");
+            }
+        }
+        return complete;
+    }
+
+    /** Upgrade preflight only. Bound discovery by current Adapter connections, never by stale registrations. */
+    public Set<String> missingProperties(String group, Map<String,String> match, Map<String,String> qualified,
+                                         Set<String> anyOf, String report) {
+        try {
+            var endpoints = new TreeMap<String,String>();
+            if (!connected(group, match, endpoints)) throw new IllegalStateException("Incomplete property observation");
+            var ids = List.copyOf(endpoints.keySet());
+            var result = new TreeSet<String>();
+            for (int i = 0; i < ids.size(); i += WorkerProperties.MAX_BATCH_SIZE) {
+                var batch = ids.subList(i, Math.min(i + WorkerProperties.MAX_BATCH_SIZE, ids.size()));
+                var snapshots = facts.loadWorkerFacts(group, batch);
+                for (var id : batch) {
+                    var snapshot = snapshots.get(id);
+                    if (snapshot == null || !snapshot.workerProperties().entrySet().containsAll(match.entrySet()))
+                        throw new IllegalStateException("Changed property observation");
+                    // The Adapter matches raw wire facts. Only the Server publication
+                    // includes verified qualification, never trust a self-declared value.
+                    if (!snapshot.workerProperties().entrySet().containsAll(qualified.entrySet())) continue;
+                    if (!(snapshot.workerProperties().get(report) instanceof String name))
+                        throw new IllegalStateException("Missing report identity");
+                    if (Collections.disjoint(anyOf, snapshot.workerProperties().keySet())) result.add(name);
+                }
+            }
+            return Collections.unmodifiableSet(result);
+        } catch (Exception failure) {
+            if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+            throw new ServerException(ServerErrorCode.WORKER_RESOURCE_UNAVAILABLE, "workerResource.missingProperties",
                     null, failure);
         }
     }

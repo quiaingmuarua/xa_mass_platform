@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { assigned } from "./access";
+import { assigned, supports } from "./access";
 import {
   computed,
   inject,
@@ -9,6 +9,7 @@ import {
   type InjectionKey
 } from "vue";
 import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
+import { grantedModels } from "../shared/protocols";
 import { validId, validModel } from "../supply/summary";
 import { multiplierSchema, priceSchema, type Price } from "../shared/pricing";
 
@@ -50,14 +51,26 @@ export const issued = z.strictObject({
 });
 const channels = z.record(
   id,
-  z.strictObject({
-    displayName: z.string(),
-    multiplier: multiplierSchema,
-    protocol: z.enum(["anthropic_messages", "seedance", "openai_responses"]).optional(),
-    videoDeleteSupported: z.boolean().optional(),
-    videoDraftModels: z.array(z.string().refine(validModel)).optional(),
-    models: z.record(z.string().refine(validModel), id)
-  })
+  z
+    .strictObject({
+      displayName: z.string(),
+      multiplier: multiplierSchema,
+      protocol: z
+        .enum(["anthropic_messages", "seedance", "openai_responses"])
+        .optional(),
+      modelsByProtocol: grantedModels.optional(),
+      videoDeleteSupported: z.boolean().optional(),
+      videoDraftModels: z.array(z.string().refine(validModel)).optional(),
+      models: z.record(z.string().refine(validModel), id)
+    })
+    .refine((c) => {
+      if (!c.modelsByProtocol) return true;
+      const models = new Set(Object.values(c.modelsByProtocol).flat());
+      return (
+        models.size === Object.keys(c.models).length &&
+        Object.keys(c.models).every((m) => models.has(m))
+      );
+    })
 );
 export const accessSchema = z.strictObject({
   groupName: z.string(),
@@ -101,11 +114,7 @@ export function eligible(key: PersonalKey, choices: Choices, model: string) {
 }
 export function playgroundChannel(key: PersonalKey, choices: Choices, model: string) {
   const channel = eligible(key, choices, model);
-  return channel &&
-    choices[channel].protocol !== "openai_responses" &&
-    choices[channel].protocol !== "seedance"
-    ? channel
-    : undefined;
+  return channel && supports(choices[channel], model) ? channel : undefined;
 }
 function newSnapshot() {
   const defaults = ref<Record<string, string>>({}),

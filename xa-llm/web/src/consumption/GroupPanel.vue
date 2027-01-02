@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modelIds } from "../shared/protocols";
 import { computed, onMounted, ref, shallowRef } from "vue";
 import { Plus, Search, ArrowDown, ArrowRight } from "@element-plus/icons-vue";
 import { llmIdentity } from "../identity";
@@ -51,8 +52,7 @@ const cards = computed(() => {
           channel: directory.value.apiProviders[id]?.displayName || id,
           scope,
           stale: models.some(
-            (m) =>
-              !Object.hasOwn(directory.value.apiProviders[id]?.modelMapping ?? {}, m)
+            (m) => !modelIds(directory.value.apiProviders[id]).includes(m)
           )
         })
       );

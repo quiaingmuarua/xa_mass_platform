@@ -56,7 +56,7 @@ final class VideoExchange {
 
         boolean matchesTariff() {
             var current=channel.consumption.catalog().directory().apiProviders().get(definition);
-            return current!=null && current.video() && upstreamModel.equals(current.modelMapping().get(model));
+            return current!=null && current.hasVideo() && upstreamModel.equals(current.videoMapping().get(model));
         }
 
         void requireSupply() {
@@ -77,7 +77,7 @@ final class VideoExchange {
 
     boolean singleLookup(String definition) {
         var provider = channel.consumption.catalog().directory().apiProviders().get(definition);
-        if (provider == null || !provider.video()) throw new Failure(503, "video_supply_unavailable");
+        if (provider == null || !provider.hasVideo()) throw new Failure(503, "video_supply_unavailable");
         return provider.doubaoVideo();
     }
 

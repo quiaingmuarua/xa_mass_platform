@@ -8,6 +8,7 @@ import { demoDirectory } from "@/demo-directory";
 import { customerPreview, agentPreview, accountType } from "./customers";
 import { WorkspaceApiError, type WorkspaceTransport } from "../shared/api";
 import { directorySchema } from "../supply/definitions";
+import { modelIds } from "../shared/protocols";
 import type { Action } from "../supply/managed";
 import { usagePreview } from "./usageHistory";
 import { previewUsage } from "../usage/preview";
@@ -22,6 +23,48 @@ function cloneJson<T>(value: T): T {
   return value === undefined ? value : JSON.parse(JSON.stringify(value));
 }
 
+// The Mock stores editable page state. Send the same native route map as a Runtime.
+export function supplyWire(
+  view: ReturnType<Demo["managed"]> | Demo["data"]["value"]["directory"]
+) {
+  const apiProviders = Object.fromEntries(
+    Object.entries(view.apiProviders).map(([id, channel]) => {
+      const {
+        protocols,
+        endpoint,
+        addressMode,
+        authentication,
+        modelMapping,
+        ...fields
+      } = channel;
+      const protocol =
+        "protocol" in fields
+          ? fields.protocol
+          : endpoint?.endsWith("/responses")
+            ? "openai_responses"
+            : endpoint?.endsWith("/generations/tasks")
+              ? "seedance"
+              : "anthropic_messages";
+      if ("protocol" in fields) delete fields.protocol;
+      return [
+        id,
+        {
+          ...fields,
+          protocols: protocols ?? {
+            [protocol ?? "anthropic_messages"]: {
+              addressMode: addressMode ?? "fixed",
+              endpoint,
+              authentication,
+              modelMapping
+            }
+          }
+        }
+      ];
+    })
+  );
+  return cloneJson({ ...view, apiProviders });
+}
+
 function confirmationToken(payload: unknown): string {
   return "preview:" + JSON.stringify(payload);
 }
@@ -30,7 +73,14 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
   const { customers } = demo;
   const enrollments = enrollmentPreview(demo);
   const invites = new Map<string, Management["invitation"]>();
-  return async (_base, signal, suffix, body, caller, keyId) => {
+  const execute: WorkspaceTransport = async (
+    _base,
+    signal,
+    suffix,
+    body,
+    caller,
+    keyId
+  ) => {
     if (signal.aborted) throw new WorkspaceApiError("expired");
     const current = llmIdentity.current.value;
     const [pathname, queryString] = suffix.split("?", 2);
@@ -179,7 +229,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       const prices: Record<string, Price> = Object.create(null);
       for (const channel of Object.values(channels))
         for (const [model, maker] of Object.entries(channel.models)) {
-          if (channel.videoDeleteSupported != null) continue;
+          if (channel.modelsByProtocol?.seedance?.includes(model)) continue;
           const rates = suggested(suggestions(reference, maker, model));
           prices[model] = {
             currency: "USD",
@@ -652,9 +702,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
         const d = data.directory;
         if (rev !== d.revision || !Object.hasOwn(d.actualModels, id))
           throw new WorkspaceApiError("revision_conflict");
-        if (
-          Object.values(d.apiProviders).some((c) => Object.hasOwn(c.modelMapping, id))
-        )
+        if (Object.values(d.apiProviders).some((c) => modelIds(c).includes(id)))
           throw new WorkspaceApiError("model_in_channel");
         if (
           Object.values(d.desktopMappings ?? {}).some((m) =>
@@ -817,5 +865,16 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
     }
 
     throw new Error(`Unhandled preview API route: ${body ? "POST" : "GET"} ${suffix}`);
+  };
+  return async (...args) => {
+    const result = await execute(...args);
+    if (
+      result &&
+      typeof result === "object" &&
+      "apiProviders" in result &&
+      ("actualModels" in result || ("providers" in result && "available" in result))
+    )
+      return supplyWire(result as Parameters<typeof supplyWire>[0]);
+    return result;
   };
 }

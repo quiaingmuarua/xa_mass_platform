@@ -23,6 +23,22 @@ class EvidenceTest {
         return JsonParser.parseString(json).getAsJsonObject();
     }
 
+    @Test void equivalentChannelsCannotHideSeparateWorkersOrKeys() {
+        var messages = new JsonArray();
+        var x = object("""
+                {"actualApiProvider":"x","outcome":"completed","workerId":"one","consumptionKeyId":"same"}""");
+        messages.add(x);
+        var responses = new JsonArray();
+        responses.add(x.deepCopy());
+        Evidence.sharedSupply(messages, responses, "x");
+        for (var field : List.of("workerId", "consumptionKeyId", "actualApiProvider")) {
+            var other = x.deepCopy();
+            other.addProperty(field, "different");
+            responses.set(0, other);
+            assertThrows(Main.Failure.class, () -> Evidence.sharedSupply(messages, responses, "x"));
+        }
+    }
+
     @Test void usageWindowRequiresAllTenNewRowsEvenWhenAlreadyIdle() {
         var page = object("""
                 {"summary":{"active":0,"finished":2},"recent":[{"sequence":2},{"sequence":1}]}""");
@@ -152,7 +168,7 @@ class EvidenceTest {
         input.addProperty("deployment", "repair");
         var seal = object("""
                 {"runId":"test","cleaned":true,"redis":{"positiveControl":true,"complete":true,"hashWrites":2,
-                "observedCommands":10,"hitCounts":{"responsesKey":0,"a3":0,"b3":0,"administrator":0,"trusted":0,"consumer":0,"input":0,
+                "observedCommands":10,"hitCounts":{"administrator":0,"trusted":0,"consumer":0,"input":0,
                 "a1":0,"a2":0,"b1":0,"b2":0,"session":0,"tool":0,"answer":0,"source":0,"suppliera":0,"supplierb":0,"x":0,"y":0}}}""");
         Evidence.sealed(seal, input, work);
         var hits = seal.getAsJsonObject("redis").getAsJsonObject("hitCounts");
@@ -170,7 +186,7 @@ class EvidenceTest {
         var log = Files.createFile(Files.createDirectory(work.resolve("installed-host")).resolve("host.log"));
         var seal = object("""
                 {"runId":"test","cleaned":true,"redis":{"positiveControl":true,"complete":true,"hashWrites":2,
-                "observedCommands":10,"hitCounts":{"responsesKey":0,"a3":0,"administrator":0,"trusted":0,"messagesCredential":0,
+                "observedCommands":10,"hitCounts":{"administrator":0,"trusted":0,"messagesCredential":0,
                 "input":0,"consumer":0,"denied":0,"provider":0,"personal":0}}}""");
         Evidence.sealed(seal, input, work);
         var redis = seal.getAsJsonObject("redis");

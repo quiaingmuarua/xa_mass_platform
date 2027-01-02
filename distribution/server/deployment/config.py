@@ -18,6 +18,22 @@ def section(obj, name, allowed, required=True):
     return data
 
 
+def text_dimensions(pool):
+    """Upgrade an existing TARGET declaration without replacing operator dimensions."""
+    dimensions = pool["dimensions"]
+    for name, key in (("messagesModel", "chat.messages.models"), ("responsesModel", "chat.responses.models")):
+        spec = {"name": name, "property-key": key, "source": "worker", "multi-value": True, "required": False}
+        existing = [d for d in dimensions if d["name"] == name or d.get("property-key") == key]
+        need(not existing or existing == [spec], "LLM_DIMENSION_CONFLICT", f"Check {name} in chat-model-target.")
+        if not existing:
+            dimensions.append(spec)
+    need(
+        len(dimensions) <= 6,
+        "LLM_DIMENSION_LIMIT",
+        "Review custom chat-model-target dimensions. With both native protocols at most six are supported.",
+    )
+
+
 def user_grants(host):
     users = section(host, "users", "role-permission-grants-json member-permission-grants-json")
 
@@ -450,6 +466,9 @@ class Config:
                         }
                     },
                 )
+            target = mass["worker-assembly"]["target-pools"]["pools"]["chat-model-target"]
+            text_dimensions(target)
+            self.text_dimensions = target["dimensions"]
         if self.providers:
             mass["worker-provider"] = {"group-ids": self.providers}
         if self.groups:

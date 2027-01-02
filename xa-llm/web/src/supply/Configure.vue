@@ -112,7 +112,8 @@ function moreInstance(channel = routes.value.keys().next().value ?? "") {
 if (
   props.definition &&
   props.directory &&
-  Object.hasOwn(props.directory.apiProviders, props.definition)
+  Object.hasOwn(props.directory.apiProviders, props.definition) &&
+  !props.directory.apiProviders[props.definition].protocols
 ) {
   d.channels.push(
     channelDraft(props.definition, props.directory.apiProviders[props.definition])
@@ -288,7 +289,12 @@ async function copy() {
               @change="chooseDefinition(i, $event)"
             >
               <option value="" disabled>选择全局 API 渠道</option>
-              <option v-for="(def, id) in directory.apiProviders" :key="id" :value="id">
+              <option
+                v-for="(def, id) in directory.apiProviders"
+                :key="id"
+                :disabled="!!def.protocols"
+                :value="id"
+              >
                 {{ def.displayName }} · {{ id }} · v{{ def.definitionRevision }}
               </option>
             </select></label

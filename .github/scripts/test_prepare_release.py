@@ -203,7 +203,7 @@ class ReleasePromotionTest(unittest.TestCase):
                           jarSha256="e"*64, proof=evidence["proof"], anthropicSdk="2.20.0",
                           gatewayOnly=dict(passed=True, personalDiscovery=True, platformInferenceDenied=True, hostJarSha256="e"*64, runtime=evidence["runtime"],
                                            stage="complete", cleanup=True, messages=messages,
-                                           responses=dict(verified=True, protocolIsolation=True,
+                                           responses=dict(verified=True, sameKeyAndWorkers=True,
                                                           earlyText=True, usageRows=1, upstreamCalls=1)),
                           sharedCapacity=dict(passed=True, personalDiscovery=True, offlineCheck=True, sourcesVerified=True, runtime=evidence["runtime"]))
         def download(*args):
@@ -230,7 +230,7 @@ class ReleasePromotionTest(unittest.TestCase):
                                         (messages, "incompleteRejected", False), (standalone["gatewayOnly"], "cleanup", False),
                                         (standalone["gatewayOnly"]["responses"], "earlyText", False),
                                         (standalone["gatewayOnly"]["responses"], "verified", False),
-                                        (standalone["gatewayOnly"]["responses"], "protocolIsolation", False),
+                                        (standalone["gatewayOnly"]["responses"], "sameKeyAndWorkers", False),
                                         (standalone["gatewayOnly"]["responses"], "usageRows", 0),
                                         (standalone["gatewayOnly"]["responses"], "upstreamCalls", 2),
                                         (standalone["gatewayOnly"], "personalDiscovery", False),

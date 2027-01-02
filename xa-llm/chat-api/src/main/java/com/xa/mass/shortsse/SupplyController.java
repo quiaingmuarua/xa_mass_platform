@@ -66,15 +66,16 @@ public final class SupplyController {
     }
     public record CreateInstance(long revision, String id, String apiProvider, String usageType,
                                  @Schema(accessMode = Schema.AccessMode.WRITE_ONLY) String apiKey,
-                                 List<String> models, int maxParallel, QuotaSettings quota) {
+                                 List<String> models, Map<String,List<String>> modelsByProtocol, int maxParallel, QuotaSettings quota) {
         @Override public String toString() { return "CreateInstance[redacted]"; }
     }
-    public record ConfigureInstance(long revision, String usageType, List<String> models, Integer maxParallel,
+    public record ConfigureInstance(long revision, String usageType, List<String> models,
+                                    Map<String,List<String>> modelsByProtocol, Integer maxParallel,
                                     @Schema(accessMode = Schema.AccessMode.WRITE_ONLY) String apiKey, QuotaSettings quota, Boolean stopVideo,
                                     @Schema(accessMode = Schema.AccessMode.WRITE_ONLY) String confirmation) {
         @Override public String toString() { return "ConfigureInstance[redacted]"; }
     }
-    public record VerifyInstance(long revision, String model) {}
+    public record VerifyInstance(long revision, String model, String protocol) {}
     public record SupplyRevision(long revision) {}
     public record SupplyError(String code) {}
 
@@ -147,16 +148,19 @@ public final class SupplyController {
                               @Schema(allowableValues = {"chat","video"}) String kind) {}
     public record DefineChannel(long revision, String operation, String id, String displayName, String addressMode,
                                 String endpoint, String authentication, Map<String,String> modelMapping, String confirmation,
-                                @Schema(allowableValues = {"anthropic_messages","openai_responses","seedance"}) String protocol) {
+                                @Schema(allowableValues = {"anthropic_messages","openai_responses","seedance"}) String protocol,
+                                @Schema(description = "Native routes keyed by protocol. A template may combine both text protocols and Seedance. Each instance selects text or video explicitly.")
+                                Map<String,com.xa.mass.worker.javase.ApiProviderConfig.Route> protocols) {
         @Override public String toString() { return "DefineChannel[redacted]"; }
     }
     public record ChannelReference(long revision, String id, String definitionId, long definitionRevision,
-            @Schema(description = "Required only for a Host-addressed channel. Cannot override a fixed target.") String endpoint) {
+            @Schema(description = "Single Host-addressed route only.") String endpoint,
+            @Schema(description = "Host-local addresses keyed by protocol. Cannot override a fixed target.") Map<String,String> endpoints) {
         @Override public String toString() { return "ChannelReference[redacted]"; }
     }
     public record ChannelLink(long revision, String definitionId, long definitionRevision) {}
     public record ChannelAdoption(long revision, String definitionId, long currentDefinitionRevision,
-                                  long definitionRevision, Map<String, List<String>> modelsByProvider) {}
+                                  long definitionRevision, Map<String,String> endpoints, Map<String, List<String>> modelsByProvider) {}
 
     public record DesktopChange(long revision, boolean enabled, Map<String, String> models, boolean confirmChange) {}
 
@@ -366,7 +370,7 @@ public final class SupplyController {
 
     @Capability("projects.manage")
     @PostMapping(value = "/instances/{id}/configure", consumes = "application/json")
-    @Operation(summary = "Configure an instance. Strict deployments accept only one operation per revision (capacity, original-target key rotation or quota).", description = ADMIN,
+    @Operation(summary = "Configure an instance. Select modelsByProtocol on a drained text instance, resize, rotate the original key or configure quota separately.", description = ADMIN,
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = ConfigureInstance.class))))
     @ApiResponse(responseCode = "200", description = "Local operation result",
@@ -444,13 +448,13 @@ public final class SupplyController {
 
     @Capability("projects.manage")
     @PostMapping(value = "/definitions/channels/review", consumes = "application/json")
-    @Operation(summary = "Review new models granted to whole-channel groups and existing keys",
+    @Operation(summary = "Review new protocol/model pairs, affected groups and personal keys, and Host upgrades",
             description = DEFINITION_ACCESS, requestBody = @RequestBody(required = true, content = @Content(
                     mediaType = "application/json", schema = @Schema(implementation = DefineChannel.class))))
     public Consumption.Expansion reviewChannel(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) {
         authorize(caller, request, response);
-        if (consumption == null) return new Consumption.Expansion(List.of(), Set.of(), 0, 0, "");
+        if (consumption == null) return new Consumption.Expansion(List.of(), Set.of(), 0, 0, "", Map.of(), List.of(), List.of());
         try {
             return consumption.expansion(input(request));
         } catch (IllegalArgumentException | IOException invalid) {
@@ -460,7 +464,9 @@ public final class SupplyController {
 
     @Capability("projects.manage")
     @PostMapping(value = "/definitions/channels", consumes = "application/json")
-    @Operation(summary = "Create or edit API provider", description = DEFINITION_ACCESS,
+    @Operation(summary = "Create or extend a native API channel", description = DEFINITION_ACCESS
+                    + " Use protocols or a legacy single route. Existing targets and mappings are immutable."
+                    + " To add a protocol, include the current review confirmation. No instance is needed.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = DefineChannel.class))))
     @ApiResponse(responseCode = "200", description = "Saved configuration",

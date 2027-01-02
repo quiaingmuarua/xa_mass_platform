@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { mappings, nativeName } from "../supply/summary";
 import { inject, computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { ElDrawer } from "element-plus";
 import { Refresh, Monitor, ArrowDown, ArrowRight } from "@element-plus/icons-vue";
@@ -356,8 +357,12 @@ onBeforeUnmount(() => {
               <span v-if="c.definitionId"
                 >{{ c.definitionId }} v{{ c.definitionRevision }}</span
               >
-              <div v-for="(out, actual) in c.modelMapping" :key="actual">
-                {{ actual }} → {{ out }}
+              <div
+                v-for="{ protocol, id: actual, upstream: out } in mappings(c)"
+                :key="protocol + actual"
+              >
+                <span v-if="c.protocols">{{ nativeName(protocol) }} · </span
+                >{{ actual }} → {{ out }}
               </div>
             </div>
           </details>
@@ -408,7 +413,13 @@ onBeforeUnmount(() => {
           仅停止此账号的新请求，已进入的请求继续完成。停用后关闭面板，账号仍保持停用。
         </p>
         <template v-if="editing && row.state === 'disabled' && route && !row.readOnly">
-          <p v-if="strict">
+          <template v-if="route.protocols">
+            <p v-for="(ids, name) in row.modelsByProtocol" :key="name">
+              {{ nativeName(String(name)) }} · {{ ids?.join("、") }}
+            </p>
+            <small>各协议共用下方并发。调整型号范围请使用管理 API。</small>
+          </template>
+          <p v-else-if="strict">
             固定模型 ·
             {{
               row.models.join("、")

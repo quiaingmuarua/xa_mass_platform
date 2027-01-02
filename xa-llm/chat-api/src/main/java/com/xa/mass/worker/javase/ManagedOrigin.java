@@ -186,6 +186,25 @@ record ManagedOrigin(UpstreamAccess access, Dns dns) {
         return transport(expected(HttpUrl.get(endpoint).host(), local));
     }
 
+    // The instance has one client. Re-check each DNS answer against that address's
+    // own range, even when the same instance mixes local and public protocols.
+    OkHttpClient client(MessagesProvider upstream) {
+        var allowed = new java.util.HashMap<String,Range>();
+        for (String protocol : upstream.modelsByProtocol.keySet()) {
+            var route = upstream.channel.protocols.get(protocol);
+            check(route.endpoint(), route.hostAddress());
+            var host = HttpUrl.get(route.endpoint()).host();
+            var range = expected(host, route.hostAddress());
+            var previous = allowed.put(host, range);
+            if (previous != null && previous != range) throw new Failure(400, "address_mixed");
+        }
+        return MessagesProvider.http().newBuilder().proxy(Proxy.NO_PROXY).dns(host -> {
+            var range = allowed.get(host);
+            if (range == null) throw new Denied("address_restricted");
+            return resolve(dns, host, range);
+        }).build();
+    }
+
     private OkHttpClient transport(Range range) {
         return MessagesProvider.http().newBuilder().proxy(Proxy.NO_PROXY)
                 .dns(host -> resolve(dns, host, range)).build();

@@ -285,6 +285,14 @@ class SchemaTest(unittest.TestCase):
             current.update(history=unified["history"]+[[24, "24", "SQL", "V24__llm_responses.sql", 24, True]],
                            validatedRank=23, migration=24, minimumRuntimeContract=17)
             self.assertEqual(database.db.check(migrating_from=unified), current)
+            responses = dict(current, validatedRank=24)
+            current.update(history=responses["history"]+[[25, "25", "SQL", "V25__llm_channel_protocols.sql", 25, True]],
+                           validatedRank=24, migration=25, minimumRuntimeContract=18)
+            self.assertEqual(database.db.check(migrating_from=responses), current)
+            current["history"][-1][3] = "V25__unreviewed.sql"
+            with self.assertRaises(ValueError):
+                database.db.check(migrating_from=responses)
+            current.update(responses, validatedRank=23)
             current["history"][-1][3] = "V24__unreviewed.sql"
             with self.assertRaises(ValueError):
                 database.db.check(migrating_from=unified)
@@ -878,6 +886,38 @@ class InterruptedDeployment(unittest.TestCase):
             with self.assertRaisesRegex(Problem, "UNFINISHED_DEPLOYMENT"):
                 flow.Pipeline(cfg).run()
             self.assertEqual(calls.count("init"), 1)
+
+
+class ProtocolUpgradeTest(unittest.TestCase):
+    def test_existing_custom_pool_is_preserved_or_rejected_before_upgrade(self):
+        from deployment.config import text_dimensions
+
+        dims = [{"name": n} for n in ("model", "apiProvider", "host", "provider")]
+        pool = dict(dimensions=dims)
+        text_dimensions(pool)
+        text_dimensions(pool)
+        self.assertEqual(["messagesModel", "responsesModel"], [d["name"] for d in dims[4:]])
+        self.assertTrue(all(d["multi-value"] and not d["required"] for d in dims[4:]))
+        for extra in ({"name": "custom"}, {"name": "responsesModel"}):
+            with self.subTest(extra=extra), self.assertRaises(Problem):
+                text_dimensions(dict(dimensions=dims + [extra]))
+
+    def test_managed_only_preflight_counts_installed_workers_once_and_omits_private_targets(self):
+        from xa_llm_probe import protocol_upgrade
+
+        data = {
+            "/llm/supply/definitions": dict(apiProviders={"both": dict(protocol="anthropic_messages")}),
+            "/llm/consumption/groups": dict(groups=[dict(channels={"both": {}})]),
+            "/llm/supply/approvals": dict(approvals=[]),
+            "/llm/supply": dict(apiProviders=dict(local=dict(definitionId="both", definitionRevision=1,
+                                                            endpoint="https://example.invalid/secret")),
+                                providers=dict(account=dict(installedWorkers=5), disabled=dict(installedWorkers=0))),
+        }
+        report = protocol_upgrade(data.__getitem__, True, {}, [{"name": "model"}])
+        self.assertEqual([("both", 1)], report["managedVersions"])
+        self.assertEqual(2, report["managedInstances"])
+        self.assertEqual(5, report["expectedWorkerCount"])
+        self.assertNotIn("secret", str(report))
 
 
 class FleetTest(unittest.TestCase):

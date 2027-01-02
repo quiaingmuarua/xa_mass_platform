@@ -80,7 +80,9 @@ final class RemoteFile implements AutoCloseable {
         if (p.containsKey("clientWorkerKeys")) return "custom_identity";
         if (!p.containsKey("apiProvider")) return "inline_provider";
         var channel = (Map<?, ?>) ((Map<?, ?>) document.get("apiProviders")).get(p.get("apiProvider"));
-        if (!p.containsKey("apiKeyFile") && !"none".equals(channel.get("authentication"))) return "implicit_auth";
+        // A protocol map has already validated authentication for every selected route.
+        if (!p.containsKey("apiKeyFile") && !channel.containsKey("protocols")
+                && !"none".equals(channel.get("authentication"))) return "implicit_auth";
         return null;
     }
 
@@ -105,7 +107,8 @@ final class RemoteFile implements AutoCloseable {
     }
 
     void save(String id, Map<String, Object> command) throws IOException {
-        if (strict() && "CONFIGURE".equals(command.get("operation"))) throw invalid("immutable instance");
+        if (strict() && "CONFIGURE".equals(command.get("operation")) && !command.containsKey("modelsByProtocol"))
+            throw invalid("immutable instance");
         if (restriction(id) != null || !Long.valueOf(revision()).equals(command.get("expectedRevision")))
             throw invalid("write conflict");
         var change = InstanceChange.apply(providers().get(id), (String) command.get("operation"), command);

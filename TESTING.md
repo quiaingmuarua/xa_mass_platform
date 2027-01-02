@@ -693,6 +693,15 @@ for the admission, billing evidence and recovery path. Use the reviewed #345
 input for legacy projection changes. The opt-in scale test measures storage
 and reporting independently of model generation.
 
+## Shared text capacity
+
+The Runtime Boundary job adds `:server_boot_jvm:sharedTextWorkersTest`
+with Redis and PostgreSQL 17. Use the [capacity experiment](xa-llm/acceptance/README.md#shared-text-capacity)
+to verify a single 100-Worker instance independently of CI.
+[Chat Provider](xa-llm/acceptance/README.md#consumer-repair) checks the
+same capability across two independently installed Hosts using the Java
+Messages SDK and Codex CLI.
+
 ## Internal short SSE Scenario
 
 The Runtime Boundary job also runs the [six short SSE cases](scenarios/short-sse-jvm/README.md)

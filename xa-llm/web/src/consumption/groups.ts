@@ -1,3 +1,4 @@
+import { modelIds } from "../shared/protocols";
 import type { ConnectionIntent } from "./access";
 import type { Directory } from "../supply/definitions";
 import type { KeySeed } from "./keys";
@@ -36,25 +37,23 @@ export type GroupStart = {
 export type MakerRoutes = Map<string, Map<string, string[]>>;
 
 export function grants(group: ModelGroup | undefined, d: Directory) {
-  return Object.entries(group?.channels ?? {}).map(([channel, g]) => ({
-    channel,
-    scope: g.scope,
-    stopped: d.apiProviders[channel]?.protocol === "seedance" && !g.videoEnabled,
-    multiplier: g.multiplier,
-    models:
-      g.scope === "all"
-        ? Object.keys(d.apiProviders[channel]?.modelMapping ?? {})
-        : g.models
-  }));
+  return Object.entries(group?.channels ?? {}).map(([channel, g]) => {
+    const models = g.scope === "all" ? modelIds(d.apiProviders[channel]) : g.models;
+    const active = g.videoEnabled
+      ? models
+      : models.filter((m) => d.actualModels[m]?.kind !== "video");
+    return {
+      channel,
+      scope: g.scope,
+      stopped: active.length < models.length,
+      multiplier: g.multiplier,
+      models,
+      active
+    };
+  });
 }
 export function groupModels(group: ModelGroup | undefined, d: Directory) {
-  return [
-    ...new Set(
-      grants(group, d)
-        .filter((r) => !r.stopped)
-        .flatMap((r) => r.models)
-    )
-  ];
+  return [...new Set(grants(group, d).flatMap((r) => r.active))];
 }
 export function routeChanges(
   before: ModelGroup | undefined,
@@ -63,9 +62,9 @@ export function routeChanges(
 ) {
   const rows = (g: ModelGroup | undefined) =>
     g?.enabled
-      ? grants(g, d)
-          .filter((r) => !r.stopped)
-          .flatMap((r) => r.models.map((model) => ({ model, channel: r.channel })))
+      ? grants(g, d).flatMap((r) =>
+          r.active.map((model) => ({ model, channel: r.channel }))
+        )
       : [];
   const diff = (a: typeof left, b: typeof left) =>
     a.filter((x) => !b.some((y) => y.model === x.model && y.channel === x.channel));
@@ -80,7 +79,7 @@ export function routeChanges(
 export function makerRoutes(directory: Directory): MakerRoutes {
   const routes: MakerRoutes = new Map();
   for (const [channel, definition] of Object.entries(directory.apiProviders)) {
-    for (const model of Object.keys(definition.modelMapping)) {
+    for (const model of modelIds(definition)) {
       const maker = directory.actualModels[model]?.modelProvider;
       if (!maker || !Object.hasOwn(directory.modelProviders, maker)) continue;
       if (!routes.has(maker)) routes.set(maker, new Map());
@@ -164,8 +163,7 @@ export function coversService(
   return (
     group.enabled &&
     !!offered &&
-    !offered.stopped &&
     !!service.models.length &&
-    service.models.every((m) => offered.models.includes(m))
+    service.models.every((m) => offered.active.includes(m))
   );
 }

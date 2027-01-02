@@ -249,6 +249,22 @@ Wait for paid batches to settle before a planned cutover. Verify the restored ba
 against the applied adjustments and committed application debits before opening admission.
 An older binary cannot enforce charging and must not replace the upgraded Runtime.
 
+## Shared text channels
+
+V25 requires Runtime contract 18. Keep a matching database, configuration,
+credential and Redis scope recovery point. The offline transaction moves
+each existing channel to one row in `llm.api_provider_protocols` and copies
+its mappings into `llm.protocol_model_mappings`. The channel and actual-model
+relation still anchors `group_channel_models`. Adopted Host targets are
+copied independently into `llm.builtin_channel_protocols`. Each existing
+`instance_models` selection is keyed by its adopted protocol. Single-route
+approvals, instance credentials, registration identities, consumer choices,
+video tasks, Usage and wallets remain in place. There is no channel merge.
+
+Check the original counts and grants before adding a second protocol.
+Roll back across this boundary only by restoring matched recovery points
+and programs. An older Runtime cannot use the new contract.
+
 ## Native Responses channels
 
 V24 requires Runtime contract 17. One offline Flyway transaction replaces

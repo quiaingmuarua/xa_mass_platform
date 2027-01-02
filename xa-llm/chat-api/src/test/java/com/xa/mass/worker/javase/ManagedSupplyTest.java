@@ -216,7 +216,7 @@ class ManagedSupplyTest {
                         .message("ok").header("content-type","text/event-stream")
                         .body(okhttp3.ResponseBody.create(success ? start+stop : start, okhttp3.MediaType.get("text/event-stream"))).build();
             }).build();
-            var result = ManagedBuiltInChatHost.verify(provider,"model",client);
+            var result = ManagedBuiltInChatHost.verify(provider,provider.upstream().channel.protocols.keySet().iterator().next(),"model",client);
             assertThat(result.result()).isEqualTo(success ? "verified" : "invalid_response");
             assertThat(calls).hasValue(1);
         }
@@ -247,7 +247,7 @@ class ManagedSupplyTest {
                         .message("response").header("content-type", "application/json")
                         .body(okhttp3.ResponseBody.create(response, okhttp3.MediaType.get("application/json"))).build();
             }).build();
-            var result = ManagedBuiltInChatHost.verify(provider, "actual", client);
+            var result = ManagedBuiltInChatHost.verify(provider,provider.upstream().channel.protocols.keySet().iterator().next(), "actual", client);
             assertThat(calls).hasValue(1);
             assertThat(result.result()).isEqualTo(model.equals("upstream") ? "verified" : "not_found");
         }
@@ -276,7 +276,7 @@ class ManagedSupplyTest {
                         .protocol(okhttp3.Protocol.HTTP_1_1).message("response").header("content-type", "application/json")
                         .body(okhttp3.ResponseBody.create(payload, okhttp3.MediaType.get("application/json"))).build();
             }).build();
-            var result = ManagedBuiltInChatHost.verify(provider, "actual", client);
+            var result = ManagedBuiltInChatHost.verify(provider,provider.upstream().channel.protocols.keySet().iterator().next(), "actual", client);
             assertThat(attempts).hasValue(1);
             assertThat(result.passed()).isEqualTo(status == 200);
             assertThat(result.upstreamModel()).isNull();

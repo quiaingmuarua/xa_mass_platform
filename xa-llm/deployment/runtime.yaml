@@ -24,6 +24,16 @@ xa:
                 property-key: chat.models
                 required: true
                 multi-value: true
+              - name: messagesModel
+                source: worker
+                property-key: chat.messages.models
+                required: false
+                multi-value: true
+              - name: responsesModel
+                source: worker
+                property-key: chat.responses.models
+                required: false
+                multi-value: true
         groups:
           chat-workers:
             pools:

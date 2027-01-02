@@ -20,13 +20,13 @@ Release Preview 只走[一套升级与验收步骤](../distribution/server/READM
 
 ## 协议与资源边界
 
-- [Seedance 视频](video-api/README.md)使用同一应用和个人 Key。视频随具备条件的受管服务装配，创建受用户组视频开关、渠道、型号和有效 Key 约束。一次私有执行只承载一次上游 HTTP 操作，查询和删除严格绑定原内置账号。禁止把占用 Worker 的时间延伸到上游整个生成期。
+- [Seedance 视频](video-api/README.md)可与两种文本协议共用全局渠道模板和个人 Key。混合模板下实例必须显式选择文本或视频，禁止跨类型切换。远程 Host 只采用并核准文本部分。视频随具备条件的受管服务装配，创建受用户组视频开关、渠道、型号和有效 Key 约束。一次私有执行只承载一次上游 HTTP 操作，查询和删除严格绑定原内置账号。禁止把占用 Worker 的时间延伸到上游整个生成期。
 - 视频任务、计量与价卡由应用持久化，平台钱包拥有有效预留。受理时共同提交，成功按原价与实际生成用量完整结算一次。只恢复未完成任务和待核实状态，按原账号核对。创建结果不确定时保留业务证据，不自动重发。媒体、提示词、临时签名 URL 和凭据不可进入任务记录或检查输出。视频预留参与 Key 和余额准入，视频实扣进入钱包及客户消费。视频计量与 Messages 四类 Token、三视角报表分开。
 
 
 - [推理任务轮换](deployment/README.md#inference-task-rotation)保持单个逻辑 Channel 和一个接入位置。每轮使用新的物理 Task ID，另一位置完成退役后才能继续轮换。应用持有请求使用登记至最终交付结束，Server 核对服务身份和接入切换，Kernel 原子核对 PARK、无 ACTIVE 并封住输入和初始化。时间到期只触发尝试。沿用整 Task 回收，不在消费路径逐条删历史，不自动重放请求。
 
-**文本推理支持原生 Anthropic Messages 和[无状态 Responses SSE](README.md#codex-and-responses)。** 协议固定在渠道，模型资料不授予协议权限。共用执行、授权和结算。Responses 从首个可执行工具项开始有界暂存后续事件，协议成功且 XA 回执核验通过才按原序放行。视频客户和上游统一使用方舟原生协议。标准入口批量查询，CheAPI 的 `/doubao/api/v3` 入口按原账号逐个精确查询，仅通过同源模型目录验证连接，不支持取消和删除。样片资格依据当前授权范围和真实上游型号映射判断，仅支持 CheAPI 2.5 的 480p 样片生成。禁止转发上游任务 ID 或素材库引用，禁止因上游拒绝或提交结果未知切换协议重发。Host、Provider、Worker、资源管理、Session 亲和和调度各有独立业务语义。审查时追问每个字段由谁解释、用于作出什么决定。
+**文本推理支持原生 Anthropic Messages 和[无状态 Responses SSE](README.md#codex-and-responses)。** 渠道按原生协议分别映射实际型号，模型资料不授予协议权限。共用执行、授权和结算。Responses 从首个可执行工具项开始有界暂存后续事件，协议成功且 XA 回执核验通过才按原序放行。视频客户和上游统一使用方舟原生协议。标准入口批量查询，CheAPI 的 `/doubao/api/v3` 入口按原账号逐个精确查询，仅通过同源模型目录验证连接，不支持取消和删除。样片资格依据当前授权范围和真实上游型号映射判断，仅支持 CheAPI 2.5 的 480p 样片生成。禁止转发上游任务 ID 或素材库引用，禁止因上游拒绝或提交结果未知切换协议重发。Host、Provider、Worker、资源管理、Session 亲和和调度各有独立业务语义。审查时追问每个字段由谁解释、用于作出什么决定。
 
 | 边界 | 负责的决定与证据 |
 | --- | --- |
@@ -50,9 +50,9 @@ Release Preview 只走[一套升级与验收步骤](../distribution/server/READM
 
 - 直接复用平台公开的输入合同和服务，包括 `WorkerQuery`、`RefillTarget` 和 `TargetPoolAdmissionService`。应用声明模型及亲和所需的属性，查询和补给的规范化交给平台。只在职责越界、实现泄露或实际复用困难时调整依赖，避免为减少依赖数量新增重复 DTO、透传服务或双边校验。
 
-- [实例和共享容量](README.md#shared-model-capacity)按 `(hostKey, providerId)` 核对。跨部署的同名实例分别计数。实例所有模型共享 `maxParallel`，同一份订阅分配给多实例时由供给方核对总额度。配置、连接、调度资格和实际执行分别取证。
-- 创建 Item 前检查 `chat.use`、`chat` Project、个人 Key、当前用户组对目标型号和所选渠道的授权。未入组或组停用时不能消费。客户端标识和会话头用于 Provider 亲和，不参与模型授权。别名精确解析一次，只替换顶层模型名，保留上游响应原名。别名不授予权限或新增容量，部署方须说明实际目标和计费模型。
-- 每次推理向共享逻辑 Channel 提交一个 Item，物理 Task 按[轮换合同](deployment/README.md#inference-task-rotation)管理。Worker 的 `chat.models` 为 JSON 数组字符串，TARGET 做集合求交。空条件补给共用一个库存目标，目录和用户权限变化不改变 Task 声明。库存达标仍可能遗漏稀缺模型，扩容前核对实际派发。
+- [实例和共享容量](README.md#shared-model-capacity)按 `(hostKey, providerId)` 核对。跨部署的同名实例分别计数。实例已启用的协议和模型共享 `maxParallel`，同一份订阅分配给多实例时由供给方核对总额度。配置、连接、调度资格和实际执行分别取证。
+- 创建 Item 前检查 `chat.use`、`chat` Project、个人 Key、当前用户组对目标型号和所选渠道的授权，以及渠道内的协议型号映射。未入组或组停用时不能消费。客户端标识和会话头用于 Provider 亲和，不参与模型授权。别名精确解析一次，只替换顶层模型名，保留上游响应原名。别名不授予权限或新增容量，部署方须说明实际目标和计费模型。
+- 每次推理向共享逻辑 Channel 提交一个 Item，物理 Task 按[轮换合同](deployment/README.md#inference-task-rotation)管理。Worker 的 `chat.models` 是协议型号并集。双协议渠道还须用 `chat.messages.models` 或 `chat.responses.models` 精确匹配，禁止拆分库存或转换协议。空条件补给共用一个库存目标，目录和用户权限变化不改变 Task 声明。库存达标仍可能遗漏稀缺模型，扩容前核对实际派发。
 - 普通 Messages 请求无需 Session ID。按合格就绪候选数加权选择，禁止为无标识请求合成会话。[亲和](README.md#session-provider-affinity)只在受信组内启用，同模型供给须具备一致的用途、数据权限和计费条件。首次有效交付建立偏好，临时借用不改写，工具执行期间不占 Worker。历史和工具归客户端，缓存归上游。分别核对偏好、缓存读写和实际费用。
 - [输入预算](README.md#messages-input-admission)按原始字节预约。独立检查解析、转义与交付的内存放大。仅向已核验的受信路由交付私有输入。正文不进 Redis，不把消费者认证转发给上游，模型密钥留在 Host。禁用模型替换和结果未知时的重放。
 

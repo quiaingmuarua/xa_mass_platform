@@ -105,9 +105,12 @@ class PreviewSupplier:
             keys = spec.get("apiKeys")
             mapping = {model: model}
             auth = "bearer" if keys else "none"
-            definition = define("channels", "apiProviders", name, displayName=name, addressMode="host",
-                                authentication=auth, modelMapping=mapping)
-            if definition["modelMapping"] != mapping or definition["authentication"] != auth:
+            protocols = dict(anthropic_messages=dict(addressMode="host", authentication=auth, modelMapping=mapping))
+            definition = define("channels", "apiProviders", name, displayName=name, protocols=protocols)
+            routes = definition["protocols"]
+            route = routes.get("anthropic_messages", {})
+            if (len(routes) != 1 or route.get("addressMode") != "host"
+                    or route.get("modelMapping") != mapping or route.get("authentication") != auth):
                 raise RuntimeError("Check the existing Preview channel " + name)
             channels[name] = dict(definitionId=name, definitionRevision=definition["definitionRevision"],
                                   addressMode="host", modelMapping=mapping, authentication=auth, endpoint=spec["endpoint"])

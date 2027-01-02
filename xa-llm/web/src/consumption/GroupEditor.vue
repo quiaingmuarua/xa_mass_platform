@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modelIds, nativeName } from "../shared/protocols";
 import { computed, ref, shallowRef } from "vue";
 import { ElDialog } from "element-plus";
 import { onBeforeRouteUpdate, onBeforeRouteLeave } from "vue-router";
@@ -40,12 +41,14 @@ const prior = groups.find((g) => g.id === draft.value.id);
 const directory = props.live.directory;
 const { snapshot, failed } = useReference();
 const examples = ref<Record<string, string>>({});
+const isVideo = (id: string) => directory.actualModels[id]?.kind === "video";
+const isText = (id: string) => !isVideo(id);
 function modelsFor(c: { id: string; models: string[] }) {
   const grant = draft.value.channels[c.id];
   return grant.scope === "all" ? c.models : grant.models;
 }
 function example(c: { id: string; models: string[] }) {
-  const models = modelsFor(c);
+  const models = modelsFor(c).filter(isText);
   if (models.includes(examples.value[c.id])) return examples.value[c.id];
   return models.find((id) => rates(id)) ?? models[0];
 }
@@ -69,11 +72,13 @@ const channels = Object.entries(directory.apiProviders).map(([id, provider]) => 
   id,
   name:
     (provider.displayName || id) +
-    (provider.protocol === "openai_responses" ? " · Responses" : ""),
-  video: provider.protocol === "seedance",
-  models: Object.keys(provider.modelMapping).filter(
-    (m) => !!directory.actualModels[m]?.modelProvider
-  )
+    (provider.protocols
+      ? " · " + Object.keys(provider.protocols).map(nativeName).join(" · ")
+      : provider.protocol === "openai_responses"
+        ? " · Responses"
+        : ""),
+  video: !!provider.protocols?.seedance || provider.protocol === "seedance",
+  models: modelIds(provider).filter((m) => !!directory.actualModels[m]?.modelProvider)
 }));
 const videoPrices = shallowRef<Awaited<ReturnType<LivePolicy["videoPrices"]>>>();
 const priceError = ref(false);
@@ -92,8 +97,9 @@ const pricing = computed(() => {
   const entries = channels.filter((c) => Object.hasOwn(draft.value.channels, c.id));
   const paid = new Set(
     entries
-      .filter((c) => !c.video && Number(draft.value.channels[c.id].multiplier) > 0)
+      .filter((c) => Number(draft.value.channels[c.id].multiplier) > 0)
       .flatMap(modelsFor)
+      .filter(isText)
   );
   const missing = [...paid].filter((m) => !rates(m));
   return {
@@ -243,7 +249,7 @@ if (props.confirmOnly) check();
               {{ draft.enabled && draft.channels[c.id].videoEnabled ? "开放" : "暂停" }}
               · {{ multiplierLabel(draft.channels[c.id].multiplier) }}</b
             >
-            <small>{{ modelsFor(c).map(titleOf).join("、") }}</small>
+            <small>{{ modelsFor(c).filter(isVideo).map(titleOf).join("、") }}</small>
           </div>
           <small
             >钱包扣款设置同时适用于本组的对话和视频。暂停仅限制新提交，已受理任务沿用原价。</small
@@ -405,7 +411,7 @@ if (props.confirmOnly) check();
                   />允许本组提交视频任务</label
                 >
                 <small v-if="!draft.channels[c.id].videoEnabled"
-                  >当前暂停新提交，保留原有型号选择与任务记录。</small
+                  >当前暂停视频新提交，保留原有型号选择与任务记录。</small
                 >
                 <small v-if="priceError" role="alert"
                   >无法取得视频价卡，请刷新后核对渠道与映射。</small
@@ -416,7 +422,7 @@ if (props.confirmOnly) check();
                     >{{ videoPrices.version }} · 每百万生成 Token
                     的标准积分，依次为无参考视频 / 有参考视频。缺档不接付费。</small
                   >
-                  <div v-for="m in modelsFor(c)" :key="m">
+                  <div v-for="m in modelsFor(c).filter(isVideo)" :key="m">
                     <b>{{ titleOf(m) }}</b>
                     <template v-if="tariff(c.id, m)">
                       <small
@@ -479,7 +485,6 @@ if (props.confirmOnly) check();
               </div>
               <details
                 v-if="
-                  !c.video &&
                   example(c) &&
                   multiplierSchema.safeParse(draft.channels[c.id].multiplier).success
                 "
@@ -491,7 +496,7 @@ if (props.confirmOnly) check();
                   :value="example(c)"
                   @change="examples[c.id] = ($event.target as HTMLSelectElement).value"
                 >
-                  <option v-for="m in modelsFor(c)" :key="m" :value="m">
+                  <option v-for="m in modelsFor(c).filter(isText)" :key="m" :value="m">
                     {{ titleOf(m) }}
                   </option>
                 </select>

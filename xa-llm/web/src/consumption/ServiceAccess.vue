@@ -5,6 +5,7 @@ import { useJourney } from "../shared/journey";
 import type { Directory } from "../supply/definitions";
 import { coversService, type ModelGroup } from "./groups";
 import { groupOptions } from "./policy";
+import { supports } from "./access";
 import { eligible, useKeys, type KeySeed } from "./keys";
 
 const props = defineProps<{ base: string; directory: Directory; service: KeySeed }>();
@@ -131,7 +132,7 @@ function open(target: "self" | "create" | "extend" | "grant", id?: string) {
         <button
           v-if="
             directory.actualModels[model]?.kind !== 'video' &&
-            choices[service.channel]?.protocol !== 'openai_responses'
+            supports(choices[service.channel], model)
           "
           class="solid-action"
           @click="journey.play({ model, keyId: k.keyId, channel: service.channel })"
@@ -139,7 +140,7 @@ function open(target: "self" | "create" | "extend" | "grant", id?: string) {
           开始对话
         </button>
         <router-link
-          v-if="choices[service.channel]?.protocol === 'openai_responses'"
+          v-if="supports(choices[service.channel], model, 'openai_responses')"
           :to="{ path: '/llm/', query: { model, keyId: k.keyId } }"
           >OpenAI Responses</router-link
         >

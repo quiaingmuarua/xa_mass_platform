@@ -204,12 +204,6 @@
       },
       "ApiProvider" : {
         "properties" : {
-          "addressMode" : {
-            "type" : "string"
-          },
-          "authentication" : {
-            "type" : "string"
-          },
           "definitionRevision" : {
             "format" : "int64",
             "type" : "integer"
@@ -217,17 +211,11 @@
           "displayName" : {
             "type" : "string"
           },
-          "endpoint" : {
-            "type" : "string"
-          },
-          "modelMapping" : {
+          "protocols" : {
             "additionalProperties" : {
-              "type" : "string"
+              "$ref" : "#/components/schemas/Route"
             },
             "type" : "object"
-          },
-          "protocol" : {
-            "type" : "string"
           }
         },
         "type" : "object"
@@ -521,6 +509,15 @@
             },
             "type" : "array"
           },
+          "modelsByProtocol" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "object"
+          },
           "playgroundModels" : {
             "items" : {
               "type" : "string"
@@ -564,12 +561,6 @@
       },
       "Channel" : {
         "properties" : {
-          "addressMode" : {
-            "type" : "string"
-          },
-          "authentication" : {
-            "type" : "string"
-          },
           "definitionId" : {
             "type" : "string"
           },
@@ -577,12 +568,9 @@
             "format" : "int64",
             "type" : "integer"
           },
-          "endpoint" : {
-            "type" : "string"
-          },
-          "modelMapping" : {
+          "protocols" : {
             "additionalProperties" : {
-              "type" : "string"
+              "$ref" : "#/components/schemas/Route"
             },
             "type" : "object"
           }
@@ -601,6 +589,12 @@
           "definitionRevision" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "endpoints" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
           },
           "modelsByProvider" : {
             "additionalProperties" : {
@@ -644,8 +638,15 @@
             "type" : "integer"
           },
           "endpoint" : {
-            "description" : "Required only for a Host-addressed channel. Cannot override a fixed target.",
+            "description" : "Single Host-addressed route only.",
             "type" : "string"
+          },
+          "endpoints" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "description" : "Host-local addresses keyed by protocol. Cannot override a fixed target.",
+            "type" : "object"
           },
           "id" : {
             "type" : "string"
@@ -681,6 +682,12 @@
           "modelMapping" : {
             "additionalProperties" : {
               "type" : "string"
+            },
+            "type" : "object"
+          },
+          "protocols" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/Evidence"
             },
             "type" : "object"
           }
@@ -790,6 +797,15 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "modelsByProtocol" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "object"
           },
           "quota" : {
             "$ref" : "#/components/schemas/QuotaSettings"
@@ -903,6 +919,15 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "modelsByProtocol" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "object"
           },
           "quota" : {
             "$ref" : "#/components/schemas/QuotaSettings"
@@ -1298,6 +1323,13 @@
             "enum" : [ "anthropic_messages", "openai_responses", "seedance" ],
             "type" : "string"
           },
+          "protocols" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/Route"
+            },
+            "description" : "Native routes keyed by protocol. A template may combine both text protocols and Seedance. Each instance selects text or video explicitly.",
+            "type" : "object"
+          },
           "revision" : {
             "format" : "int64",
             "type" : "integer"
@@ -1661,10 +1693,16 @@
             },
             "type" : "object"
           },
-          "multiplier" : {
-            "type" : "string"
+          "modelsByProtocol" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "object"
           },
-          "protocol" : {
+          "multiplier" : {
             "type" : "string"
           },
           "videoDeleteSupported" : {
@@ -1725,6 +1763,26 @@
         },
         "type" : "object"
       },
+      "Evidence" : {
+        "properties" : {
+          "addressMode" : {
+            "type" : "string"
+          },
+          "authentication" : {
+            "type" : "string"
+          },
+          "endpointDigest" : {
+            "type" : "string"
+          },
+          "modelMapping" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
       "Expansion" : {
         "properties" : {
           "added" : {
@@ -1733,6 +1791,15 @@
             },
             "type" : "array",
             "uniqueItems" : true
+          },
+          "addedByProtocol" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "object"
           },
           "confirmation" : {
             "type" : "string"
@@ -1750,6 +1817,18 @@
           "members" : {
             "format" : "int32",
             "type" : "integer"
+          },
+          "reviewHosts" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "upgradeHosts" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2098,6 +2177,15 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "modelsByProtocol" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "object"
           },
           "quota" : {
             "$ref" : "#/components/schemas/QuotaSettings"
@@ -4602,6 +4690,20 @@
         },
         "type" : "object"
       },
+      "Protocol" : {
+        "properties" : {
+          "authentication" : {
+            "type" : "string"
+          },
+          "modelMapping" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
       "QualityThresholdView" : {
         "properties" : {
           "maxScore" : {
@@ -4829,11 +4931,14 @@
             "format" : "int32",
             "type" : "integer"
           },
-          "models" : {
-            "items" : {
-              "type" : "string"
+          "modelsByProtocol" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
             },
-            "type" : "array"
+            "type" : "object"
           },
           "operation" : {
             "type" : "string"
@@ -4884,6 +4989,15 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "modelsByProtocol" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "object"
           },
           "readOnly" : {
             "type" : "string"
@@ -5221,6 +5335,27 @@
         },
         "type" : "object"
       },
+      "Route" : {
+        "properties" : {
+          "addressMode" : {
+            "type" : "string"
+          },
+          "authentication" : {
+            "type" : "string"
+          },
+          "endpoint" : {
+            "format" : "uri",
+            "type" : "string"
+          },
+          "modelMapping" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
       "Session" : {
         "properties" : {
           "csrf" : {
@@ -5393,6 +5528,12 @@
               "type" : "string"
             },
             "type" : "object"
+          },
+          "protocols" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/Protocol"
+            },
+            "type" : "object"
           }
         },
         "type" : "object"
@@ -5425,6 +5566,15 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "modelsByProtocol" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "object"
           },
           "usageType" : {
             "type" : [ "string", "null" ]
@@ -6893,6 +7043,9 @@
       "VerifyInstance" : {
         "properties" : {
           "model" : {
+            "type" : "string"
+          },
+          "protocol" : {
             "type" : "string"
           },
           "revision" : {
@@ -9710,7 +9863,7 @@
     },
     "/api/v1/llm/consumption" : {
       "get" : {
-        "description" : "Messages point prices per million tokens. Video uses /usage/videos/quote. Source currency is informational. Final prices use admission-time terms. Requires chat.use and chat Project.",
+        "description" : "Text protocol prices per million tokens. Video uses /usage/videos/quote. Source currency is informational. Final prices use admission-time terms. Requires chat.use and chat Project.",
         "operationId" : "channels",
         "responses" : {
           "200" : {
@@ -12737,7 +12890,7 @@
     },
     "/api/v1/llm/supply/definitions/channels" : {
       "post" : {
-        "description" : "Independent XA LLM definitions. Requires projects.manage and chat.use for chat.",
+        "description" : "Independent XA LLM definitions. Requires projects.manage and chat.use for chat. Use protocols or a legacy single route. Existing targets and mappings are immutable. To add a protocol, include the current review confirmation. No instance is needed.",
         "operationId" : "defineChannel",
         "requestBody" : {
           "content" : {
@@ -12836,7 +12989,7 @@
         }, {
           "browserSession" : [ ]
         } ],
-        "summary" : "Create or edit API provider",
+        "summary" : "Create or extend a native API channel",
         "tags" : [ "Tasks" ]
       }
     },
@@ -12921,7 +13074,7 @@
         }, {
           "browserSession" : [ ]
         } ],
-        "summary" : "Review new models granted to whole-channel groups and existing keys",
+        "summary" : "Review new protocol/model pairs, affected groups and personal keys, and Host upgrades",
         "tags" : [ "Tasks" ]
       }
     },
@@ -13701,7 +13854,7 @@
         }, {
           "browserSession" : [ ]
         } ],
-        "summary" : "DISABLE, RESIZE a drained instance or ENABLE. The model subset is immutable. Read back uncertain results.",
+        "summary" : "DISABLE, RESIZE or CONFIGURE a drained instance, then ENABLE. Select protocol and model pairs within the adopted route. Read back uncertain results.",
         "tags" : [ "Tasks" ]
       }
     },
@@ -13953,7 +14106,7 @@
         }, {
           "browserSession" : [ ]
         } ],
-        "summary" : "Configure an instance. Strict deployments accept only one operation per revision (capacity, original-target key rotation or quota).",
+        "summary" : "Configure an instance. Select modelsByProtocol on a drained text instance, resize, rotate the original key or configure quota separately.",
         "tags" : [ "Tasks" ]
       }
     },

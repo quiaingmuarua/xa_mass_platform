@@ -180,6 +180,14 @@ archive/expiry proof remains independent.
 
 ## runtime_boundary
 
+[Shared text Workers](../../server_boot_jvm/src/test/java/com/xa/mass/serverboot/SharedTextWorkersTest.java)
+exercise a real managed Host through native Messages and Responses on
+the same authorized Key. Check exact Worker identity, both orders of
+mutual exclusion, cancellation, recovery after upstream failure and mixed
+protocol/model subsets with the eligible instance offline. Observe actual
+upstream requests and charge outcomes. The [100-Worker run](../../xa-llm/acceptance/README.md#shared-text-capacity)
+is an independent capacity experiment. Ordinary PRs run the small case.
+
 [Mixed delivery](../../server_jvm/src/test/java/com/xa/mass/server/integration/BuiltInAdapterRuntimeBoundaryTest.java)
 uses one TARGET and query per workload over real Redis, a local Handler and Java WebSocket Workers.
 Hold all eligible executions concurrently for ordinary RPC and finite results.
@@ -458,6 +466,9 @@ measurement, source trends and A/B comparisons belong exclusively to Nightly
 [Worker Call Performance](#worker_call_performance) rather than Runtime
 Distribution CI.
 
+RuntimeDatabaseTest exercises V24 → V25 with existing Messages, Responses
+and video routes, group references, a pinned Host snapshot and interrupted
+conversion. Keep the authentication and billing checks below.
 The [Forward Upgrade job](../../distribution/server/README.md#forward-upgrade-proof)
 resolves the immutable source tag and checks release ID, commits, ZIP hashes and
 producer attempt. A previous install exercises enabled and revoked identities,
@@ -616,7 +627,13 @@ includes both stages. Neither requires a live model call.
 
 The [Seedance video proof](../../xa-llm/acceptance/README.md#seedance-video)
 uses the official Ark Python SDK against the candidate ZIP and an isolated
-HTTPS supplier. It covers stable Key ownership, exact account qualification,
+HTTPS supplier. Check Ark's three native paths, exclusive authentication
+headers and per-protocol model mappings at the supplier. The same personal
+Key exercises both text protocols on one Worker while its video permission
+is paused. The same template's managed video instances must retain their own
+credentials and task ownership through restart and cancellation. Compare
+the text prices and Usage before and after the independent video operations.
+The fixture covers stable Key ownership, exact account qualification,
 private delivery, status recovery, native batch isolation, cancellation, deletion
 and non-debiting observation mode. The paid fixture covers online group
 permissions, no-charge quotes, idempotent creation, active holds at restart,
@@ -695,13 +712,16 @@ the seven submitted Messages, six origin requests, independent public and
 hidden test verdicts and sealed Redis privacy evidence.
 
 [Codex](../../xa-llm/acceptance/README.md#consumer-repair) shares the candidate and both Hosts.
-With three channels per Host, five seats can be Ready during the held Y call.
+The remote Hosts adopt only the text portion of a three-protocol template.
+Each Host has one X Worker that handles both text protocols and one Messages-only
+Y Worker. Three can be Ready while Y is held. X retains the same Key and
+Worker IDs for Codex. A Responses request on Y must fail before submission.
 The pinned CLI must reject a truncated patch, read a separate checkout,
 borrow another Host to apply the patch, compress its history locally, run
 tests, answer a follow-up in a resumed process and return to its preferred
 Provider. Match the seven Responses requests
 with the actual origin credentials, Workers, Usage, cache counters and independent
-judge. Release consumption requires a separate native Responses receipt from
+judge. Release consumption checks both protocol receipts on one Worker of
 the shipped Host. The scripted origin cannot establish the reasoning quality
 of an external model.
 

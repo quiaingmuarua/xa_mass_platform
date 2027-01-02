@@ -9,7 +9,7 @@ import time
 
 from candidate_host import CandidateHost, digest, stop_process
 from standard_runtime import FIXTURE_MODEL
-from fixture_channels import approve_host, release_session
+from fixture_channels import approve_host, release_session, text_protocols
 
 
 def private_json(path, data):
@@ -78,15 +78,12 @@ def native_origin(args, work, gate, deployment, marker, token, result, *, model=
 
         done = False
 
-        def execute(*, workers=None, provision):
+        def execute(*, workers=None):
             nonlocal done
             if done:
                 raise RuntimeError("Duplicate Java Messages workload")
             if deployment == "repair":
                 private_json(work / "start.json", dict(runId=run_id, workers=workers))
-            wait_signal(process, work, "responses.json", run_id, 180)
-            supply = provision()
-            private_json(work / "routes.json", dict(runId=run_id, **supply))
             wait_signal(process, work, "done.json", run_id, 180)
             done = True
 
@@ -105,31 +102,12 @@ def native_origin(args, work, gate, deployment, marker, token, result, *, model=
         stop_process(process)
 
 
-def responses_supply(api, run, witness, model, login, existing, credentials, workers):
-    """Change only grants, preserving the consumer and all concurrent Host routes."""
-    root = "/api/v1/llm"
-    maker = api.http(run.url, root + "/supply/definitions")["actualModels"][model]["modelProvider"]
-    policy = root + "/consumption/groups"
-    channels = {c: dict(scope="selected", models=[model]) for c in ("responses", existing)}
-    for change in (dict(group=dict(id="responses", name="Responses", description="", revision=0,
-                                   enabled=True, recommended=False, channels=channels, defaults={})),
-                   dict(userId="consumer", groupId="responses")):
-        current = api.http(run.url, policy)
-        body = dict(revision=current["revision"], definitionRevision=current["definitionRevision"], **change)
-        review = api.http(run.url, policy + "/review", body)
-        api.http(run.url, policy, dict(body, confirmation=review["confirmation"]))
-    auth = api.http(run.url, root + "/consumption", key=login)["authorization"]
-    token = api.http(run.url, root + "/keys", dict(name="Responses", assignments={maker: "responses"},
-                     authorization=auth), key=login)["token"]
-    witness.add_credentials({"responsesKey": token})
-    return dict(token=token, credentials=credentials, workers={s: workers[s] for s in credentials})
-
-
 def run_gateway(args, work, result, runtime, create_user):
     work = work.resolve()
     work.mkdir(mode=0o700)
-    markers = {"input": secrets.token_hex(24), "messagesCredential": secrets.token_hex(28), "a3": secrets.token_hex(24)}
-    selected = Namespace(**vars(args), model_targets=[(FIXTURE_MODEL, 1)])
+    markers = {"input": secrets.token_hex(24), "messagesCredential": secrets.token_hex(28)}
+    mapping = {FIXTURE_MODEL: FIXTURE_MODEL}
+    selected = Namespace(**vars(args), model_targets=[(FIXTURE_MODEL, 1)], protocols=text_protocols(mapping))
     result.update(stage="environment", passed=False)
     with ExitStack() as checks:
         with release_session(selected, work, markers, result, runtime, collect_redis_only=True) as env:
@@ -141,32 +119,19 @@ def run_gateway(args, work, result, runtime, create_user):
                 args, work, gate, "independent", markers["input"], markers["messagesCredential"], result,
                 admin=api.key, login=run.login_key, consumer=run.consumer_key, denied=denied, supplier=supplier, invalid="invalid-" + secrets.token_hex(16)))
             host.config.update(hostKey="messages-proof", statusFile="messages-status.json", requireQualifiedChannels=True,
-                    apiProviders=dict(origin=dict(definitionId="metered", definitionRevision=1, addressMode="host",
-                        endpoint=endpoint, authentication="bearer", modelMapping={FIXTURE_MODEL: FIXTURE_MODEL})),
-                    providers=dict(messages=dict(apiProvider="origin", models=[FIXTURE_MODEL], maxParallel=1,
-                                                 apiKeyFile="upstream.key")))
-            root = "/api/v1/llm/supply/definitions"
-            mapping = {FIXTURE_MODEL: "upstream/" + FIXTURE_MODEL}
-            api.http(run.url, root + "/channels", dict(operation="create", revision=api.http(run.url, root)["revision"],
-                    id="responses", displayName="Responses", protocol="openai_responses", authentication="bearer",
-                    addressMode="host", modelMapping=mapping), expected=201)
-            host.config["apiProviders"]["responses"] = dict(definitionId="responses", definitionRevision=1,
-                    addressMode="host", endpoint=endpoint.removesuffix("/messages") + "/responses",
-                    authentication="bearer", modelMapping=mapping)
-            host.config["providers"]["p3"] = dict(apiProvider="responses", models=[FIXTURE_MODEL],
-                                                  maxParallel=1, apiKeyFile="responses.key")
-            host.aliases = {"messages": ("msg",), "p3": ("a3",)}
+                    apiProviders=dict(origin=dict(definitionId="metered", definitionRevision=1,
+                                                  protocols=text_protocols(mapping, endpoint))),
+                    providers=dict(messages=dict(apiProvider="origin", maxParallel=1, apiKeyFile="upstream.key")))
+            host.aliases = {"messages": ("msg",)}
             host.status = host.dir / "messages-status.json"
-            for file, key in (("upstream.key", "messagesCredential"), ("responses.key", "a3")):
-                with os.fdopen(os.open(host.dir / file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as stream:
-                    stream.write(markers[key])
+            with os.fdopen(os.open(host.dir / "upstream.key", os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as stream:
+                stream.write(markers["messagesCredential"])
             approve_host(host, "provider")
             result["stage"] = "running"
             host.start_host()
             try:
-                workers = host.connected(("msg", "a3"))
-                execute(provision=lambda: responses_supply(api, run, witness, FIXTURE_MODEL,
-                        run.login_key, "metered", {"a3": markers["a3"]}, workers))
+                host.connected(("msg",))
+                execute()
             finally:
                 host.stop()
             run.check_businesses()

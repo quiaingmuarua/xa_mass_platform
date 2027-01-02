@@ -125,6 +125,7 @@ function create(preset: NonNullable<Start["preset"]>) {
       <button
         v-for="s in unused"
         :key="s.id"
+        :disabled="!!directory.apiProviders[s.id]?.protocols"
         @click="
           managedHere ? emit('connect', { definition: s.id }) : emit('deploy', s.id)
         "
@@ -132,7 +133,13 @@ function create(preset: NonNullable<Start["preset"]>) {
         <b>{{ s.name }}</b
         ><small
           >{{ s.models.length }} 个型号 ·
-          {{ managedHere ? "添加账号" : "生成配置" }}</small
+          {{
+            directory.apiProviders[s.id]?.protocols
+              ? "多协议 · 请使用管理 API"
+              : managedHere
+                ? "添加账号"
+                : "生成配置"
+          }}</small
         ><ArrowRight />
       </button>
       <button v-for="p in available" :key="p.id" @click="create(p.id)">
@@ -192,8 +199,11 @@ function create(preset: NonNullable<Start["preset"]>) {
           <router-link :to="resourceLink('api-providers', undefined, g.id)"
             >详情</router-link
           >
+          <small v-if="directory.apiProviders[g.id]?.protocols"
+            >多协议 · 通过管理 API 添加账号</small
+          >
           <button
-            v-if="!failed"
+            v-else-if="!failed"
             class="llm-button primary-action"
             :disabled="busy"
             @click="managedHere ? addAccount(g.id) : emit('deploy', g.id)"
@@ -285,7 +295,9 @@ function create(preset: NonNullable<Start["preset"]>) {
                   查看全局调用
                 </button>
                 <button
-                  v-if="r.installed && r.local"
+                  v-if="
+                    r.installed && r.local && !directory.apiProviders[g.id]?.protocols
+                  "
                   class="llm-text"
                   @click="emit('connect', { channel: r.local, predecessor: r.id })"
                 >

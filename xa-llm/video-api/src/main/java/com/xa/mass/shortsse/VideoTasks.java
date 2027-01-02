@@ -1,5 +1,6 @@
 package com.xa.mass.shortsse;
 
+import com.xa.mass.worker.javase.ApiProviderConfig;
 import com.xa.mass.server.assembly.controlplane.RuntimeDatabase;
 import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.server.task.call.TaskRpcStreamService;
@@ -44,11 +45,12 @@ final class VideoTasks implements AutoCloseable {
         var model=scope.catalog().names().get(input.model());
         if (model==null || !scope.directory().actualModels().get(model.modelId()).video())
             throw new Failure(400,"video_model_required");
-        var selection=channel.consumption.new Selection(caller.userId(),scope,model.modelId(),bearer);
+        var selection=channel.consumption.new Selection(caller.userId(),scope,model.modelId(),bearer,
+                ApiProviderConfig.VIDEO);
         var provider=scope.directory().apiProviders().get(selection.channel);
         String raw=input.resolve(model.modelId(),provider,admission);
         var terms=selection.requireActive();
-        var quote=VideoPricing.quote(model.modelId(),provider.modelMapping().get(model.modelId()),input.fields(),terms);
+        var quote=VideoPricing.quote(model.modelId(),provider.videoMapping().get(model.modelId()),input.fields(),terms);
         return new Resolved(model.modelId(),selection,terms,quote,raw);
     }
 

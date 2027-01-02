@@ -9,8 +9,11 @@ import {
 } from "../shared/api";
 import {
   referenceFields,
+  unpackRoutes,
+  protocolModels,
+  routeFields,
+  validSelection,
   validId,
-  validMapping,
   validModel,
   type Declaration
 } from "./summary";
@@ -73,6 +76,7 @@ export function quotaPreset(
 const instance = z.strictObject({
   apiProvider: id,
   usageType: z.enum(["subscription", "self-hosted", "pay-as-you-go"]).nullish(),
+  modelsByProtocol: protocolModels.optional(),
   models: z.array(z.string().refine(validModel)).min(1).max(100),
   maxParallel: z.number().int().min(1).max(15000),
   credentialConfigured: z.boolean(),
@@ -95,6 +99,46 @@ const instance = z.strictObject({
   verifying: z.boolean(),
   quota: quotaSettings.optional()
 });
+const installed = z.strictObject({
+  ...routeFields,
+  addressMode: z.enum(["host", "fixed"]).optional(),
+  endpoint: z.string().regex(/^https?:\/\//)
+});
+const secure = (r: z.infer<typeof installed>) =>
+  r.addressMode === "host" ||
+  (r.endpoint.startsWith("https://") && r.authentication !== "none");
+const reference = z.preprocess(
+  (raw) => unpackRoutes(raw),
+  installed
+    .extend({
+      ...referenceFields,
+      protocols: z
+        .strictObject({
+          anthropic_messages: installed,
+          openai_responses: installed.refine(
+            (r) =>
+              secure(r) &&
+              r.authentication === "bearer" &&
+              r.endpoint.endsWith("/responses")
+          ),
+          seedance: installed.refine(
+            (r) =>
+              r.addressMode !== "host" &&
+              r.authentication === "bearer" &&
+              r.endpoint.startsWith("https://") &&
+              r.endpoint.endsWith("/api/v3/contents/generations/tasks")
+          )
+        })
+        .partial()
+        .refine((routes) => Object.keys(routes).length > 1)
+        .optional()
+    })
+    .refine(
+      (c) =>
+        secure(c) &&
+        (c.addressMode !== "host" || (!!c.definitionId && !!c.definitionRevision))
+    )
+);
 export const managementSchema = z
   .strictObject({
     hostKey: z.string().min(1).max(128),
@@ -111,33 +155,14 @@ export const managementSchema = z
       .optional(),
     revision: z.number().int().nonnegative(),
     capturedAt: z.string(),
-    apiProviders: z.record(
-      id,
-      z
-        .strictObject({
-          ...referenceFields,
-          addressMode: z.literal("host").optional(),
-          endpoint: z.string().regex(/^https?:\/\//),
-          authentication: z.enum(["bearer", "x-api-key", "none"]),
-          modelMapping: z.record(z.string(), z.string()).refine(validMapping)
-        })
-        .refine((c) =>
-          c.addressMode === "host"
-            ? !!c.definitionId && !!c.definitionRevision
-            : c.endpoint.startsWith("https://") && c.authentication !== "none"
-        )
-    ),
+    apiProviders: z.record(id, reference),
     providers: z.record(id, instance)
   })
   .refine((v) =>
     Object.values(v.providers).every(
       (p) =>
         Object.hasOwn(v.apiProviders, p.apiProvider) &&
-        p.credentialConfigured ===
-          (v.apiProviders[p.apiProvider].authentication !== "none") &&
-        p.models.every((m) =>
-          Object.hasOwn(v.apiProviders[p.apiProvider].modelMapping, m)
-        )
+        validSelection(v.apiProviders[p.apiProvider], p)
     )
   );
 const verification = z.strictObject({
@@ -198,6 +223,9 @@ export type EditSupply = {
   predecessor?: string;
   quotaOnly?: boolean;
 };
+function summaryRoute({ authentication, modelMapping }: z.infer<typeof installed>) {
+  return { authentication, modelMapping };
+}
 export function declared(v: Management): Declaration {
   return {
     schemaVersion: Object.values(v.apiProviders).some((c) => c.definitionId) ? 2 : 1,
@@ -211,6 +239,16 @@ export function declared(v: Management): Declaration {
         {
           authentication: c.authentication,
           modelMapping: c.modelMapping,
+          ...(c.protocols
+            ? {
+                protocols: Object.fromEntries(
+                  Object.entries(c.protocols).map(([name, route]) => [
+                    name,
+                    summaryRoute(route)
+                  ])
+                )
+              }
+            : {}),
           definitionId: c.definitionId,
           definitionRevision: c.definitionRevision
         }
@@ -223,6 +261,7 @@ export function declared(v: Management): Declaration {
           apiProvider: p.apiProvider,
           usageType: p.usageType,
           models: p.models,
+          modelsByProtocol: p.modelsByProtocol,
           maxParallel: p.maxParallel,
           credentialConfigured: p.credentialConfigured
         }

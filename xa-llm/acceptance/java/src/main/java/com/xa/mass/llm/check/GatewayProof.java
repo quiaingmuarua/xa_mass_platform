@@ -108,7 +108,9 @@ final class GatewayProof {
                 report.addProperty("platformInferenceDenied", true);
                 require(connected(), "lost_worker");
                 require(!origin.invalid && origin.requests.size() == 9, "upstream_count");
-                responses();
+                var shared = new JsonObject();
+                shared.addProperty("messagesCredential", worker);
+                responses(shared, global);
                 stage("cleanup");
                 Main.write(dir.resolve("done.json"), signal());
                 var seal = await("sealed", 60);
@@ -142,11 +144,12 @@ final class GatewayProof {
                 throw error;
             }
             stage("accounting");
-            task.account(settled(before, 7));
+            var messages = settled(before, 7);
+            task.account(messages);
             stage("instance-cooldown");
             cooldown(seats);
             require(Evidence.baseline(usage(), false) == before + 7, "cooldown_submitted_inference");
-            responses();
+            responses(seats, messages);
             stage("cleanup");
             Main.write(dir.resolve("done.json"), signal());
             var seal = await("sealed", 60);
@@ -158,33 +161,25 @@ final class GatewayProof {
         }
     }
 
-    private void responses() throws Exception {
-        stage("responses-supply");
-        Main.write(dir.resolve("responses.json"), signal());
-        var routes = await("routes", 75);
-        input.add("routes", routes);
-        String token = routes.get("token").getAsString();
+    private void responses(JsonObject workers, JsonArray messages) throws Exception {
+        String token = value("consumer");
         stage("responses-protocol");
         var request = new JsonObject();
         request.addProperty("model", model);
         request.addProperty("stream", true);
         request.addProperty("store", false);
         request.addProperty("input", marker);
-        long baseline = Evidence.baseline(usage(), false);
-        endpoint("/llm/v1/responses", value("consumer"), request.toString(), 403);
-        endpoint("/llm/v1/messages", token,
-                new com.google.gson.Gson().toJson(java.util.Map.of("model", model, "messages", List.of(), "max_tokens", 1)), 403);
-        for (var denied : settled(baseline, 2)) {
-            var row = denied.getAsJsonObject();
-            require(!row.get("submitted").getAsBoolean() && "protocol_mismatch".equals(row.get("reason").getAsString()),
-                    "wrong_protocol_admitted");
+        if (deployment.equals("repair")) {
+            // Y has the same actual model, but only a Messages endpoint.
+            long baseline = Evidence.baseline(usage(), false);
+            endpoint("/llm/v1/responses", value("alternate"), request.toString(), 403);
+            var denied = settled(baseline, 1).get(0).getAsJsonObject();
+            require(!denied.get("submitted").getAsBoolean()
+                    && "protocol_mismatch".equals(denied.get("reason").getAsString()), "wrong_protocol_admitted");
         }
-        var discovered = JsonParser.parseString(endpoint("/llm/v1/models", token, null, 200)).getAsJsonObject();
-        require(discovered.getAsJsonArray("data").isEmpty(), "responses_messages_discovery");
         long before = Evidence.baseline(usage(), false);
-        if (deployment.equals("repair")) task.exercise(routes);
+        if (deployment.equals("repair")) task.exercise();
         else {
-            task.routes(routes);
             // The origin withholds the terminal until the user can read text through HTTPS.
             var post = HttpRequest.newBuilder(URI.create(base + "/v1/responses")).timeout(Duration.ofSeconds(15))
                     .header("Content-Type", "application/json").header("Authorization", "Bearer " + token)
@@ -211,14 +206,18 @@ final class GatewayProof {
         stage("responses-usage");
         var receipt = new JsonObject();
         report.add("responses", receipt);
-        task.verify(settled(before, task.count()), receipt);
+        var responses = settled(before, task.count());
+        task.verify(responses, receipt, workers);
+        Evidence.sharedSupply(messages, responses, deployment.equals("repair") ? "x" : "metered");
+        if (deployment.equals("repair")) receipt.addProperty("protocolIsolation", true);
+        receipt.addProperty("sameKeyAndWorkers", true);
     }
 
     private void cool(String host, boolean stop) throws Exception {
         String path = "/llm/supply/cooldowns";
         var target = new JsonObject();
         target.addProperty("hostKey", host);
-        target.addProperty("providerId", "p3");
+        target.addProperty("providerId", "p1");
         target.addProperty("builtIn", false);
         var current = observe(path + "/observe", target.toString());
         require(current.get("complete").getAsBoolean() && current.get("matched").getAsInt() == 1, "codex_selection");
@@ -334,7 +333,7 @@ final class GatewayProof {
 
     private boolean connected() throws Exception {
         var rows = workers();
-        if (rows.size() != 2) return false;
+        if (rows.size() != 1) return false;
         JsonObject row = null;
         for (var element : rows) {
             var candidate = element.getAsJsonObject();
@@ -345,10 +344,12 @@ final class GatewayProof {
         }
         String manager = "runtime-websocket";
         if (row == null || !manager.equals(row.get("endpointManagerId").getAsString())) return false;
-        var models = row.getAsJsonObject("workerProperties").get("chat.models");
         var expected = new JsonArray();
         expected.add(model);
-        if (models == null || !JsonParser.parseString(models.getAsString()).equals(expected)) return false;
+        for (String property : List.of("chat.models", "chat.messages.models", "chat.responses.models")) {
+            var models = row.getAsJsonObject("workerProperties").get(property);
+            if (models == null || !JsonParser.parseString(models.getAsString()).equals(expected)) return false;
+        }
         var ids = new JsonArray();
         ids.add(worker);
         var state = observe("/runtime-view/endpoint-managers/" + manager + "/workers:network-observe",

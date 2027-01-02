@@ -5,6 +5,7 @@
 ## 1. 唯一契约与代码边界
 
 - **API 真相源**：[openapi.json](../../frontend/public/reference/openapi.json)（完整声明全部 `/api/v1/llm/*` 路径与 DTO Schema）。
+- [渠道与实例](../deployment/README.md#share-a-text-instance)仅在管理 API 维护多协议映射。工作台分协议展示上游型号，旧表单不得覆盖复合模板。Seedance 与文本可处在同一模板，账号按类型分离，关闭视频授权保留文本。个人 Key 每厂商选择一个渠道。模型广场按型号合并可用协议，选择 Key 后以实际渠道为准，Playground 只接受该型号的 Messages 路径。
 - 模型库按型号匹配、官方请求名匹配、缺价和身份冲突筛选。厂商内的唯一官方请求名只用于[价格查找](../README.md#historical-usage-and-standard-value)，保持实际模型和渠道映射不变。
 - **唯一 HTTP 边界**：业务域统一通过 [shared/api.ts](src/shared/api.ts) 的 `useWorkspaceApi()` / `apiTransportKey` 发起请求，禁止在业务组件内新增 `if (demo)` 双轨或直接引用 `preview/`。
 - **架构护栏**：[architecture.test.ts](tests/architecture.test.ts) 强制校验领域依赖方向、无环、类型化 `InjectionKey`、`preview/` 隔离与主控台 `@/` 白名单；[openapi-contract.test.ts](tests/openapi-contract.test.ts) 校验路径、Zod Schema 与 [preview/transport.ts](src/preview/transport.ts) 对齐。

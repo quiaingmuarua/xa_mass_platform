@@ -26,6 +26,22 @@ public final class CatalogMigration {
         if (!ok) throw new IllegalArgumentException(message);
     }
 
+    static SupplyDefinitions.Directory directory(JsonObject root) {
+        // Legacy files have exactly one route. Convert once, before validating the live contract.
+        for (var value : root.getAsJsonObject("apiProviders").entrySet()) {
+            var channel = value.getValue().getAsJsonObject();
+            if (channel.has("protocols")) throw new IllegalArgumentException("Expected a single legacy protocol");
+            var protocol = channel.has("protocol") ? channel.remove("protocol").getAsString() : ApiProviderConfig.MESSAGES;
+            var protocols = new JsonObject();
+            var route = new JsonObject();
+            for (String key : List.of("addressMode","endpoint","authentication","modelMapping"))
+                if (channel.has(key)) route.add(key,channel.remove(key));
+            protocols.add(protocol,route);
+            channel.add("protocols",protocols);
+        }
+        return JSON.fromJson(root, SupplyDefinitions.Directory.class);
+    }
+
     private static SupplyDefinitions.Directory convert(byte[] raw, JsonObject manifest, Map<String, Set<String>> access,
                                                         List<String> review) {
         var root = JSON.fromJson(new String(raw, UTF_8), JsonObject.class);
@@ -82,7 +98,7 @@ public final class CatalogMigration {
         root.addProperty("makersLocked", true);
         if (schema == 1 && !root.has("desktopMappings")) root.add("desktopMappings", new JsonObject());
         root.addProperty("defaultModel", manifest.has("default-model") ? manifest.get("default-model").getAsString() : "");
-        var d = JSON.fromJson(root, SupplyDefinitions.Directory.class);
+        var d = directory(root);
         SupplyDefinitions.Catalog.build(d, ignored -> {});
         return d;
     }
@@ -94,7 +110,7 @@ public final class CatalogMigration {
         group.routes.forEach((maker, route) -> {
             var channel = d.apiProviders().get(route.channel);
             for (String model : route.models) {
-                if (channel == null || !channel.modelMapping().containsKey(model) || !access.containsKey(model)
+                if (channel == null || !channel.modelIds().contains(model) || !access.containsKey(model)
                         || !maker.equals(d.actualModels().get(model).modelProvider())) continue;
                 var allowed = access.get(model);
                 if (allowed == null || allowed.contains(owner))
@@ -124,7 +140,7 @@ public final class CatalogMigration {
                     // A registered exit missing from the old static catalog was unreachable.
                     // Only an explicitly reviewed policy may omit this dormant declaration.
                     require((access.containsKey(model) || manifest.has("policy"))
-                            && channel.modelMapping().containsKey(model)
+                            && channel.modelIds().contains(model)
                             && route.getKey().equals(d.actualModels().get(model).modelProvider()),
                             "Unresolved model or exit in group " + entry.getKey());
                     combined.computeIfAbsent(route.getValue().channel,k -> new TreeSet<>()).add(model);

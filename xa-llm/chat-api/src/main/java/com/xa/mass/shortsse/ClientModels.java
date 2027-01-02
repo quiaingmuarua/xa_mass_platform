@@ -40,6 +40,6 @@ final class ClientModels {
                     ? "channel_required" : "model_not_granted";
         }
         var selected = scope.directory().apiProviders().get(scope.channel(model.modelId()));
-        return selected != null && protocol.equals(selected.protocol()) ? null : "protocol_mismatch";
+        return selected != null && selected.supports(protocol, model.modelId()) ? null : "protocol_mismatch";
     }
 }

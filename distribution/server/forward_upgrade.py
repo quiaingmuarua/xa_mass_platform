@@ -528,8 +528,11 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
                     # V23 retired this flag. The fixture must already grant ordinary access.
                     was_restricted = model.pop("codingOnly", False)
                     assert was_restricted is False
-            for channel in definitions["apiProviders"].values():
-                channel.setdefault("protocol", "anthropic_messages")
+            if previous_contract < 18:
+                for channel in definitions["apiProviders"].values():
+                    protocol = channel.pop("protocol", "anthropic_messages")
+                    channel["protocols"] = {protocol: {name: channel.pop(name) for name in
+                      ("addressMode", "endpoint", "authentication", "modelMapping")}}
         approvals = http("llm/supply/approvals")["approvals"]
         assert customer["agentId"] == "reseller"
         original = read(route + "/credits?requestId=" + debit, tester)
@@ -608,6 +611,12 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
                             """      member-permission-grants-json: '{"mixed":["runtime.view"],"tester":["runtime.view"]}'"""))
     plan = run("--dry-run")
     assert not plan["ready"] and plan["requiredInputs"] == ["acceptance.authorized"]
+    if previous_contract < 18:
+        preview = plan["protocolUpgrade"]
+        assert (preview["legacyConnected"] == len(before["workers"]) == preview["expectedWorkerCount"]
+                and preview["channels"] == preview["protocols"]["anthropic_messages"]
+                and preview["expectedGrantChanges"] == 0
+                and {"messagesModel", "responsesModel"} <= set(preview["dimensions"]))
     assert run(code=3)["code"] == "DECISIONS_REQUIRED" and old_pid == pid()
     assert http("me", login, source="127.0.0.2")["userId"] == "customer"
     interrupted = None
@@ -693,7 +702,7 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
     assert pg.sql("SELECT count(*) FROM llm.usage_calls").strip() == "5"
     assert len((d / "suppliers/responses.log").read_text().splitlines()) == baseline + 2
     check_continuity()
-    assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip() == "17"
+    assert pg.sql("SELECT minimum_runtime_contract FROM platform.deployment").strip() == "18"
     assert pg.sql("SELECT count(*) FROM platform.credit_calendar").strip() == "1"
     if previous_contract < 12:
         assert pg.sql("SELECT count(*) FROM llm.usage_calls WHERE final_output IS NULL").strip() == "3"
@@ -711,9 +720,23 @@ def upgrade(args, stack, d, pg, old, host, admin, config, conf, cli, http, pid):
                 "SELECT baseline FROM platform.credit_accounts WHERE user_id='" + uid + "'").strip()).scaleb(-16)
         print("PASS V18 wallet cutover and unchanged historical balances", flush=True)
     stop_fixture()
-    old_compatibility(previous_contract >= 17)
+    old_compatibility(previous_contract >= 18)
     start_fixture()
     check_continuity()
+    if previous_contract < 18:
+        # The retained release Host really is online and can still serve Messages.
+        # Its approved v1 Workers cannot be promoted to a second endpoint by a template edit.
+        definitions = http("llm/supply/definitions")
+        definition = definitions["apiProviders"]["remote-a"]
+        addition = dict(addressMode="host", authentication="bearer", modelMapping={"flash": "responses-flash"})
+        draft = dict(operation="update", revision=definitions["revision"], id="remote-a",
+                     displayName=definition["displayName"], protocols=dict(definition["protocols"], openai_responses=addition))
+        review = http("llm/supply/definitions/channels/review", data=draft)
+        assert review["upgradeHosts"] == ["remote-a"] and review["addedByProtocol"] == {"openai_responses": ["flash"]}
+        assert review["members"] and review["keys"]
+        http("llm/supply/definitions/channels", data=dict(draft, confirmation=review["confirmation"]),expected=409)
+        assert http("llm/supply/definitions") == definitions
+        print("PASS live legacy Host blocks channel expansion without affecting existing grants", flush=True)
     assert "operator" not in {r["id"] for r in http("roles")}
     for uid, permissions in (("modelonly", ["chat.use"]), ("pending", [])):
         me = http("me", original_keys[uid])

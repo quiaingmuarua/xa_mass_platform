@@ -263,6 +263,27 @@ describe("XA LLM model observations", () => {
     ).toBe(false);
   });
 
+  it("shows explicit route coverage without counting the same Worker twice", () => {
+    const shared = replicaRow("host-a", "one", "1", ["flash", "pro"]);
+    const single = replicaRow("host-a", "two", "1", ["flash"]);
+    Object.assign(shared.workerProperties, {
+      "chat.messages.models": '["flash","pro"]',
+      "chat.responses.models": '["flash"]'
+    });
+    single.workerProperties["chat.messages.models"] = '["flash"]';
+    const group = providerSupply({
+      loading: false,
+      errors: [],
+      sample: { ...sample, workers: [shared, single, shared] }
+    });
+    expect(group.samplesByModel.get("flash")).toBe(2);
+    expect(Object.fromEntries(group.byProtocol.get("flash")!)).toEqual({
+      Messages: 2,
+      Responses: 1
+    });
+    expect(Object.fromEntries(group.byProtocol.get("pro")!)).toEqual({ Messages: 1 });
+  });
+
   it("counts distinct channels once per host-scoped Provider and never by model", () => {
     const group = providerSupply({
       loading: false,

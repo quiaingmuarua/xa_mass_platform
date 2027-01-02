@@ -49,6 +49,8 @@ xa:
             dimensions:
               - {name: model, source: worker, property-key: chat.models, required: true, multi-value: true}
               - {name: apiProvider, source: worker, property-key: llm.qualifiedApiProvider, required: true}
+              - {name: messagesModel, source: worker, property-key: chat.messages.models, required: false, multi-value: true}
+              - {name: responsesModel, source: worker, property-key: chat.responses.models, required: false, multi-value: true}
               - {name: host, source: worker, property-key: llm.hostKey, required: true}
               - {name: provider, source: worker, property-key: llm.providerId, required: true}
         groups:
@@ -56,6 +58,14 @@ xa:
             pools:
               chat-model-target: {}
 ```
+
+The installer fills in both optional collection dimensions for older
+configurations. All six dimensions are used when Host affinity is enabled.
+A template can include Messages, Responses and Seedance together. When
+creating an account on a mixed reference specify `modelsByProtocol` for
+text or for Seedance alone. Use distinct accounts for the two kinds.
+Remote Hosts can install only the text routes. The group video switch
+applies only to generation and leaves granted text access intact.
 
 Check the required Host and provider properties on existing Workers before
 changing pool dimensions. Authorize groups in the workspace.

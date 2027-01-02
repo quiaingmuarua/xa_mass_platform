@@ -58,8 +58,17 @@ const current = computed(() => {
   if (!s || !pair || !Object.hasOwn(s.providers, pair[1])) return;
   const p = s.providers[pair[1]];
   if (!props.call.model || !p.models.includes(props.call.model)) return;
-  const name = p.apiProvider
-    ? s.apiProviders[p.apiProvider].modelMapping[props.call.model]
+  const channel = p.apiProvider && s.apiProviders[p.apiProvider];
+  const protocol =
+    props.call.entrypoint === "responses" ? "openai_responses" : "anthropic_messages";
+  if (
+    channel &&
+    p.modelsByProtocol &&
+    !p.modelsByProtocol[protocol]?.includes(props.call.model)
+  )
+    return;
+  const name = channel
+    ? (channel.protocols?.[protocol] ?? channel).modelMapping[props.call.model]
     : props.call.model;
   return { name, source: origin(s) };
 });

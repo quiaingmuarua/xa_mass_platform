@@ -20,11 +20,45 @@ public final class ApiProviderConfig {
     final String id;
     final String definitionId;
     final Long definitionRevision;
-    final URI endpoint;
-    final String authentication;
-    // Only managed references and reviewed strict Host files support Host-local addressing.
-    final boolean hostAddress;
-    final Map<String, String> modelMapping;
+    public static final String VIDEO = "seedance";
+    public static final String MESSAGES_MODELS = "chat.messages.models";
+    public static final String RESPONSES_MODELS = "chat.responses.models";
+    final Map<String, Route> protocols;
+
+    /** The endpoint is absent only on a global Host-addressed definition. */
+    public record Route(String addressMode, URI endpoint, String authentication, Map<String, String> modelMapping) {
+        public Route {
+            if (!Set.of("fixed", "host").contains(addressMode)) throw invalid("addressMode");
+            modelMapping = Map.copyOf(modelMapping);
+        }
+        public boolean hostAddress() { return "host".equals(addressMode); }
+        boolean sameTarget(Route other) {
+            return other != null && addressMode.equals(other.addressMode) && authentication.equals(other.authentication)
+                    && java.util.Objects.equals(endpoint, other.endpoint)
+                    && (endpoint == null || endpoint.toASCIIString().equals(other.endpoint.toASCIIString()));
+        }
+        @Override public String toString() { return "Route[redacted]"; }
+    }
+
+    static void checkProtocols(Map<String, ?> routes) {
+        if (routes.isEmpty() || !Set.of(MESSAGES, RESPONSES, VIDEO).containsAll(routes.keySet()))
+            throw invalid("protocols");
+    }
+
+    static void checkInstanceScope(Map<String, ?> selection) {
+        checkProtocols(selection);
+        if (selection.containsKey(VIDEO) && selection.size() > 1)
+            throw invalid("modelsByProtocol must select text or video per instance");
+    }
+
+    static String protocolOf(URI endpoint) {
+        return videoEndpoint(endpoint) ? VIDEO : responsesEndpoint(endpoint) ? RESPONSES : MESSAGES;
+    }
+
+    Route single() {
+        if (protocols.size() != 1) throw invalid("specify protocol");
+        return protocols.values().iterator().next();
+    }
 
     public static boolean validId(String value) { return value != null && ID.matcher(value).matches(); }
     public static boolean validUsageType(String value) { return value != null && TYPES.contains(value); }
@@ -36,13 +70,29 @@ public final class ApiProviderConfig {
 
     ApiProviderConfig(String id, URI endpoint, String authentication, Map<String, String> mapping,
                       String definitionId, Long definitionRevision, boolean hostAddress) {
-        this.hostAddress = hostAddress;
-        if (hostAddress && definitionId == null) throw invalid("definition reference");
-        if ((definitionId != null || definitionRevision != null)
+        this(id, Map.of(protocolOf(endpoint), new Route(hostAddress ? "host" : "fixed", endpoint, authentication, mapping)),
+                definitionId, definitionRevision);
+    }
+
+    ApiProviderConfig(String id, Map<String, Route> protocols, String definitionId, Long definitionRevision) {
+        checkProtocols(protocols);
+        if ((definitionId != null || definitionRevision != null || protocols.size() > 1)
                 && (!validId(definitionId) || definitionRevision == null || definitionRevision < 1))
             throw invalid("definition reference");
+        this.id = id;
         this.definitionId = definitionId;
         this.definitionRevision = definitionRevision;
+        this.protocols = Map.copyOf(protocols);
+        this.protocols.forEach(this::validate);
+        review = definitionId == null ? null : ChannelReview.capture(this);
+    }
+
+    private void validate(String protocol, Route route) {
+        URI endpoint = route.endpoint();
+        String authentication = route.authentication();
+        boolean hostAddress = route.hostAddress();
+        if (hostAddress && definitionId == null) throw invalid("definition reference");
+        if (endpoint == null || !protocol.equals(protocolOf(endpoint))) throw invalid("protocol");
         boolean local = "http".equals(endpoint.getScheme()) && "127.0.0.1".equals(endpoint.getHost())
                 && endpoint.getPort() > 0 && localPath(endpoint);
         boolean validTransport = "https".equals(endpoint.getScheme()) || local ||
@@ -56,11 +106,6 @@ public final class ApiProviderConfig {
             throw invalid("use /v1/messages, a linked Bearer /responses channel or a managed fixed HTTPS Seedance task endpoint");
         if (!Set.of("bearer", "x-api-key").contains(authentication)
                 && !(definitionId != null && (local || hostAddress) && "none".equals(authentication))) throw invalid("authentication");
-        this.id = id;
-        this.endpoint = endpoint;
-        this.authentication = authentication;
-        modelMapping = Map.copyOf(mapping);
-        review = definitionId == null ? null : ChannelReview.capture(this);
     }
 
     private static final String VIDEO_TASKS = "/api/v3/contents/generations/tasks";
@@ -76,18 +121,11 @@ public final class ApiProviderConfig {
                 && !path.contains("%") && !path.contains("//");
     }
 
-    String protocol() {
-        return video() ? "seedance" : responsesEndpoint(endpoint) ? RESPONSES : MESSAGES;
-    }
-
     static boolean videoEndpoint(URI endpoint) {
         return "https".equals(endpoint.getScheme()) &&
                 (VIDEO_TASKS.equals(endpoint.getRawPath()) || DOUBAO_TASKS.equals(endpoint.getRawPath()));
     }
 
-    boolean singleVideoLookup() { return DOUBAO_TASKS.equals(endpoint.getRawPath()); }
-
-    boolean video() { return videoEndpoint(endpoint); }
 
     static ApiProviderConfig inline(List<String> models, URI endpoint, String authentication) {
         var mapping = new LinkedHashMap<String, String>();
@@ -107,27 +145,40 @@ public final class ApiProviderConfig {
             String id = text(entry.getKey());
             if (!validId(id) || !(entry.getValue() instanceof Map<?, ?> spec)) throw invalid("apiProviders ID or object");
             try {
-                boolean hostAddress = (managed || Boolean.TRUE.equals(config.get("requireQualifiedChannels"))) && spec.containsKey("addressMode");
-                if (hostAddress) {
-                    fields(spec, "endpoint", "authentication", "modelMapping", "definitionId", "definitionRevision", "addressMode");
-                    if (!"host".equals(spec.get("addressMode"))) throw invalid("addressMode");
-                } else fields(spec, "endpoint", "authentication", "modelMapping", "definitionId", "definitionRevision");
-                var endpoint = endpoint(spec);
-                if (videoEndpoint(endpoint) && !managed) throw invalid("video requires the managed built-in Host");
-                if (hostAddress && !managed && !"https".equals(endpoint.getScheme())
-                        && !("http".equals(endpoint.getScheme()) && "127.0.0.1".equals(endpoint.getHost())
-                        && endpoint.getPort() > 0 && localPath(endpoint)))
-                    throw invalid("file Host address");
                 boolean linked = spec.containsKey("definitionId") || spec.containsKey("definitionRevision");
                 String definition = linked ? text(spec.get("definitionId")) : null;
                 Long revision = spec.get("definitionRevision") instanceof Long n ? n : null;
-                String auth = linked ? text(spec.get("authentication")) : authentication(spec, endpoint);
-                result.put(id, new ApiProviderConfig(id, endpoint, auth, mapping(spec), definition, revision, hostAddress));
+                boolean strict = managed || Boolean.TRUE.equals(config.get("requireQualifiedChannels"));
+                var routes = new LinkedHashMap<String, Route>();
+                if (spec.containsKey("protocols")) {
+                    fields(spec, "definitionId", "definitionRevision", "protocols");
+                    if (!linked || !(spec.get("protocols") instanceof Map<?, ?> entries)) throw invalid("protocols");
+                    entries.forEach((name, value) -> {
+                        if (!(value instanceof Map<?, ?> route)) throw invalid("protocol");
+                        fields(route, "addressMode", "endpoint", "authentication", "modelMapping");
+                        routes.put(text(name), installed(route, true, strict, managed));
+                    });
+                } else {
+                    fields(spec, "addressMode", "endpoint", "authentication", "modelMapping", "definitionId", "definitionRevision");
+                    var route = installed(spec, linked, strict, managed);
+                    routes.put(protocolOf(route.endpoint()), route);
+                }
+                result.put(id, new ApiProviderConfig(id, routes, definition, revision));
             } catch (InvalidSetting error) {
                 throw invalid("apiProviders." + id + " " + error.field);
             }
         }
         return Map.copyOf(result);
+    }
+
+    private static Route installed(Map<?, ?> value, boolean linked, boolean strict, boolean managed) {
+        URI uri = endpoint(value);
+        String mode = value.containsKey("addressMode") ? text(value.get("addressMode")) : "fixed";
+        if (videoEndpoint(uri) && !managed) throw invalid("video requires the managed built-in Host");
+        if (mode.equals("host") && (!strict || !managed && !"https".equals(uri.getScheme())
+                && !("http".equals(uri.getScheme()) && "127.0.0.1".equals(uri.getHost())
+                && uri.getPort() > 0 && localPath(uri)))) throw invalid("file Host address");
+        return new Route(mode, uri, linked ? text(value.get("authentication")) : authentication(value, uri), mapping(value));
     }
 
     static Map<String, String> mapping(Map<?, ?> spec) {

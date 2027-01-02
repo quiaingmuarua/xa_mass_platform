@@ -304,59 +304,160 @@ separately, including after a Task rotation.
 
 ## Responses supply
 
-Use the same [qualified channels](#qualified-channels) as Messages. Register
-the maker and chat model in the model library. Read the current revision
-from `GET /api/v1/llm/supply/definitions`, then submit the channel via
-`POST /api/v1/llm/supply/definitions/channels` with the administrator
-credential. Replace revision 7 with the value just read.
+A single API Provider can expose any nonempty subset of Messages, Responses
+and Seedance. Register
+the chat model and its maker first. Read `GET /api/v1/llm/supply/definitions`,
+then post to `/api/v1/llm/supply/definitions/channels` as a Project manager.
+Substitute the current directory revision and reviewed upstream names.
+The [DeepSeek Responses guide](https://api-docs.deepseek.com/guides/responses_api/)
+describes the native tool and reasoning subset.
 
 ```json
 {
   "operation": "create",
   "revision": 7,
-  "id": "deepseek-responses",
-  "displayName": "DeepSeek Responses",
-  "protocol": "openai_responses",
-  "addressMode": "fixed",
-  "endpoint": "https://api.deepseek.com/responses",
-  "authentication": "bearer",
-  "modelMapping": {"deepseek-flash": "deepseek-flash"}
-}
-```
-
-Use the exact service URL. For OpenAI the endpoint is
-`https://api.openai.com/v1/responses`. For Host-selected addresses omit
-`endpoint` on the global definition and supply the full URL on each local
-reference. Confirm the actual upstream names and capabilities before mixing
-accounts. Separate subscriptions that cannot exchange reasoning history.
-The [DeepSeek compatibility guide](https://api-docs.deepseek.com/guides/responses_api/)
-documents its tool and reasoning subset. The local model profile belongs to
-the client. The gateway never translates a customer's protocol.
-
-Adopt the definition on a managed Host or in the standalone Host file.
-A fixed-address file reference under `apiProviders` looks like this.
-
-```json
-{
-  "deepseek-local": {
-    "definitionId": "deepseek-responses",
-    "definitionRevision": 1,
-    "endpoint": "https://api.deepseek.com/responses",
-    "authentication": "bearer",
-    "modelMapping": {"deepseek-flash": "deepseek-flash"}
+  "id": "deepseek-direct",
+  "displayName": "DeepSeek",
+  "protocols": {
+    "anthropic_messages": {
+      "addressMode": "fixed",
+      "endpoint": "https://api.deepseek.com/anthropic/v1/messages",
+      "authentication": "bearer",
+      "modelMapping": {"deepseek-flash": "deepseek-flash"}
+    },
+    "openai_responses": {
+      "addressMode": "fixed",
+      "endpoint": "https://api.deepseek.com/responses",
+      "authentication": "bearer",
+      "modelMapping": {"deepseek-flash": "deepseek-flash"}
+    }
   }
 }
 ```
 
-Set the instance's `apiProvider` to `deepseek-local` and keep the upstream
-credential in its private file. The Host derives the wire protocol from the
-exact endpoint. The Responses review uses a protocol-bound `v2:` fingerprint.
-Existing Messages approvals keep their `v1:` fingerprints. Approve remote
-supply, grant the channel and intended models to a group, and issue a
-[Codex Key](../README.md#codex-and-responses). No approval or configuration
-operation performs inference. The optional **验证上游** probe costs one real
-request. Review the combined limit if multiple instances share a subscription.
-Check actual selection and verified Usage separately from registration.
+Each protocol has its own mapping. Use the exact endpoint, for example
+`https://api.openai.com/v1/responses` for OpenAI. For `addressMode: host`
+omit that route's global endpoint and install its actual URL on the Host.
+A definition needs no live instances. Keep chat model IDs on the text
+routes and video IDs on Seedance. One group grant, channel multiplier and
+[personal Key](../README.md#codex-and-responses) cover both text protocols
+for each granted model mapped to both. Generating video also requires
+`videoEnabled` on the grant. Turning it off leaves text rights intact. Use separate
+channels where accounts cannot safely exchange reasoning history.
+
+### Share a text instance
+
+On a standalone Host install the reviewed version under `apiProviders`.
+The local channel name can differ from the global ID. For a fixed definition
+copy the complete set of text routes into `protocols`. Omit Seedance from
+standalone files and remote approvals. Set every Host-selected endpoint locally.
+Use one key file and one budget for the whole instance.
+
+```json
+{
+  "apiProviders": {
+    "deepseek-local": {
+      "definitionId": "deepseek-direct",
+      "definitionRevision": 1,
+      "protocols": {
+        "anthropic_messages": {
+          "addressMode": "fixed",
+          "endpoint": "https://api.deepseek.com/anthropic/v1/messages",
+          "authentication": "bearer",
+          "modelMapping": {"deepseek-flash": "deepseek-flash"}
+        },
+        "openai_responses": {
+          "addressMode": "fixed",
+          "endpoint": "https://api.deepseek.com/responses",
+          "authentication": "bearer",
+          "modelMapping": {"deepseek-flash": "deepseek-flash"}
+        }
+      }
+    }
+  },
+  "providers": {
+    "account-01": {
+      "apiProvider": "deepseek-local",
+      "apiKeyFile": "account-01.key",
+      "maxParallel": 100
+    }
+  }
+}
+```
+
+This creates at most 100 Workers across both routes. Omitting
+`modelsByProtocol` at creation selects the adopted mapping. To restrict
+a text instance, specify e.g. `"modelsByProtocol": {"openai_responses":["deepseek-flash"]}`.
+Only listed pairs are eligible. Supply at least one model for every
+selected protocol and at most 100 distinct actual models across them.
+A Host sharing one subscription among separate instances must budget their
+combined concurrency. Check the configured replica count, actual connected
+Workers, Ready inventory and simultaneous upstream requests independently.
+Protocol coverage overlaps. Never add those coverage counts together.
+
+### Mix text and video on one channel
+
+Add a `seedance` entry to the same global `protocols` object after
+registering a video model. For example, a fixed Ark mapping is
+
+```json
+{
+  "addressMode": "fixed",
+  "endpoint": "https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks",
+  "authentication": "bearer",
+  "modelMapping": {"film":"doubao-seedance-2-0-fast-260128"}
+}
+```
+
+Adopt that version once on a [managed built-in Host](#managed-supply).
+On a mixed reference the create request must include `modelsByProtocol`.
+Pass a different account ID, credential and `maxParallel` for each instance.
+
+| Instance | `modelsByProtocol` | Installed Handler |
+| --- | --- | --- |
+| A | `{"anthropic_messages":["deepseek-flash"],"openai_responses":["deepseek-flash"]}` | One text Handler per Worker |
+| B | `{"seedance":["film"]}` | Seedance operations on the original managed account |
+| C | `{"openai_responses":["deepseek-flash"]}` | Only Responses |
+
+An instance cannot enable text and video together or change from one to the
+other. Use a separate account for a new kind. Stop new video creates and
+finish or resolve old tasks before retirement or adoption. Keep the original
+credential available for status and cancellation. See the
+[video recovery contract](../video-api/README.md#execution-and-recovery).
+A remote Host can adopt only the text portion. A video operation consumes
+a Worker during its HTTP exchange and releases it during generation.
+
+### Extend safely
+
+1. Keep each existing channel and Key assignment. The [database upgrade](../../distribution/server/POSTGRESQL.md#shared-text-channels)
+   preserves old targets independently, including channels from the same maker.
+   Existing single-route files and their Messages `v1:` and Responses `v2:`
+   approvals continue to work. Use a new channel to change an existing
+   endpoint, authentication method or model alias.
+2. To add a protocol or mapping, post the complete proposed channel with
+   `operation: update` to `/api/v1/llm/supply/definitions/channels/review`.
+   Inspect `addedByProtocol`, affected groups, members and Keys, `upgradeHosts`
+   and `reviewHosts`. An existing model on a new protocol can expand access
+   even for a selected-model grant. Upgrade online legacy Hosts first.
+   Check offline Host files separately. Submit the same request and
+   `confirmation` to the channel write endpoint. On conflict read and review
+   again. A flat single-route edit cannot replace a multi-protocol channel.
+3. Adopting the global change is a separate decision on each Host. Old
+   adopted versions and instance subsets cannot gain new routes implicitly.
+   For a managed reference use `endpoints` keyed by Host-addressed protocol.
+   Disable and drain affected text instances before changing their scope.
+   Reconfigure `modelsByProtocol` explicitly and enable again. For files,
+   review the exact version and pairs before replacing the installation.
+4. Approve remote multi-protocol references against the `v3:` fingerprint.
+   It binds definition ID and revision, sorted adopted text routes, actual
+   endpoint digests, authentication and full mappings. A single installed
+   text route retains its corresponding `v1:` or `v2:` format. Use the [qualified-channel checks](#qualified-channels).
+   A previous approval cannot authorize a new credential destination. An
+   old connection cannot reacquire permission by re-adding an approval.
+5. On a disabled managed instance choose `protocol` and `model` for an
+   optional verification. Each check can cost one upstream request.
+   For real traffic verify each client's native receipt, Worker ID and
+   Usage. No automatic retry or fallback protocol is available.
 
 ## Qualified channels
 
@@ -419,7 +520,9 @@ Manager Worker does not require a channel.
 
    A one-instance `reviewed.json` example follows. The keys of `providers`
    are **instance IDs**. Include every instance and every existing channel.
-   For shared channels repeat the same complete mapping. Keep this file
+   For shared legacy channels repeat the same complete mapping. This
+   one-way tool is for unbound single-protocol files. Inspect current
+   multi-protocol files with the Host's `--check --channel-review`. Keep this file
    local because it includes the exact destination.
 
    ```json
@@ -1509,15 +1612,24 @@ the reported Group, function and Pool with [runtime.yaml](runtime.yaml).
 | --- | --- |
 | Missing or different TARGET | Enable `chat-model-target` in `groups.chat-workers.pools` and bind `worker.chat.model` to that Pool through its `function-name`. |
 | Incorrect `model` dimension | Under `pools.chat-model-target.dimensions`, set `source: worker`, `property-key: chat.models`, `required: true` and `multi-value: true`. A scalar cannot represent the Host's model array. |
+| Missing protocol scope | For shared channels enable `messagesModel` from `chat.messages.models` and `responsesModel` from `chat.responses.models`. Both must be Worker collections (`required: false`, `multi-value: true`). The standard installer supplies them. |
 | Missing qualified channel | Add the required scalar `apiProvider` from `llm.qualifiedApiProvider` for personal consumption. The Host-local channel label cannot qualify a Worker. |
 | Incomplete affinity | Supply both [Worker scalars](#optional-provider-affinity) or omit both. |
 | Rejected model query | Leave `$order` available for weighted selection. A literal dimension of that name expects a list and conflicts with the application's ordering object. |
 | Rejected refill | Verify that the Group enables the declared Pool and its shared empty-target refill. Check the application's `candidate-count` (1–1,000). |
 
-Other compatible dimensions are allowed in any order. An extra required
+Keep at most six dimensions. Model, qualified channel, the two optional
+protocol collections and both affinity fields use all six. Reconcile custom
+dimensions before upgrading. Other compatible dimensions can appear in any order. An extra required
 attribute such as `region` can exclude every Worker that lacks it. Once Hosts
 register, inspect actual capabilities and verify a model request separately.
 A startup check cannot establish current supply or upstream health.
+
+After a disable, resize and enable cycle, a reconnect can retain a previous
+[Worker hold](../../kernel_pacer_jvm/doc/dispatch/worker-serviceability-scheduling.md).
+A connected socket alone does not prove immediate availability. Check
+scheduling observation and actual receipt IDs independently. The binding
+deadline remains five seconds. Never replay a request with an uncertain outcome.
 
 ### Optional Provider affinity
 

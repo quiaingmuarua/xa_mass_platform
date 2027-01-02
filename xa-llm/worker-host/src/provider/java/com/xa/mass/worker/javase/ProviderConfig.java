@@ -12,7 +12,7 @@ import java.nio.file.Path;
 import java.util.*;
 
 /** Shared upstream settings. The Host owns its separate transport and replica options. */
-record ProviderConfig(int count, URI endpoint, MessagesProvider upstream, QuotaSettings quota) {
+record ProviderConfig(int count, MessagesProvider upstream, QuotaSettings quota) {
     @Override public String toString() { return "ProviderConfig[count=" + count + "]"; }
 
     static final int MAX_REPLICAS = 15_000;
@@ -49,29 +49,54 @@ record ProviderConfig(int count, URI endpoint, MessagesProvider upstream, QuotaS
                                      Map<String, ApiProviderConfig> channels, int allocated, String token) {
         if (!ApiProviderConfig.validId(id)) throw invalid("provider ID");
         validateToken(token);
-        var models = models(p.get("models"));
         ApiProviderConfig channel;
         if (p.containsKey("apiProvider")) {
             if (p.containsKey("endpoint") || p.containsKey("authentication") || p.containsKey("apiKeys"))
                 throw invalid("apiProvider conflicts with inline settings or apiKeys");
             channel = channels.get(text(p.get("apiProvider")));
             if (channel == null) throw invalid("unknown apiProvider");
-            if (channel.definitionId != null && (token == null) != channel.authentication.equals("none"))
-                throw invalid("apiKeyFile does not match the referenced channel authentication");
-            if (!channel.modelMapping.keySet().containsAll(models))
-                throw invalid("models outside apiProviders." + channel.id + ".modelMapping");
         } else {
+            if (p.containsKey("modelsByProtocol")) throw invalid("apiProvider");
             URI endpoint = ApiProviderConfig.endpoint(p);
-            channel = ApiProviderConfig.inline(models, endpoint, ApiProviderConfig.authentication(p, endpoint));
+            channel = ApiProviderConfig.inline(models(p.get("models")), endpoint, ApiProviderConfig.authentication(p, endpoint));
         }
+        var scope = scope(channel, p);
         String usage = p.containsKey("usageType") ? text(p.get("usageType")) : null;
         if (usage != null && !ApiProviderConfig.validUsageType(usage)) throw invalid("usageType");
         if (p.containsKey("apiKeys") && p.containsKey("apiKeyFile")) throw invalid("credential source");
         if (!(p.get("maxParallel") instanceof Long n) || n < 1 || n > MAX_REPLICAS - allocated)
             throw invalid("maxParallel");
         int count = n.intValue();
-        return new ProviderConfig(count, channel.endpoint,
-                new MessagesProvider(models, channel, token, host, id, usage), QuotaSettings.read(p, channel));
+        var upstream = new MessagesProvider(scope, channel, token, host, id, usage);
+        var quota = QuotaSettings.read(p, channel);
+        if (upstream.video() && !"off".equals(quota.mode())) throw invalid("quota.video");
+        return new ProviderConfig(count, upstream, quota);
+    }
+
+    static Map<String,List<String>> scope(ApiProviderConfig channel, Map<?,?> spec) {
+        var scope = new TreeMap<String,List<String>>();
+        if (spec.containsKey("modelsByProtocol")) {
+            if (spec.containsKey("models") || !(spec.get("modelsByProtocol") instanceof Map<?,?> entries)
+                    || entries.isEmpty()) throw invalid("modelsByProtocol");
+            entries.forEach((name, value) -> scope.put(text(name), models(value)));
+        } else if (spec.containsKey("models")) {
+            if (channel.protocols.size() != 1) throw invalid("use modelsByProtocol");
+            scope.put(channel.protocols.keySet().iterator().next(), models(spec.get("models")));
+        } else {
+            channel.protocols.forEach((name, route) ->
+                    scope.put(name, route.modelMapping().keySet().stream().sorted().toList()));
+        }
+        // A template can include both kinds. One instance has exactly one Handler.
+        ApiProviderConfig.checkInstanceScope(scope);
+        var union = new HashSet<String>();
+        scope.forEach((protocol, ids) -> {
+            var route = channel.protocols.get(protocol);
+            if (route == null || ids.isEmpty() || !route.modelMapping().keySet().containsAll(ids))
+                throw invalid("models outside apiProviders." + channel.id + ".modelMapping");
+            union.addAll(ids);
+        });
+        if (union.size() > 100) throw invalid("models");
+        return Map.copyOf(scope);
     }
 
     static List<String> models(Object raw) {
