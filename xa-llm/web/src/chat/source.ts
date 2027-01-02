@@ -32,6 +32,7 @@ export interface ChatCatalog {
   defaultModel: string;
 }
 export interface Diagnostics {
+  settlement?: string;
   workerId?: string;
   provider?: string;
   preferredProvider?: string;

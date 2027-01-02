@@ -4,7 +4,7 @@ import type { GroupStart } from "../consumption/groups";
 import type { Destination } from "../chat/session";
 export function listState() {
   return reactive({
-    models: { query: "", filter: "全部模型", maker: "", list: false },
+    models: { group: "", query: "", filter: "全部模型", maker: "", list: false },
     services: { search: "", expanded: new Map<string, number>() },
     providers: {
       search: "",

@@ -25,7 +25,20 @@ import {
   requestedModels,
   type ConnectionIntent
 } from "./access";
-import { initialChoices, issued, personal, useKeys, type PersonalKey } from "./keys";
+import {
+  groupModelsList,
+  groupOffers,
+  pendingMaker,
+  quoteFor,
+  type ConsumptionGroup,
+  initialChoices,
+  issued as legacyIssued,
+  personal as legacyKey,
+  groupIssued,
+  groupKey,
+  useKeys,
+  type PersonalKey
+} from "./keys";
 
 const session = inject(chatSessionKey)!;
 const emit = defineEmits<{ consumed: [] }>();
@@ -47,8 +60,18 @@ const {
   groupGap,
   defaults,
   authorization,
+  fixed,
+  groups,
+  scope,
+  chosen,
+  visible: enabledGroups,
+  forKey,
+  byIdentity,
+  revision,
   membership: liveGroup
 } = useKeys(props.base);
+const personal = fixed ? groupKey : legacyKey;
+const issued = fixed ? groupIssued : legacyIssued;
 const router = useRouter();
 const journey = useJourney();
 const welcome = !props.intent && router.currentRoute.value.query.welcome === "1";
@@ -74,6 +97,73 @@ const targetMaker = computed(() =>
       ? goal.maker || undefined
       : undefined
 );
+const filter = ref("");
+const listed = computed(() =>
+  keys.value.filter((k) => !filter.value || k.groupIdentity === filter.value)
+);
+const keyGroups = computed(
+  () =>
+    new Map([
+      ...groups.value.map((g) => [g.groupIdentity, g.name] as const),
+      ...keys.value.map((k) => [k.groupIdentity!, k.groupName!] as const)
+    ])
+);
+const candidates = computed(() =>
+  enabledGroups.value.filter(
+    (g) =>
+      (!goal?.group || g.groupIdentity === goal.group) &&
+      (!goal ||
+        requiredModels.value.some(
+          (m) =>
+            groupOffers(g, m.id, requestedProtocol.value, goal.channel) &&
+            !pendingMaker(g, m.id)
+        ))
+  )
+);
+function makersOf(g: ConsumptionGroup) {
+  return [
+    ...new Set(Object.values(g.channels).flatMap((c) => Object.values(c.models)))
+  ].join(" · ");
+}
+function restoreKey(key: PersonalKey) {
+  if (!fixed) return;
+  const group = byIdentity(key.groupIdentity);
+  if (
+    !group?.enabled ||
+    !window.confirm(
+      "恢复「" +
+        key.name +
+        "」在「" +
+        group.name +
+        "」的使用资格？暂停状态和有效期保持不变。\n" +
+        groupModelsList(group)
+          .map(
+            (m) =>
+              m + " · " + quoteFor(group, m).channel + " · " + quoteFor(group, m).label
+          )
+          .join("\n")
+    )
+  )
+    return;
+  void run(async () => {
+    await request(fixed.restore(key.keyId), {
+      revision: key.revision,
+      authorization: authorization.value
+    });
+    await load();
+  });
+}
+function approve(g: ConsumptionGroup, maker: string) {
+  if (!fixed) return;
+  void run(async () => {
+    await request(fixed.confirm, {
+      groupIdentity: g.groupIdentity,
+      maker,
+      revision: revision.value
+    });
+    await load();
+  });
+}
 const needsReview = ref(false);
 const requestedProtocol = computed(() =>
   protocolFor(
@@ -101,6 +191,7 @@ function resume(key?: PersonalKey) {
       path: "/llm/guide",
       query: {
         model: goal.model,
+        group: key?.groupIdentity ?? goal.group,
         maker: goal.maker,
         keyId,
         client: goal.client,
@@ -205,7 +296,7 @@ const conflict = computed(
         Object.hasOwn(k.assignments, targetMaker.value!)
     )
 );
-const expanding = computed(() => !!goal && !!prior.value);
+const expanding = computed(() => !fixed && !!goal && !!prior.value);
 let continuing = false;
 function selectTarget(key?: PersonalKey) {
   const maker = targetMaker.value;
@@ -274,11 +365,13 @@ const valid = computed(
     !!name.value.trim() &&
     !needsReview.value &&
     (keys.value.length < 32 || !!prior.value) &&
-    ((!!prior.value && !goal && !changed.value) ||
-      (!missing.value.length &&
-        reviewRows.value.length > 0 &&
-        reviewRows.value.length <= 100 &&
-        (!goal || coversGoal(selected.value))))
+    (fixed
+      ? !!prior.value || candidates.value.some((g) => g.groupIdentity === scope.value)
+      : (!!prior.value && !goal && !changed.value) ||
+        (!missing.value.length &&
+          reviewRows.value.length > 0 &&
+          reviewRows.value.length <= 100 &&
+          (!goal || coversGoal(selected.value))))
 );
 const models = (maker: string, id: string) =>
   routesByMaker.value.get(maker)?.get(id) ?? [];
@@ -316,31 +409,42 @@ function modelLabel(id: string) {
     ? id
     : displayNames.value[id] || id;
 }
-function videoModel(key: PersonalKey) {
-  return covered(key.effectiveAssignments ?? key.assignments).find((id) =>
-    session.catalog.value?.videoModels?.includes(id)
-  );
-}
 function covered(assignments: Record<string, string>) {
   return Object.entries(assignments).flatMap(([m, id]) => models(m, id));
 }
-function chatModel(key: PersonalKey) {
-  if (key.enabled === false || key.expired) return;
-  const offered = Object.entries(key.effectiveAssignments ?? key.assignments).flatMap(
-    ([maker, id]) => models(maker, id).filter((m) => supports(choices.value[id], m))
+function offered(key: PersonalKey) {
+  const channels = forKey(key);
+  return Object.entries(assigned(key)).flatMap(([maker, id]) =>
+    Object.entries(channels[id]?.models ?? {})
+      .filter(([, m]) => m === maker)
+      .map(([model]) => model)
   );
-  return offered.find((m) => session.catalog.value?.playgroundModels.includes(m));
+}
+function videoModel(key: PersonalKey) {
+  return offered(key).find((m) => session.catalog.value?.videoModels?.includes(m));
+}
+function chatModel(key: PersonalKey) {
+  const channels = forKey(key);
+  return offered(key).find(
+    (m) =>
+      session.catalog.value?.playgroundModels.includes(m) &&
+      Object.values(channels).some((c) => supports(c, m))
+  );
 }
 function configuration(key: PersonalKey) {
-  const routes = assigned(key);
-  const text = Object.entries(routes).flatMap(([maker, id]) =>
-    models(maker, id).filter((m) => !supports(choices.value[id], m, "seedance"))
+  const text = offered(key).filter(
+    (m) => !session.catalog.value?.videoModels?.includes(m)
   );
   const responseOnly = text.length > 0 && !chatModel(key);
   const model = text.length === 1 ? text[0] : text.length ? undefined : videoModel(key);
   return {
     path: "/llm/guide",
-    query: { keyId: key.keyId, model, client: responseOnly ? "codex" : undefined }
+    query: {
+      keyId: key.keyId,
+      group: key.groupIdentity,
+      model,
+      client: responseOnly ? "codex" : undefined
+    }
   };
 }
 function configure(key: PersonalKey) {
@@ -366,6 +470,14 @@ onBeforeUnmount(clear);
 function edit(key?: PersonalKey) {
   needsReview.value = false;
   reviewedVersion = authorization.value;
+  if (fixed)
+    scope.value =
+      key?.groupIdentity ??
+      (filter.value && candidates.value.some((g) => g.groupIdentity === filter.value)
+        ? filter.value
+        : candidates.value.length === 1
+          ? candidates.value[0].groupIdentity
+          : "");
   selected.value = key
     ? { ...key.assignments }
     : initialChoices(choices.value, defaults.value);
@@ -377,6 +489,7 @@ function edit(key?: PersonalKey) {
   error.value = "";
 }
 async function reloadKeys() {
+  if (fixed) return load();
   publishKeys(z.array(personal).parse(await request("/keys")));
 }
 
@@ -458,7 +571,7 @@ function save() {
   const pendingName = name.value.trim();
   const assignments = { ...selected.value };
   const key = prior.value;
-  if (changed.value && key && !expanding.value) {
+  if (!fixed && changed.value && key && !expanding.value) {
     const summary = [
       ...new Set([...Object.keys(assignments), ...Object.keys(key.assignments)])
     ].flatMap((m) => {
@@ -480,7 +593,7 @@ function save() {
       return;
   }
   void run(async () => {
-    const routing = !key || changed.value;
+    const routing = !key || (!fixed && changed.value);
     if (routing) {
       const current = targetMaker.value;
       await Promise.all([load(), goal && session.load(true, true)]);
@@ -557,7 +670,13 @@ function save() {
         return;
       }
     }
-    if (routing) Object.assign(fields, { assignments, authorization: reviewedVersion });
+    if (routing)
+      Object.assign(
+        fields,
+        fixed
+          ? { groupIdentity: scope.value, authorization: reviewedVersion }
+          : { assignments, authorization: reviewedVersion }
+      );
     if (key) {
       const saved = await writeKey(key, "configure", fields, personal.parse);
       if (!saved) return;
@@ -571,9 +690,10 @@ function save() {
       publish(fresh.key);
     }
     editing.value = false;
-    if (routing || "expiresAt" in fields) {
+    if (fixed || routing || "expiresAt" in fields) {
       try {
-        await reloadKeys();
+        if (fixed) await load();
+        else await reloadKeys();
       } catch {
         error.value = "已保存。最新消费或使用资格暂时无法读取，请刷新核对。";
       }
@@ -598,6 +718,7 @@ function lifecycle(key: PersonalKey, reset = false) {
       visible.value = false;
       delivered.value = result.key;
       publish(result.key, key);
+      if (fixed) await load();
     } else {
       const saved = await writeKey(
         key,
@@ -606,6 +727,7 @@ function lifecycle(key: PersonalKey, reset = false) {
         personal.parse
       );
       if (saved) publish(saved, key);
+      if (fixed) await load();
     }
   });
 }
@@ -615,6 +737,28 @@ function refresh() {
 onMounted(() => {
   const returning = props.resumeIssue;
   if (returning) emit("consumed");
+  if (fixed) {
+    void run(async () => {
+      await load();
+      if (welcome) void router.replace({ path: "/llm/keys" });
+      if (
+        (goal && (!welcome || !keys.value.length)) ||
+        (returning && !keys.value.length)
+      ) {
+        if (groupGap.value) return;
+        if (!candidates.value.length) {
+          error.value = "没有适用于此目标的消费组，请核对授权和待确认的渠道。";
+          return;
+        }
+        if (keys.value.length >= 32) {
+          error.value = "已达 32 把 Key 上限，请复用已有 Key 或先撤销不再使用的 Key。";
+          return;
+        }
+        edit();
+      }
+    });
+    return;
+  }
   if (goal) {
     void run(async () => {
       await load();
@@ -703,7 +847,10 @@ function revoke(key: PersonalKey) {
   )
     return;
   void run(async () => {
-    if (await writeKey(key, "revoke", {}, () => true)) removeKey(key);
+    if (await writeKey(key, "revoke", {}, () => true)) {
+      removeKey(key);
+      if (fixed) await load();
+    }
   });
 }
 </script>
@@ -711,12 +858,26 @@ function revoke(key: PersonalKey) {
   <section class="consumer">
     <header>
       <div>
-        <h2>我的消费 Key</h2>
-        <p v-if="!error && !busy">
+        <h2>{{ fixed ? "个人 API Key" : "我的消费 Key" }}</h2>
+        <p v-if="fixed">
+          每把 Key 固定使用一个消费组。更换消费组时，请选择或创建另一把 Key。
+        </p>
+        <p v-else-if="!error && !busy">
           所属分组 · {{ groupTitle }} · {{ groupCount }} 个授权型号。各 Key
           共享平台钱包，可独立设置渠道和限制。
         </p>
       </div>
+      <select
+        v-if="fixed && !goal && !secret && keyGroups.size > 1"
+        v-model="filter"
+        aria-label="筛选消费组"
+        class="group-filter"
+      >
+        <option value="">全部消费组</option>
+        <option v-for="[id, title] in keyGroups" :key="id" :value="id">
+          {{ title }}
+        </option>
+      </select>
       <button :disabled="busy" aria-label="刷新" @click="refresh">
         <Refresh />
       </button>
@@ -724,13 +885,31 @@ function revoke(key: PersonalKey) {
         v-if="!goal && !groupGap && !secret"
         class="primary"
         :disabled="
-          busy || !!secret || !Object.keys(choices).length || keys.length >= 32
+          busy ||
+          !!secret ||
+          (!fixed && !Object.keys(choices).length) ||
+          keys.length >= 32
         "
         @click="edit()"
       >
-        <Plus />创建 Key
+        <Plus />{{ fixed ? "创建 API Key" : "创建 Key" }}
       </button>
     </header>
+    <template v-if="fixed && !secret">
+      <template v-for="g in groups" :key="g.groupIdentity">
+        <section v-for="p in g.enabled ? g.pending : []" :key="p.maker" class="notice">
+          <h3>{{ g.name }} · {{ p.maker }} 待确认新去向</h3>
+          <p>
+            {{ p.from }} → {{ p.to }} · 涉及本人 {{ p.affected }} 把
+            Key。确认前仅暂停本组该厂商，确认后请另开会话。
+          </p>
+          <p v-for="m in p.models" :key="m">{{ m }} · {{ quoteFor(g, m).label }}</p>
+          <button class="primary" :disabled="busy" @click="approve(g, p.maker)">
+            确认新去向
+          </button>
+        </section>
+      </template>
+    </template>
     <p v-if="error && !editing" class="llm-warning" role="alert">{{ error }}</p>
     <p v-if="removedKeyId && !editing && !secret" role="status">
       此 Key 已不可用。<router-link
@@ -743,7 +922,10 @@ function revoke(key: PersonalKey) {
     </button>
     <section v-if="secret" class="one-time" role="status">
       <strong>请立即保存，明文只显示一次</strong>
-      <p>仅用于模型调用和模型发现。妥善保管，遗失后请立即重置密钥。</p>
+      <p v-if="fixed">
+        {{ delivered?.name }} · {{ delivered?.groupName }} · 模拟凭据仅在本页演示使用。
+      </p>
+      <p v-else>仅用于模型调用和模型发现。妥善保管，遗失后请立即重置密钥。</p>
       <div class="delivery">
         <code>{{ visible ? secret : "xllm_••••••••••••••••••••••••••" }}</code>
         <button @click="visible = !visible">
@@ -794,12 +976,18 @@ function revoke(key: PersonalKey) {
       <p v-else>请联系平台管理员分配可用的用户组。获得资格后点击刷新。</p>
     </section>
     <p v-else-if="keys.length >= 32" role="status">
-      已达 32 把 Key 上限，请先核对现有 Key。
+      已达 32 把 Key 上限，暂停和过期的 Key 也占用名额。请先撤销不再使用的 Key。
     </p>
-    <p v-else-if="!busy && !error && !Object.keys(choices).length" class="notice">
+    <p
+      v-else-if="!fixed && !busy && !error && !Object.keys(choices).length"
+      class="notice"
+    >
       当前分组没有可用模型。请联系管理员核对用户组与渠道映射。
     </p>
-    <article v-for="key in goal || secret ? [] : keys" :key="key.keyId">
+    <p v-if="filter && !listed.length && !secret && !goal">
+      当前没有属于此消费组的 API Key。
+    </p>
+    <article v-for="key in goal || secret ? [] : listed" :key="key.keyId">
       <header>
         <div>
           <h3>
@@ -807,11 +995,29 @@ function revoke(key: PersonalKey) {
             <span class="key-state">{{
               statuses(
                 key,
-                !!covered(key.effectiveAssignments ?? key.assignments).length
+                fixed
+                  ? !!Object.keys(key.assignments).length
+                  : !!covered(key.effectiveAssignments ?? key.assignments).length
               )
             }}</span>
           </h3>
+          <p v-if="fixed" class="key-group">
+            {{ key.groupName
+            }}<template v-if="key.groupState === 'active'">
+              · {{ offered(key).length }} 个可用模型 · 组内并发
+              {{ byIdentity(key.groupIdentity)?.active }} /
+              {{ byIdentity(key.groupIdentity)?.userConcurrency }}</template
+            >
+          </p>
         </div>
+        <button
+          v-if="key.groupState === 'restore'"
+          :disabled="busy"
+          class="primary"
+          @click="restoreKey(key)"
+        >
+          确认恢复此 Key
+        </button>
         <router-link :to="{ path: '/llm/usage', query: { key: key.keyId } }"
           >查看消费明细</router-link
         >
@@ -864,7 +1070,17 @@ function revoke(key: PersonalKey) {
       <p v-for="maker in key.unavailable" :key="maker" class="llm-warning">
         {{ makerName(maker) }} 原渠道授权已移除，请编辑 Key 重新选择。
       </p>
-      <div class="destinations">
+      <div v-if="fixed" class="destinations">
+        <span v-for="(_, maker) in key.assignments" :key="maker">{{
+          makerName(maker)
+        }}</span>
+        <router-link
+          v-if="offered(key).length"
+          :to="{ path: '/llm/', query: { keyId: key.keyId } }"
+          >查看模型和价格</router-link
+        >
+      </div>
+      <div v-else class="destinations">
         <span v-for="(id, maker) in key.assignments" :key="maker">
           {{ makerName(maker) }} · {{ channelName(id, maker) }}
           <template v-if="choices[id]">
@@ -895,15 +1111,29 @@ function revoke(key: PersonalKey) {
           {{ key.spend?.reportingZone ?? "—" }}</small
         >
         <div v-for="(id, maker) in key.assignments" :key="maker" class="relation">
-          <strong>{{ makerName(maker) }}</strong
-          ><span>→ {{ channelName(id) }}</span
-          ><span>{{ models(maker, id).join(" · ") || "当前不可用" }}</span>
+          <template v-if="fixed"
+            ><strong>{{ makerName(maker) }}</strong
+            ><span>→ {{ forKey(key)[id]?.displayName }}</span
+            ><span>{{
+              Object.entries(forKey(key)[id]?.models ?? {})
+                .filter(([, v]) => v === maker)
+                .map(([m]) => m)
+                .join(" · ")
+            }}</span></template
+          >
+          <template v-else>
+            <strong>{{ makerName(maker) }}</strong
+            ><span>→ {{ channelName(id) }}</span
+            ><span>{{ models(maker, id).join(" · ") || "当前不可用" }}</span>
+          </template>
         </div>
       </details>
       <footer>
         <button v-if="chatModel(key)" @click="play(key)">进入 Playground</button>
         <router-link
-          v-if="key.enabled !== false && !key.expired"
+          v-if="
+            key.enabled !== false && !key.expired && (!fixed || offered(key).length)
+          "
           :to="configuration(key)"
           class="key-setup"
           >配置客户端</router-link
@@ -913,10 +1143,15 @@ function revoke(key: PersonalKey) {
       </footer>
     </article>
     <p v-if="!keys.length && !busy && !error && !groupGap && !goal">
-      尚未创建个人 Key。<router-link to="/llm/">从模型选择</router-link>，或使用「创建
-      Key」为多个客户端分配渠道。
+      <template v-if="fixed"
+        >选择消费组后即可签发，或者<router-link to="/llm/">先选模型</router-link
+        >。</template
+      ><template v-else
+        >尚未创建个人 Key。<router-link to="/llm/">从模型选择</router-link
+        >，或使用「创建 Key」为多个客户端分配渠道。</template
+      >
     </p>
-    <aside>
+    <aside v-if="!fixed">
       <p>
         扣款含待结算消费。统计起点前的明细不计入额度。每日按报告时区切换，达到上限仅阻止新的付费请求，已开始的调用可能使消费超出上限。
       </p>
@@ -950,13 +1185,13 @@ function revoke(key: PersonalKey) {
         "
         @submit.prevent="save"
       >
-        <small v-if="!goal"
+        <small v-if="!fixed && !goal"
           >当前组 · {{ liveGroup?.name || "未分组" }}。同一账号的所有 Key
           共享积分余额和用户组并发额度。</small
         >
         <div v-if="goal" class="target-summary">
           <strong>{{ focus }} · {{ purpose }}</strong>
-          <small
+          <small v-if="!fixed"
             >当前组 ·
             {{ groupTitle }}。将同时授权所选渠道内该厂商的其他可用型号。</small
           >
@@ -989,7 +1224,7 @@ function revoke(key: PersonalKey) {
             的客户端都会获得新增范围。
           </p>
         </template>
-        <p v-if="conflict && !expanding" class="llm-warning">
+        <p v-if="!fixed && conflict && !expanding" class="llm-warning">
           同厂商已有其他渠道，创建独立 Key 可保留原去向。若需更换，请在个人 Key
           页面编辑原 Key，并核对对其他客户端的影响。
         </p>
@@ -1001,6 +1236,43 @@ function revoke(key: PersonalKey) {
             maxlength="64"
             placeholder="例如 My Coding Key"
         /></label>
+        <section v-if="fixed" class="group-picker">
+          <strong v-if="prior">所属消费组 · {{ prior.groupName }}</strong>
+          <label v-else
+            >消费组<select v-model="scope" aria-label="消费组" :disabled="busy">
+              <option value="" disabled>请选择消费组</option>
+              <option
+                v-for="g in candidates"
+                :key="g.groupIdentity"
+                :value="g.groupIdentity"
+              >
+                {{ g.name }} · {{ groupModelsList(g).length }} 个模型
+              </option>
+            </select></label
+          >
+          <template v-if="chosen">
+            <div>
+              <b>{{ makersOf(chosen) }}</b>
+              <p>
+                每用户并发 {{ chosen.userConcurrency }} ·
+                {{ chosen.chargeCredits ? "钱包扣款" : "仅统计" }} ·
+                {{ multiplierLabel(chosen.multiplier) }}
+              </p>
+            </div>
+            <p v-if="goal?.model">
+              {{ goal.model }} · {{ quoteFor(chosen, goal.model).label }}
+            </p>
+            <details>
+              <summary>查看模型和价格</summary>
+              <p v-for="m in groupModelsList(chosen)" :key="m">
+                <b>{{ m }}</b
+                ><br />{{ quoteFor(chosen, m).channel }} ·
+                {{ quoteFor(chosen, m).label }}
+              </p>
+            </details>
+          </template>
+          <small>创建后无法更换所属消费组，组内授权和价格随管理员配置更新。</small>
+        </section>
         <details
           v-if="!expanding"
           class="guard"
@@ -1067,187 +1339,195 @@ function revoke(key: PersonalKey) {
             仅阻止付费调用。按钱包实际扣款计算，已开始的调用仍会结算，最终消费可能超过上限。
           </p>
         </details>
-        <div v-if="!goal" class="review">
-          <strong>所属分组 · {{ groupTitle }}</strong>
-          <p>
-            用户组授权 {{ groupCount }} 个型号。每个厂商选择一个渠道。{{
-              !destinations.length ? "当前没有可用模型。" : ""
-            }}
-          </p>
-        </div>
-        <section v-if="goal?.model && targetMaker" class="review">
-          <strong
-            >{{ expanding ? "新增" : "本次选择" }} ·
-            {{ makerName(targetMaker) }}</strong
-          >
-          <label
-            v-for="id in targetChannels"
-            :key="id"
-            class="key-choice"
-            :class="{ chosen: selected[targetMaker] === id }"
-          >
-            <input
-              v-if="targetChannels.length > 1"
-              v-model="selected[targetMaker]"
-              type="radio"
-              :disabled="busy"
-              :value="id"
-              :name="targetMaker"
-            />
-            <span
-              >{{ channelName(id, targetMaker) }} ·
-              {{ multiplierLabel(choices[id].multiplier)
-              }}<small>{{
-                models(targetMaker, id).map(modelLabel).join("、")
-              }}</small></span
+        <template v-if="!fixed"
+          ><div v-if="!goal" class="review">
+            <strong>所属分组 · {{ groupTitle }}</strong>
+            <p>
+              用户组授权 {{ groupCount }} 个型号。每个厂商选择一个渠道。{{
+                !destinations.length ? "当前没有可用模型。" : ""
+              }}
+            </p>
+          </div>
+          <section v-if="goal?.model && targetMaker" class="review">
+            <strong
+              >{{ expanding ? "新增" : "本次选择" }} ·
+              {{ makerName(targetMaker) }}</strong
             >
-          </label>
-        </section>
-        <div v-for="[maker, routes] in conflicts" :key="maker" class="key-conflict">
-          <label
-            ><input
-              type="checkbox"
-              :checked="Object.hasOwn(selected, maker)"
-              @change="include(maker, ($event.target as HTMLInputElement).checked)"
-            /><strong>{{ makerName(maker) }}</strong> ·
-            {{ routes.size }} 个可选渠道</label
-          >
-          <template v-if="Object.hasOwn(selected, maker)">
             <label
-              v-for="[id, ids] in routes"
+              v-for="id in targetChannels"
               :key="id"
               class="key-choice"
-              :class="{ chosen: selected[maker] === id }"
+              :class="{ chosen: selected[targetMaker] === id }"
             >
-              <input v-model="selected[maker]" type="radio" :name="maker" :value="id" />
+              <input
+                v-if="targetChannels.length > 1"
+                v-model="selected[targetMaker]"
+                type="radio"
+                :disabled="busy"
+                :value="id"
+                :name="targetMaker"
+              />
               <span
-                ><b
-                  >{{ channelName(id) }} ·
-                  {{ multiplierLabel(choices[id].multiplier) }}</b
-                >
-                <small v-if="defaults[maker] === id"> · 默认</small>
-                <small>{{ ids.map(modelLabel).join("、") }}</small>
-              </span>
+                >{{ channelName(id, targetMaker) }} ·
+                {{ multiplierLabel(choices[id].multiplier)
+                }}<small>{{
+                  models(targetMaker, id).map(modelLabel).join("、")
+                }}</small></span
+              >
             </label>
-          </template>
-        </div>
-        <details
-          v-if="!expanding && singles.length"
-          class="single-routes"
-          :open="!!prior"
-        >
-          <summary>调整厂商范围 · {{ singles.length }} 个厂商只有一个渠道</summary>
-          <label v-for="[maker, routes] in singles" :key="maker" class="key-choice">
-            <input
-              type="checkbox"
-              :checked="Object.hasOwn(selected, maker)"
-              @change="include(maker, ($event.target as HTMLInputElement).checked)"
-            />
-            <span
-              >{{ makerName(maker) }} · {{ channelName([...routes.keys()][0]) }} ·
-              {{ multiplierLabel(choices[[...routes.keys()][0]].multiplier) }}</span
+          </section>
+          <div v-for="[maker, routes] in conflicts" :key="maker" class="key-conflict">
+            <label
+              ><input
+                type="checkbox"
+                :checked="Object.hasOwn(selected, maker)"
+                @change="include(maker, ($event.target as HTMLInputElement).checked)"
+              /><strong>{{ makerName(maker) }}</strong> ·
+              {{ routes.size }} 个可选渠道</label
             >
-          </label>
-        </details>
-        <p v-if="missing.length" class="llm-warning">
-          请为 {{ missing.map(makerName).join("、") }} 选择渠道，或取消勾选。
-        </p>
-        <p v-else-if="!reviewRows.length" class="llm-warning">请至少保留一个厂商。</p>
-        <p v-else-if="reviewRows.length > 100" class="llm-warning">
-          每把 Key 最多选择 100 个厂商。
-        </p>
-        <p v-if="lost.length" class="llm-warning">
-          修改后此 Key 无法使用 {{ lost.map(modelLabel).join("、") }}
-        </p>
-        <details
-          v-if="editing"
-          v-show="reviewRows.length"
-          class="route-review"
-          :open="!expanding"
-        >
-          <summary>
-            <strong>{{ expanding ? "扩展后的完整范围" : "模型及渠道" }}</strong>
-            <span
-              >{{ reviewRows.length }} 个厂商 · {{ destinations.length }} 个渠道 ·
-              {{ covered(selected).length }} 个模型</span
-            >
-          </summary>
-          <div
-            v-for="row in reviewRows"
-            :key="row.maker + '/' + row.channel"
-            class="route-row"
-          >
-            <div class="route-head">
-              <strong>{{ makerName(row.maker) }}</strong>
-              <span
-                >{{ channelName(row.channel, row.maker) }}
-                <template v-if="choices[row.channel]"
-                  >· {{ multiplierLabel(choices[row.channel].multiplier) }}</template
-                ></span
+            <template v-if="Object.hasOwn(selected, maker)">
+              <label
+                v-for="[id, ids] in routes"
+                :key="id"
+                class="key-choice"
+                :class="{ chosen: selected[maker] === id }"
               >
-            </div>
-            <small v-if="!row.ids.length" class="llm-warning">当前不可用</small>
-            <template v-else>
-              <small>
-                <template
-                  v-for="(id, index) in row.ids.slice(0, reviewLimit)"
-                  :key="id"
-                >
-                  {{ index ? " · " : "" }}<span :title="id">{{ modelLabel(id) }}</span>
-                </template>
-              </small>
-              <details v-if="row.ids.length > reviewLimit" class="more-models">
-                <summary>其余 {{ row.ids.length - reviewLimit }} 个模型</summary>
-                <small>{{
-                  row.ids.slice(reviewLimit).map(modelLabel).join(" · ")
-                }}</small>
-              </details>
-              <small v-if="row.text.length < row.ids.length"
-                >视频按实际生成 Token
-                计价。保存后在视频接入指南中核对规格与预留。</small
-              >
-              <details
-                v-if="row.text.length"
-                class="key-prices"
-                @toggle="
-                  openPrices[row.maker] = ($event.target as HTMLDetailsElement).open
-                "
-              >
-                <summary>查看适用价格</summary>
-                <template v-if="openPrices[row.maker]">
-                  <select
-                    :aria-label="makerName(row.maker) + ' 的模型报价'"
-                    :value="quoteId(row.maker, row.text)"
-                    @change="
-                      quoteModels[row.maker] = (
-                        $event.target as HTMLSelectElement
-                      ).value
-                    "
+                <input
+                  v-model="selected[maker]"
+                  type="radio"
+                  :name="maker"
+                  :value="id"
+                />
+                <span
+                  ><b
+                    >{{ channelName(id) }} ·
+                    {{ multiplierLabel(choices[id].multiplier) }}</b
                   >
-                    <option v-for="id in row.text" :key="id" :value="id">
-                      {{ modelLabel(id) }}
-                    </option>
-                  </select>
-                  <PriceTable
-                    :rates="prices[quoteId(row.maker, row.text)]?.rates"
-                    :revision="prices[quoteId(row.maker, row.text)]?.revision"
-                    :multiplier="choices[row.channel].multiplier"
-                  />
-                </template>
-              </details>
+                  <small v-if="defaults[maker] === id"> · 默认</small>
+                  <small>{{ ids.map(modelLabel).join("、") }}</small>
+                </span>
+              </label>
             </template>
           </div>
-          <label v-if="hasModelNames" class="id-toggle">
-            <input v-model="showModelIds" type="checkbox" />显示模型 ID
-          </label>
-        </details>
-        <small v-if="!goal && destinations.length" class="key-note">
-          渠道变更后，请在外部客户端中另开会话。
-        </small>
+          <details
+            v-if="!expanding && singles.length"
+            class="single-routes"
+            :open="!!prior"
+          >
+            <summary>调整厂商范围 · {{ singles.length }} 个厂商只有一个渠道</summary>
+            <label v-for="[maker, routes] in singles" :key="maker" class="key-choice">
+              <input
+                type="checkbox"
+                :checked="Object.hasOwn(selected, maker)"
+                @change="include(maker, ($event.target as HTMLInputElement).checked)"
+              />
+              <span
+                >{{ makerName(maker) }} · {{ channelName([...routes.keys()][0]) }} ·
+                {{ multiplierLabel(choices[[...routes.keys()][0]].multiplier) }}</span
+              >
+            </label>
+          </details>
+          <p v-if="missing.length" class="llm-warning">
+            请为 {{ missing.map(makerName).join("、") }} 选择渠道，或取消勾选。
+          </p>
+          <p v-else-if="!reviewRows.length" class="llm-warning">请至少保留一个厂商。</p>
+          <p v-else-if="reviewRows.length > 100" class="llm-warning">
+            每把 Key 最多选择 100 个厂商。
+          </p>
+          <p v-if="lost.length" class="llm-warning">
+            修改后此 Key 无法使用 {{ lost.map(modelLabel).join("、") }}
+          </p>
+          <details
+            v-if="editing"
+            v-show="reviewRows.length"
+            class="route-review"
+            :open="!expanding"
+          >
+            <summary>
+              <strong>{{ expanding ? "扩展后的完整范围" : "模型及渠道" }}</strong>
+              <span
+                >{{ reviewRows.length }} 个厂商 · {{ destinations.length }} 个渠道 ·
+                {{ covered(selected).length }} 个模型</span
+              >
+            </summary>
+            <div
+              v-for="row in reviewRows"
+              :key="row.maker + '/' + row.channel"
+              class="route-row"
+            >
+              <div class="route-head">
+                <strong>{{ makerName(row.maker) }}</strong>
+                <span
+                  >{{ channelName(row.channel, row.maker) }}
+                  <template v-if="choices[row.channel]"
+                    >· {{ multiplierLabel(choices[row.channel].multiplier) }}</template
+                  ></span
+                >
+              </div>
+              <small v-if="!row.ids.length" class="llm-warning">当前不可用</small>
+              <template v-else>
+                <small>
+                  <template
+                    v-for="(id, index) in row.ids.slice(0, reviewLimit)"
+                    :key="id"
+                  >
+                    {{ index ? " · " : ""
+                    }}<span :title="id">{{ modelLabel(id) }}</span>
+                  </template>
+                </small>
+                <details v-if="row.ids.length > reviewLimit" class="more-models">
+                  <summary>其余 {{ row.ids.length - reviewLimit }} 个模型</summary>
+                  <small>{{
+                    row.ids.slice(reviewLimit).map(modelLabel).join(" · ")
+                  }}</small>
+                </details>
+                <small v-if="row.text.length < row.ids.length"
+                  >视频按实际生成 Token
+                  计价。保存后在视频接入指南中核对规格与预留。</small
+                >
+                <details
+                  v-if="row.text.length"
+                  class="key-prices"
+                  @toggle="
+                    openPrices[row.maker] = ($event.target as HTMLDetailsElement).open
+                  "
+                >
+                  <summary>查看适用价格</summary>
+                  <template v-if="openPrices[row.maker]">
+                    <select
+                      :aria-label="makerName(row.maker) + ' 的模型报价'"
+                      :value="quoteId(row.maker, row.text)"
+                      @change="
+                        quoteModels[row.maker] = (
+                          $event.target as HTMLSelectElement
+                        ).value
+                      "
+                    >
+                      <option v-for="id in row.text" :key="id" :value="id">
+                        {{ modelLabel(id) }}
+                      </option>
+                    </select>
+                    <PriceTable
+                      :rates="prices[quoteId(row.maker, row.text)]?.rates"
+                      :revision="prices[quoteId(row.maker, row.text)]?.revision"
+                      :multiplier="choices[row.channel].multiplier"
+                    />
+                  </template>
+                </details>
+              </template>
+            </div>
+            <label v-if="hasModelNames" class="id-toggle">
+              <input v-model="showModelIds" type="checkbox" />显示模型 ID
+            </label>
+          </details>
+          <small v-if="!goal && destinations.length" class="key-note">
+            渠道变更后，请在外部客户端中另开会话。
+          </small>
+        </template>
       </form>
       <template #footer
         ><p v-if="error" role="alert" class="llm-warning">{{ error }}</p>
-        <p v-else-if="goal && !coversGoal(selected)" role="status">
+        <p v-else-if="!fixed && goal && !coversGoal(selected)" role="status">
           {{
             targetChannels.length > 1
               ? "请先选择本次使用的渠道"
@@ -1270,6 +1550,27 @@ function revoke(key: PersonalKey) {
   </section>
 </template>
 <style scoped>
+.consumer .group-filter {
+  width: auto;
+  max-width: 100%;
+}
+.group-picker {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  background: var(--rv-surface);
+  border: 1px solid var(--rv-border);
+  border-radius: 12px;
+}
+.group-picker summary {
+  cursor: pointer;
+}
+.key-group {
+  font-size: 13px;
+}
+.group-picker b {
+  font-size: 13px;
+}
 .target-summary {
   display: grid;
   gap: 6px;

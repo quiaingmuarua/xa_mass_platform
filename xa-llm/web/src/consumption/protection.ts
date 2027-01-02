@@ -1,3 +1,4 @@
+import { units } from "../shared/pricing";
 import type { PersonalKey } from "./keys";
 export function protection(key?: PersonalKey) {
   return {
@@ -40,17 +41,15 @@ export function protectionChange(
   };
 }
 
-function units(amount: string) {
-  const [whole, decimals = ""] = amount.split(".");
-  return BigInt(whole + decimals.padEnd(16, "0"));
-}
-
 export function statuses(key: PersonalKey, usable: boolean) {
   const { spend } = key;
   const labels = [];
   if (key.enabled === false) labels.push("已暂停");
   if (key.expired) labels.push("已过期");
-  if (!usable) labels.push("待配置");
+  if (key.groupState === "removed") labels.push("已移出消费组");
+  else if (key.groupState === "disabled") labels.push("消费组已停用");
+  else if (key.groupState === "restore") labels.push("待本人恢复");
+  else if (!usable) labels.push(key.groupIdentity ? "待确认去向" : "待配置");
   if (!spend?.available) labels.push("待核对");
   if (key.maxConcurrency && spend && spend.activeCalls >= key.maxConcurrency)
     labels.push("并发已满");

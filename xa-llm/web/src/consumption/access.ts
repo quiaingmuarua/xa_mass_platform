@@ -50,12 +50,19 @@ export type GuideIntent = {
   native?: boolean;
   keyId?: string;
   selectedModels?: string[];
+  group?: string;
   protocol?: "responses" | "messages";
   channel?: string;
 };
 export type ConnectionIntent =
   | GuideIntent
-  | { destination: "playground"; model: string; keyId?: string; channel?: string };
+  | {
+      destination: "playground";
+      model: string;
+      keyId?: string;
+      channel?: string;
+      group?: string;
+    };
 
 export function protocolFor(goal?: ConnectionIntent, video = false): NativeProtocol {
   if (video) return "seedance";
@@ -84,6 +91,7 @@ export function matchingChannels(
 // An extension must be strictly additive, including unavailable or suspended destinations.
 export function canExtend(key: PersonalKey, maker: string, choices: Choices) {
   return (
+    !key.groupIdentity &&
     !!maker &&
     key.enabled !== false &&
     !key.expired &&
@@ -142,7 +150,12 @@ export function channelFor(
     : undefined;
 }
 export function assigned(key: PersonalKey) {
-  if (key.enabled === false || key.expired) return {};
+  if (
+    key.enabled === false ||
+    key.expired ||
+    (key.groupState && key.groupState !== "active")
+  )
+    return {};
   return key.effectiveAssignments ?? key.assignments;
 }
 export function forKey(

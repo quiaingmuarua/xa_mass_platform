@@ -29,7 +29,7 @@ export const multiplierSchema = z
   .regex(/^(?:(?:0|[1-9]\d?)(?:\.\d{1,4})?|100(?:\.0{1,4})?)$/);
 export const standardMultiplier = "1.0000";
 
-function units(s: string, places: number) {
+export function units(s: string, places = 16) {
   const [whole, fraction = ""] = s.split(".");
   return BigInt(whole + fraction.padEnd(places, "0"));
 }
@@ -39,6 +39,15 @@ function decimal(n: bigint, places: number) {
 }
 export function trim(s: string) {
   return s.includes(".") ? s.replace(/0+$/, "").replace(/\.$/, "") : s;
+}
+export function freePrice(rates: Rates | null | undefined, multiplier: string) {
+  return (
+    trim(multiplier) === "0" ||
+    (!!rates &&
+      [rates.input, rates.output, rates.cacheRead, rates.cacheWrite].every(
+        (v) => v != null && trim(v) === "0"
+      ))
+  );
 }
 export function multiplierLabel(value: string) {
   return trim(value) === "0" ? "免费" : trim(value) + " ×";
@@ -55,6 +64,10 @@ export function componentAmount(rate: string | undefined, count?: number | null)
   if (count == null) return;
   if (count === 0) return "0";
   if (rate != null) return decimal(units(rate, 10) * BigInt(count), 16);
+}
+export function availablePoints(balance: string, spent: string) {
+  const remaining = units(balance) - units(spent);
+  return remaining > 0n ? decimal(remaining, 16) : "0";
 }
 export function sumPoints(amounts: string[]) {
   return decimal(

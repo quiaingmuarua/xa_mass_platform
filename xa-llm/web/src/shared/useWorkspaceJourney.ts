@@ -96,7 +96,7 @@ export function useWorkspaceJourney(options: {
       void router.push(pagePaths.chat);
       return;
     }
-    if (c.draft && session.switching(target)) {
+    if (!consumption.fixed && c.draft && session.switching(target)) {
       pending.value = target;
       return;
     }

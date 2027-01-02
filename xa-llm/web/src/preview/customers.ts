@@ -1,3 +1,5 @@
+import { sumPoints } from "../shared/pricing";
+import { estimate } from "./meter";
 import { previewAgents } from "../preview";
 import { customerCsv, WorkspaceApiError } from "../shared/api";
 import type { Call } from "../usage/usage";
@@ -21,16 +23,23 @@ export function agentPreview(demo: Demo, owners: Map<string, string>, monthly = 
       customers: customers.length
     };
     if (!monthly) return entry;
+    const start = new Date().toISOString().slice(0, 7);
     const done = demo.records.value.filter(
-      (c) => c.outcome === "completed" && customers.includes(c.userId)
+      (c) =>
+        c.outcome === "completed" &&
+        customers.includes(c.userId) &&
+        (!demo.fixedGroups || new Date(c.finishedAt).toISOString().startsWith(start))
     );
+    const m = metric(done);
     return {
       ...entry,
       month: {
         freshness: { status: "ready", updatedAt: Date.now() },
         activeCustomers: new Set(done.map((c) => c.userId)).size,
         completed: done.length,
-        valued: 0,
+        valued: m.valued,
+        consumptionPoints: m.consumptionPoints,
+        debitedPoints: m.debitedPoints,
         gap: false
       }
     };
@@ -49,6 +58,15 @@ function metric(rows: Call[]) {
     cacheRead: sum("cacheRead"),
     cacheWrite: sum("cacheCreation")
   };
+  const prices = ok.map(estimate);
+  const count = (key: string) =>
+    prices.filter((c) => c.consumptionPricing === key).length;
+  const values = prices.flatMap((q) =>
+    "consumptionPoints" in q && q.consumptionPoints ? [q.consumptionPoints] : []
+  );
+  const debits = prices.flatMap((q) =>
+    "debitedPoints" in q && q.debitedPoints ? [q.debitedPoints] : []
+  );
   const all = Object.values(amounts).flatMap((v) => v ?? []);
   const failed = rows
     .filter((r) => r.outcome !== "completed")
@@ -66,16 +84,29 @@ function metric(rows: Call[]) {
     completed: ok.length,
     ...amounts,
     tokens: all.length ? all.reduce((a, b) => a + b, 0) : null,
-    valued: 0,
-    free: 0,
-    estimated: 0,
-    unpriced: 0,
-    incomplete: 0,
-    legacy: ok.length,
+    valued: values.length,
+    consumptionPoints: values.length ? sumPoints(values) : undefined,
+    debitedPoints: values.length ? sumPoints(debits) : undefined,
+    free: count("free"),
+    estimated: count("estimated"),
+    unpriced: count("unpriced"),
+    incomplete: count("incomplete"),
+    legacy: count("legacy"),
     failedSamples: failed.length,
     failedTokens: failed.length ? failed.flat().reduce((a, b) => a + b, 0) : null,
     lastCall: rows[0]?.finishedAt
   };
+}
+function customerPricing(row: Call) {
+  const q = estimate(row);
+  return "debitStatus" in q
+    ? {
+        consumptionPricing: q.consumptionPricing,
+        debitStatus: q.debitStatus,
+        consumptionPoints: q.consumptionPoints,
+        debitedPoints: q.debitedPoints
+      }
+    : { consumptionPricing: q.consumptionPricing };
 }
 function outcome(row: Call) {
   return row.outcome === "completed"
@@ -119,7 +150,7 @@ export function customerPreview(
   const names = new Map(roster.map((u) => [u.id, u.name]));
   const now = Date.now(),
     day = 86400000,
-    offset = 28800000;
+    offset = demo.fixedGroups ? 0 : 28800000;
   const today = Math.floor((now + offset) / day) * day - offset;
   const month = new Date(today + offset);
   month.setUTCDate(1);
@@ -152,7 +183,7 @@ export function customerPreview(
             : today + day;
   const window = {
     snapshot: "preview-customers",
-    zone: "Asia/Shanghai",
+    zone: demo.fixedGroups ? "UTC" : "Asia/Shanghai",
     gap: false,
     from,
     to
@@ -164,7 +195,8 @@ export function customerPreview(
       c.finishedAt < to &&
       (!p.has("model") || p.get("model") === c.model) &&
       (!p.has("outcome") || p.get("outcome") === outcome(c)) &&
-      (!p.has("consumptionPricing") || p.get("consumptionPricing") === "legacy")
+      (!p.has("consumptionPricing") ||
+        p.get("consumptionPricing") === estimate(c).consumptionPricing)
   );
   if (path === "/customers/history" && !p.has("user"))
     throw new WorkspaceApiError("customer_required", 400);
@@ -180,7 +212,7 @@ export function customerPreview(
         output: c.tokens.output,
         cacheRead: c.tokens.cacheRead,
         cacheWrite: c.tokens.cacheCreation,
-        consumptionPricing: "legacy",
+        ...customerPricing(c),
         model: c.model
       }))
     };
@@ -188,8 +220,17 @@ export function customerPreview(
   const freshness = { status: analysis ? "exact" : "ready", updatedAt: Date.now() };
   if (path === "/customers/statistics") {
     function point(id: string, rows: Call[], name?: string) {
-      const { requests, completed, tokens } = metric(rows);
-      return { id, requests, completed, tokens, name };
+      const { requests, completed, tokens, consumptionPoints, debitedPoints } =
+        metric(rows);
+      return {
+        id,
+        requests,
+        completed,
+        tokens,
+        consumptionPoints,
+        debitedPoints,
+        name
+      };
     }
     const step =
       period === "15m" ? 60000 : analysis && to - from === day ? 3600000 : day;
@@ -242,7 +283,7 @@ export function customerPreview(
             : true
     );
   if (path === "/customers/export") {
-    // The sample is deliberately unpriced. Avoid inventing a customer amount from current group terms.
+    // Only use amounts from calls carrying their own admission snapshots.
     const csv =
       "\uFEFF客户 ID,请求数,成功调用,Token,实际消费 积分,历史未启用\r\n" +
       rows
@@ -253,7 +294,7 @@ export function customerPreview(
               r.usage.requests,
               r.usage.completed,
               r.usage.tokens,
-              "",
+              r.usage.consumptionPoints ?? "",
               r.usage.legacy
             ].join(",") + "\r\n"
         )

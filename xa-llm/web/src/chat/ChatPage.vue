@@ -20,7 +20,13 @@ import { utf8Bytes } from "./source";
 
 import { useJourney } from "../shared/journey";
 import { decide, explanation, canExtend, supports } from "../consumption/access";
-import { useKeys, playgroundChannel } from "../consumption/keys";
+import {
+  useKeys,
+  playgroundChannel,
+  quoteFor,
+  resolution,
+  groupOffers
+} from "../consumption/keys";
 import PriceTable from "../shared/PriceTable.vue";
 import { multiplierLabel, priceSummary, trim } from "../shared/pricing";
 const props = defineProps<{ mock?: ChatMockControls; base?: string }>();
@@ -28,6 +34,13 @@ const journey = useJourney();
 const {
   keys,
   choices,
+  fixed,
+  scope,
+  chosen,
+  visible: groups,
+  forKey,
+  remember,
+  recall,
   prices,
   error,
   run,
@@ -46,7 +59,24 @@ function toggleHistory() {
 const chat = inject(chatSessionKey)!;
 const { current, conversations, selected, availability, catalog } = chat;
 const modelName = (id: string) => catalog.value?.modelDisplayNames?.[id] || id;
+const activeKey = computed(() =>
+  keys.value.find((k) => k.keyId === current.value?.keyId)
+);
+watch(
+  activeKey,
+  (key) => {
+    if (!fixed) return;
+    scope.value = key?.groupIdentity ?? "";
+    if (key && playgroundChannel(key, forKey(key), current.value.model))
+      remember("playground", key);
+  },
+  { immediate: true }
+);
 const options = computed(() => {
+  if (fixed)
+    return (catalog.value?.playgroundModels ?? []).filter((m) =>
+      groups.value.some((g) => groupOffers(g, m, "anthropic_messages"))
+    );
   const k = keys.value.find((item) => item.keyId === current.value.keyId);
   return (catalog.value?.playgroundModels ?? []).filter(
     (m) => !k || !!playgroundChannel(k, choices.value, m)
@@ -54,7 +84,7 @@ const options = computed(() => {
 });
 const requiresKey = computed(() => !!catalog.value?.consumptionEnabled);
 const available = computed(() =>
-  keys.value.filter((k) => playgroundChannel(k, choices.value, current.value.model))
+  keys.value.filter((k) => playgroundChannel(k, forKey(k), current.value.model))
 );
 const ready = ref(false);
 function refresh() {
@@ -95,6 +125,12 @@ const access = computed(() => {
   if (!requiresKey.value && !c.keyId) return "";
   if (error.value) return error.value;
   if (!ready.value || reading.value) return "正在核对个人 Key…";
+  if (fixed && !c.keyId)
+    return available.value.length
+      ? "选择个人 Key 以确认消费组和价格。"
+      : "请为此模型创建个人 Key。";
+  if (fixed && !available.value.includes(activeKey.value!))
+    return "原 Key 不适用于当前型号，请切换 Key 或到 API Key 页核对授权。";
   const decision = decide(
     { ...catalog.value, consumptionEnabled: true },
     c.model,
@@ -130,7 +166,7 @@ const otherKeys = computed(() =>
               { ...catalog.value, consumptionEnabled: true },
               current.value.model,
               keys.value,
-              choices.value,
+              forKey(k),
               k.keyId
             )
           )
@@ -144,7 +180,9 @@ const channelChanged = computed(
 const canCreate = computed(
   () =>
     catalog.value?.playgroundModels.includes(current.value.model) &&
-    Object.values(choices.value).some((c) => supports(c, current.value.model))
+    (fixed
+      ? options.value.includes(current.value.model)
+      : Object.values(choices.value).some((c) => supports(c, current.value.model)))
 );
 const keyAction = computed(() => {
   const { model, keyId } = current.value;
@@ -160,7 +198,20 @@ function target(model: string, keyId?: string) {
   if (!catalog.value) return { model };
   if (keyId) {
     const k = keys.value.find((item) => item.keyId === keyId);
-    return { model, keyId, channel: k && playgroundChannel(k, choices.value, model) };
+    return { model, keyId, channel: k && playgroundChannel(k, forKey(k), model) };
+  }
+  if (fixed) {
+    const { key } = resolution(
+      groups.value,
+      keys.value,
+      model,
+      "anthropic_messages",
+      undefined,
+      recall("playground")
+    );
+    return key && ready.value
+      ? { model, keyId: key.keyId, channel: playgroundChannel(key, forKey(key), model) }
+      : { model };
   }
   const result = decide(catalog.value, model, keys.value, choices.value);
   return result.state === "ready" && ready.value
@@ -177,6 +228,7 @@ watch(
       !requiresKey.value ||
       c.keyRevoked ||
       c.turns.length ||
+      (fixed && !!c.draft) ||
       c.keyId
     )
       return;
@@ -352,11 +404,18 @@ const selectionLabels: Record<string, string> = {
             <option value="" :disabled="requiresKey">
               {{ requiresKey ? "选择个人 Key" : "普通模拟" }}
             </option>
-            <option v-for="k in keys" :key="k.keyId" :value="k.keyId">
+            <option
+              v-for="k in keys"
+              :key="k.keyId"
+              :value="k.keyId"
+              :disabled="fixed && !available.includes(k)"
+            >
               {{ k.name }} ·
               {{
-                choices[playgroundChannel(k, choices, current.model)!]?.displayName ||
-                "需选择型号"
+                fixed
+                  ? k.groupName + (available.includes(k) ? "" : " · 不适用")
+                  : choices[playgroundChannel(k, choices, current.model)!]
+                      ?.displayName || "需选择型号"
               }}
               ·
               {{ k.keyId.slice(0, 8) }}
@@ -364,7 +423,12 @@ const selectionLabels: Record<string, string> = {
           </select>
         </label>
         <span v-if="!access || current.turns.length" role="status">{{
-          access || (routed ? "渠道 · " + choices[routed]?.displayName : "普通模拟")
+          access ||
+          (fixed
+            ? chosen?.name
+            : routed
+              ? "渠道 · " + choices[routed]?.displayName
+              : "普通模拟")
         }}</span>
         <button
           v-if="channelChanged"
@@ -421,8 +485,12 @@ const selectionLabels: Record<string, string> = {
         class="chat-price"
       >
         <summary>
-          {{ priceSummary(prices[current.model]?.rates, choices[routed].multiplier) }}
-          <template v-if="trim(choices[routed].multiplier) !== '0'">
+          {{
+            fixed && chosen
+              ? quoteFor(chosen, current.model).label
+              : priceSummary(prices[current.model]?.rates, choices[routed].multiplier)
+          }}
+          <template v-if="!fixed && trim(choices[routed].multiplier) !== '0'">
             · {{ multiplierLabel(choices[routed].multiplier) }}
           </template>
           · 按请求准入时定价，实际扣款见使用情况
@@ -490,7 +558,7 @@ const selectionLabels: Record<string, string> = {
             ><p role="status">{{ access }}</p>
             <button
               v-if="canCreate && ready && !channelChanged"
-              class="solid-action"
+              :class="fixed && available.length ? 'llm-text' : 'solid-action'"
               @click="
                 journey.createFor({
                   model: current.model,
@@ -499,8 +567,18 @@ const selectionLabels: Record<string, string> = {
                 })
               "
             >
-              {{ keyAction }}
+              {{ fixed && available.length ? "创建另一把 Key" : keyAction }}
             </button>
+            <div v-if="fixed && available.length" class="play-identities">
+              <button
+                v-for="key in available"
+                :key="key.keyId"
+                class="llm-button"
+                @click="journey.play(target(current.model, key.keyId))"
+              >
+                {{ key.name }} · {{ key.groupName }}
+              </button>
+            </div>
             <details v-if="otherKeys.length && ready">
               <summary>其他 Key 暂不可用 · {{ otherKeys.length }}</summary>
               <p v-for="item in otherKeys" :key="item.key.keyId">
@@ -563,6 +641,9 @@ const selectionLabels: Record<string, string> = {
               <span v-if="turn.trace.firstDataMs !== undefined" class="chat-execution"
                 >首段 {{ turn.trace.firstDataMs }} ms</span
               >
+              <span v-if="turn.trace.settlement" class="chat-execution">{{
+                turn.trace.settlement
+              }}</span>
               <details>
                 <summary>执行详情</summary>
                 <div class="chat-execution diagnostics">
@@ -909,6 +990,12 @@ const selectionLabels: Record<string, string> = {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+}
+.play-identities {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
 }
 .chat-price {
   font-size: 12px;

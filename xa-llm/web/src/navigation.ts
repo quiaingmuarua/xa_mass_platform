@@ -44,6 +44,8 @@ interface Access {
   configure: boolean;
   consumption: boolean;
   groups: boolean;
+  fixed?: boolean;
+  membersTab?: boolean;
   enroll: boolean;
   customers: boolean;
 }
@@ -89,10 +91,26 @@ export function workspaceNavigation(
   }
   add("models", "模型广场", Box);
   add("chat", "Playground", ChatLineRound);
-  if (access.consumption) add("keys", "个人 API Key", Key);
-  add("usage", "使用情况", Histogram);
-  add("guide", "接入指南", Reading);
-
+  if (access.fixed && access.consumption) {
+    group = "开发者";
+    add("keys", "API Key", Key);
+    add("guide", "客户端接入", Reading);
+    group = "消费";
+    const history =
+      Object.keys(route.query).length > 0 && route.query.view !== "overview";
+    add("usage", "消费总览", Histogram, pagePaths.usage, !history);
+    add(
+      "usage",
+      "调用明细",
+      Document,
+      { path: pagePaths.usage, query: { view: "history" } },
+      history
+    );
+  } else {
+    if (access.consumption) add("keys", "个人 API Key", Key);
+    add("usage", "使用情况", Histogram);
+    add("guide", "接入指南", Reading);
+  }
   group = "服务管理";
   if (access.configure)
     add(
@@ -104,13 +122,29 @@ export function workspaceNavigation(
     );
   if (access.groups) {
     const members = access.enroll && route.name === "members";
-    add(
-      members ? "members" : "providers",
-      "用户与授权",
-      FolderOpened,
-      resourceLink("model-groups"),
-      members || tab === "model-groups"
-    );
+    if (access.fixed) {
+      add(
+        "providers",
+        "消费组",
+        FolderOpened,
+        resourceLink("model-groups"),
+        !access.membersTab && tab === "model-groups"
+      );
+      add(
+        members ? "members" : "providers",
+        "成员授权",
+        User,
+        resourceLink("consumer-grants"),
+        members || !!access.membersTab
+      );
+    } else
+      add(
+        members ? "members" : "providers",
+        "用户与授权",
+        FolderOpened,
+        resourceLink("model-groups"),
+        members || tab === "model-groups"
+      );
   } else if (access.enroll) add("members", "成员管理", User);
 
   if (access.customers) {

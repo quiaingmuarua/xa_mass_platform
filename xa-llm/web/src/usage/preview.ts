@@ -81,7 +81,8 @@ export function previewUsage(
   models: string[],
   records?: Call[],
   user = admin ? "1000" : "alice",
-  observe = admin
+  observe = admin,
+  allHistory = false
 ): UsageResult {
   const preview = new URLSearchParams(location.search).get("usage");
   if (preview === "off") return { enabled: false };
@@ -145,7 +146,10 @@ export function previewUsage(
       latestAt: scopeRows[0]?.finishedAt
     },
     users: view === "users" ? users : [],
-    recent: view === "recent" ? list.slice(from, from + pageSize).map(visible) : [],
+    recent:
+      view === "recent"
+        ? (allHistory ? list : list.slice(from, from + pageSize)).map(visible)
+        : [],
     nextCursor:
       view === "recent" && from + pageSize < list.length
         ? String(from + pageSize)

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch, onBeforeUnmount } from "vue";
+import { chatSessionKey } from "../chat/session";
+import { inject, computed, ref, watch, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useJourney } from "../shared/journey";
 import CopyValue from "../shared/CopyValue.vue";
-import { eligible, useKeys } from "../consumption/keys";
+import { eligible, useKeys, resolution as resolveKey } from "../consumption/keys";
 import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
 import { quoteSchema, type VideoQuote } from "../usage/video";
 import type { ChatCatalog } from "../chat/source";
@@ -12,19 +13,57 @@ const props = defineProps<{ catalog: ChatCatalog; base: string; model: string }>
 const route = useRoute(),
   router = useRouter(),
   journey = useJourney();
-const { keys, choices, error, busy, load, run } = useKeys(props.base);
+const {
+  keys,
+  choices,
+  fixed,
+  scope,
+  visible: groups,
+  recall,
+  remember,
+  forKey,
+  error,
+  busy,
+  load,
+  run
+} = useKeys(props.base);
 const url = computed(() => props.base.replace(/\/$/, "") + "/ark/v3");
+const group = computed(() => String(route.query.group || ""));
+const selection = computed(() =>
+  resolveKey(
+    groups.value,
+    keys.value,
+    props.model,
+    "seedance",
+    group.value,
+    String(route.query.keyId || recall("seedance", group.value) || "")
+  )
+);
 const ready = computed(() =>
-  keys.value.filter((k) => eligible(k, choices.value, props.model))
+  fixed
+    ? selection.value.matches
+    : keys.value.filter((k) => eligible(k, choices.value, props.model))
 );
 const selected = computed(() =>
-  route.query.keyId
-    ? ready.value.find((k) => k.keyId === route.query.keyId)
-    : ready.value[0]
+  fixed
+    ? selection.value.key
+    : route.query.keyId
+      ? ready.value.find((k) => k.keyId === route.query.keyId)
+      : ready.value[0]
+);
+watch(
+  selected,
+  (key) => {
+    if (fixed && key) {
+      scope.value = key.groupIdentity!;
+      remember("seedance", key);
+    }
+  },
+  { immediate: true }
 );
 const provider = computed(() => {
   const account = selected.value;
-  const id = account && eligible(account, choices.value, props.model);
+  const id = account && eligible(account, forKey(account), props.model);
   return id ? choices.value[id] : undefined;
 });
 const canDraft = computed(() =>
@@ -44,8 +83,12 @@ const quote = ref<VideoQuote>(),
   quoteError = ref(""),
   quoting = ref(false);
 let request: AbortController | undefined;
+const wallet = inject(chatSessionKey, null),
+  holding = ref(false);
 function clearQuote() {
   request?.abort();
+  if (holding.value && wallet) wallet.creditEpoch.value++;
+  holding.value = false;
   quoting.value = false;
   quote.value = undefined;
   quoteError.value = "";
@@ -55,8 +98,9 @@ watch(
   clearQuote
 );
 onBeforeUnmount(clearQuote);
-async function estimate() {
+async function estimate(hold = false) {
   if (!selected.value || quoting.value) return;
+  const version = quote.value?.version;
   clearQuote();
   const controller = (request = new AbortController());
   quoting.value = true;
@@ -64,9 +108,10 @@ async function estimate() {
     const data = await api.request(
       props.base,
       controller.signal,
-      "/usage/videos/quote",
+      hold && fixed ? fixed.reserve : "/usage/videos/quote",
       {
         model: props.model,
+        ...(hold ? { version } : {}),
         resolution: draftExample.value ? "480p" : resolution.value,
         ratio: ratio.value,
         duration: duration.value,
@@ -84,7 +129,11 @@ async function estimate() {
       undefined,
       selected.value.keyId
     );
-    if (!controller.signal.aborted) quote.value = quoteSchema.parse(data);
+    if (!controller.signal.aborted) {
+      quote.value = quoteSchema.parse(data);
+      holding.value = hold;
+      if (hold && wallet) wallet.creditEpoch.value++;
+    }
   } catch (e) {
     if (!controller.signal.aborted)
       quoteError.value =
@@ -180,7 +229,11 @@ function changeModel(event: Event) {
 }
 function changeKey(event: Event) {
   void router.replace({
-    query: { model: props.model, keyId: (event.target as HTMLSelectElement).value }
+    query: {
+      model: props.model,
+      group: group.value || undefined,
+      keyId: (event.target as HTMLSelectElement).value
+    }
   });
 }
 </script>
@@ -208,7 +261,8 @@ function changeKey(event: Event) {
         >个人 Key<select :value="selected?.keyId ?? ''" @change="changeKey">
           <option v-if="!selected" value="" disabled>请重新选择</option>
           <option v-for="key in ready" :key="key.keyId" :value="key.keyId">
-            {{ key.name }} · {{ key.keyId.slice(0, 8) }}
+            {{ key.groupName ? key.groupName + " · " : "" }}{{ key.name }} ·
+            {{ key.keyId.slice(0, 8) }}
           </option>
         </select></label
       >
@@ -225,7 +279,14 @@ function changeKey(event: Event) {
         v-if="catalog.videoEnabled"
         class="llm-button"
         :disabled="busy || !!error"
-        @click="journey.createFor({ destination: 'guide', model, client: 'http' })"
+        @click="
+          journey.createFor({
+            destination: 'guide',
+            model,
+            group: group || undefined,
+            client: 'http'
+          })
+        "
       >
         创建个人 Key
       </button>
@@ -271,7 +332,12 @@ function changeKey(event: Event) {
           </select></label
         >
         <label><input v-model="reference" type="checkbox" />含参考视频</label>
-        <button type="button" class="llm-button" :disabled="quoting" @click="estimate">
+        <button
+          type="button"
+          class="llm-button"
+          :disabled="quoting || holding"
+          @click="estimate()"
+        >
           查询预留
         </button>
       </div>
@@ -280,7 +346,11 @@ function changeKey(event: Event) {
       >
       <p v-if="quoteError" role="alert">{{ quoteError }}</p>
       <p v-if="quote" role="status">
-        <strong>预计占用 {{ quote.reservedPoints }} 积分</strong> ·
+        <strong
+          >{{ holding ? "模拟预留" : "预计占用" }}
+          {{ quote.reservedPoints }} 积分</strong
+        >
+        ·
         {{ quote.mode === "paid" ? "付费" : quote.mode === "free" ? "免费" : "仅统计" }}
         <template v-if="quote.estimatedTokens != null">
           · 预估 {{ quote.estimatedTokens.toLocaleString() }} Token · 每百万
@@ -294,6 +364,17 @@ function changeKey(event: Event) {
         </template>
         <span v-else> · 缺少标准价</span>
       </p>
+      <div v-if="fixed && quote?.mode === 'paid'" class="settings">
+        <button v-if="holding" class="llm-button" @click="clearQuote">
+          释放模拟预留
+        </button>
+        <button v-else class="llm-button" :disabled="quoting" @click="estimate(true)">
+          模拟预留积分
+        </button>
+        <small
+          >只临时占用模拟钱包余额。切换参数或离开页面会释放预留，不创建任务。</small
+        >
+      </div>
     </details>
     <p v-if="provider?.videoDeleteSupported === false" class="llm-hint">
       当前渠道暂不支持取消或删除。提交前请核对参数，提交后可用原 Key

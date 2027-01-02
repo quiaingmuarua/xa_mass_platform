@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { consumptionGroupsKey } from "./context";
+import { computed, inject } from "vue";
 import {
   captions,
   componentAmount,
@@ -18,6 +19,7 @@ const props = defineProps<{
   revision?: number;
   historical?: boolean;
 }>();
+const fixed = inject(consumptionGroupsKey, false);
 const rows = computed(() =>
   (Object.keys(captions) as Category[]).map((id) => {
     const standard = props.rates?.[id];
@@ -51,7 +53,7 @@ const date = computed(() =>
           <tr>
             <th scope="col">类型</th>
             <th v-if="tokens" scope="col">Token</th>
-            <th scope="col">标准单价（按价卡原值）</th>
+            <th scope="col">{{ fixed ? "渠道基价" : "标准单价（按价卡原值）" }}</th>
             <th scope="col">{{ historical ? "消费单价" : "适用单价" }}</th>
             <th v-if="tokens" scope="col">消费金额</th>
           </tr>

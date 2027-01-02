@@ -11,19 +11,24 @@ import { eligible, useKeys, type KeySeed } from "./keys";
 const props = defineProps<{ base: string; directory: Directory; service: KeySeed }>();
 const emit = defineEmits<{ close: [] }>();
 const journey = useJourney();
-const { busy, error, keys, choices, request, load, run } = useKeys(props.base);
+const { busy, error, keys, choices, fixed, visible, forKey, request, load, run } =
+  useKeys(props.base);
 const groups = ref<ModelGroup[]>([]);
 const team = ref(false);
 const group = ref("");
 const model = ref("");
 const available = computed(() =>
   props.service.models.filter((id) =>
-    Object.hasOwn(choices.value[props.service.channel]?.models ?? {}, id)
+    fixed
+      ? visible.value.some((g) =>
+          Object.hasOwn(g.channels[props.service.channel]?.models ?? {}, id)
+        )
+      : Object.hasOwn(choices.value[props.service.channel]?.models ?? {}, id)
   )
 );
 const matches = computed(() =>
   keys.value.filter(
-    (k) => eligible(k, choices.value, model.value) === props.service.channel
+    (k) => eligible(k, forKey(k), model.value) === props.service.channel
   )
 );
 const target = computed(() => model.value || props.service.models[0]);
@@ -157,11 +162,11 @@ function open(action: "self" | "create" | "extend" | "grant", id?: string) {
       </label>
       <template v-if="available.includes(model)">
         <div v-for="k in matches" :key="k.keyId" class="detail-actions">
-          <b>{{ k.name }}</b>
+          <b>{{ k.groupName ? k.groupName + " · " : "" }}{{ k.name }}</b>
           <button
             v-if="
               directory.actualModels[model]?.kind !== 'video' &&
-              supports(choices[service.channel], model)
+              supports(forKey(k)[service.channel], model)
             "
             class="solid-action"
             @click="journey.play({ model, keyId: k.keyId, channel: service.channel })"
@@ -169,7 +174,7 @@ function open(action: "self" | "create" | "extend" | "grant", id?: string) {
             开始对话
           </button>
           <router-link
-            v-if="supports(choices[service.channel], model, 'openai_responses')"
+            v-if="supports(forKey(k)[service.channel], model, 'openai_responses')"
             :to="{
               path: '/llm/guide',
               query: {
@@ -183,7 +188,7 @@ function open(action: "self" | "create" | "extend" | "grant", id?: string) {
           >
           <router-link
             v-if="
-              supports(choices[service.channel], model) ||
+              supports(forKey(k)[service.channel], model) ||
               directory.actualModels[model]?.kind === 'video'
             "
             :to="{
@@ -203,7 +208,10 @@ function open(action: "self" | "create" | "extend" | "grant", id?: string) {
         </button>
       </template>
       <template v-else-if="journey.openGroups">
-        <p>
+        <p v-if="fixed">
+          加入提供此服务的消费组即可签发 Key。已有消费组和 Key 保持不变。
+        </p>
+        <p v-else>
           你还没有此服务的使用权限。加入新分组会替换原分组，保存前可核对已有 Key
           的变化。
         </p>

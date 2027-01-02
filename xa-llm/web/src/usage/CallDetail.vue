@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { consumptionGroupsKey } from "../shared/context";
 import { siteTime } from "@/report-calendar";
 import { meteringReasons, settlementReasons } from "./diagnostics";
 import { accessReasons } from "../shared/api";
@@ -37,6 +38,7 @@ const names = {
   upstreamRequestModel: "上游请求模型",
   upstreamModel: "上游返回模型"
 } as const;
+const fixed = inject(consumptionGroupsKey, false);
 const props = defineProps<{
   call: Call;
   line?: Line;
@@ -249,7 +251,7 @@ const reasons: Record<string, string> = {
               {{ line.postingDay || "历史记账日未知" }}
             </dd>
           </template>
-          <dt>官方标准参考价值</dt>
+          <dt>{{ fixed ? "渠道基价对应价值" : "官方标准参考价值" }}</dt>
           <dd>
             {{ points(line.valuePoints, true) }} · {{ pricingLabels[line.pricing] }}
             <small v-if="line.originalValue != null">
@@ -278,7 +280,7 @@ const reasons: Record<string, string> = {
             <dt>计价缺口</dt>
             <dd>{{ meteringReasons[line.pricingReason] ?? line.pricingReason }}</dd>
           </template>
-          <dt>消费用户组</dt>
+          <dt>{{ fixed ? "消费组" : "消费用户组" }}</dt>
           <dd>
             {{
               line.groupName ||
@@ -288,7 +290,7 @@ const reasons: Record<string, string> = {
                   ? "本次未形成计价快照"
                   : "未确定分组")
             }}
-            <small v-if="global && line.groupIdentity"
+            <small v-if="(global || fixed) && line.groupIdentity"
               >{{ line.groupId }} · {{ line.groupIdentity.slice(0, 8) }}</small
             >
           </dd>

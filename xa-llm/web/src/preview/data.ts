@@ -10,6 +10,14 @@ import {
 } from "../supply/managed";
 import { type ModelScope, protocolModels, routeEntries } from "../shared/protocols";
 import { makers, presets } from "../supply/references";
+import {
+  createMeter,
+  checkFixedWrite,
+  sampleTokens,
+  type Simulation,
+  estimate,
+  type PreviewCall
+} from "./meter";
 import { createGroupAccess } from "./groups";
 import { supports } from "../consumption/access";
 import type { PersonalKey } from "../consumption/keys";
@@ -28,7 +36,6 @@ import { previewPrice, previewReference, seedProfiles } from "./library";
 import { mergeFacts } from "../reference/profile";
 import { referenceModel } from "../reference/pricing";
 import type { Reference } from "../reference/catalog";
-import type { PreviewCall } from "./usageHistory";
 import { createChatMock } from "../chat/mock";
 import type { ChatSource } from "../chat/source";
 import { sampleCalls } from "../usage/preview";
@@ -134,7 +141,13 @@ const officialTargets = {
   "https://api.deepseek.com/anthropic/v1/messages": "deepseek",
   "https://opencode.ai/inference/go/anthropic/v1/messages": "opencode-go"
 } as const;
-function initial(fleet = false, prepared = true, official = false, strict = false) {
+function initial(
+  fleet = false,
+  prepared = true,
+  official = false,
+  strict = false,
+  fixedGroups = false
+) {
   const a = "deepseek-flash",
     b = "deepseek-pro",
     c = "qwen3-1.7b",
@@ -367,7 +380,71 @@ function initial(fleet = false, prepared = true, official = false, strict = fals
       definitionId: "video",
       definitionRevision: 1
     });
-    supply(local, "video-01", "video", [model], 2, "pay-as-you-go");
+    supply(
+      local,
+      "video-01",
+      "video",
+      [model],
+      2,
+      "pay-as-you-go",
+      fixedGroups ? { seedance: [model] } : undefined
+    );
+    if (fixedGroups) {
+      models.push(
+        listing("doubao-text", "ByteDance"),
+        listing("gpt-example", "OpenAI")
+      );
+      directory.actualModels["doubao-text"] = {
+        modelProvider: "ByteDance",
+        displayName: "Doubao Text"
+      };
+      directory.modelProviders.OpenAI = { displayName: "OpenAI" };
+      directory.actualModels["gpt-example"] = {
+        modelProvider: "OpenAI",
+        displayName: "GPT Example"
+      };
+      // A published route without an instance remains discoverable.
+      directory.apiProviders["openai-demo"] = {
+        displayName: "OpenAI Direct",
+        protocol: "openai_responses",
+        addressMode: "fixed",
+        authentication: "bearer",
+        endpoint: "https://openai.example.com/v1/responses",
+        modelMapping: { "gpt-example": "gpt-example" },
+        definitionRevision: 1
+      };
+      const video = directory.apiProviders.video;
+      video.displayName = "火山方舟";
+      const routes = {
+        seedance: {
+          addressMode: "fixed",
+          authentication: "bearer",
+          endpoint,
+          modelMapping: { [model]: model }
+        },
+        anthropic_messages: {
+          addressMode: "fixed",
+          authentication: "x-api-key",
+          endpoint: "https://video.example.com/api/compatible/v1/messages",
+          modelMapping: { "doubao-text": "doubao-text" }
+        },
+        openai_responses: {
+          addressMode: "fixed",
+          authentication: "bearer",
+          endpoint: "https://video.example.com/api/v3/responses",
+          modelMapping: { "doubao-text": "doubao-text" }
+        }
+      } satisfies NonNullable<Channel["protocols"]>;
+      video.modelMapping["doubao-text"] = "doubao-text";
+      delete video.protocol;
+      const installed = channels.at(-1)!;
+      installed.mapping = video.modelMapping;
+      installed.protocols = video.protocols = routes;
+      supply(local, "ark-text", "video", ["doubao-text"], 3, "pay-as-you-go", {
+        anthropic_messages: ["doubao-text"],
+        openai_responses: ["doubao-text"]
+      });
+    }
   }
   if (fleet) {
     // The original two remote Hosts have seven accounts. Add 193 across 28
@@ -504,20 +581,33 @@ export function catalogOf(data: Declarations, manager: boolean, reference?: Refe
     ...(manager ? {} : {})
   };
 }
-function binding(data: Declarations, model: string, index = 0, required?: string) {
+function binding(
+  data: Declarations,
+  model: string,
+  index = 0,
+  required?: string,
+  protocol: "anthropic_messages" | "openai_responses" = "anthropic_messages"
+) {
   const matches = data.instances.filter(
     (p) =>
       !p.disabled &&
+      !p.draining &&
       (p.cooldownUntil ?? 0) <= Date.now() &&
       (p.quota?.automatic ?? 0) < p.count &&
       p.models.includes(model) &&
-      (!p.modelsByProtocol || p.modelsByProtocol.anthropic_messages?.includes(model)) &&
+      (!p.modelsByProtocol || p.modelsByProtocol[protocol]?.includes(model)) &&
       ((!required && !data.strict) ||
         data.channels.some(
           (c) =>
             c.host === p.host &&
             c.id === p.channel &&
             !!c.definitionId &&
+            (c.protocols
+              ? !!c.protocols[protocol]?.modelMapping[model]
+              : protocol ===
+                  (c.endpoint.endsWith("/responses")
+                    ? "openai_responses"
+                    : "anthropic_messages") && !!c.mapping[model]) &&
             (!required || c.definitionId === required)
         ))
   );
@@ -525,7 +615,7 @@ function binding(data: Declarations, model: string, index = 0, required?: string
   if (!p) return;
   const channel = data.channels.find((c) => c.host === p.host && c.id === p.channel);
   const upstreamRequestModel =
-    channel?.protocols?.anthropic_messages?.modelMapping[model] ??
+    channel?.protocols?.[protocol]?.modelMapping[model] ??
     channel?.mapping[model] ??
     model;
   return {
@@ -583,15 +673,26 @@ function discoverMagpie(origin: string) {
     }))
   };
 }
-export function createDemo({ prepared = true, official = false, strict = false } = {}) {
-  const data = shallowRef(initial(false, prepared, official, strict));
+export function createDemo({
+  prepared = true,
+  official = false,
+  fixedGroups = false,
+  strict = fixedGroups
+}: {
+  prepared?: boolean;
+  official?: boolean;
+  fixedGroups?: boolean;
+  strict?: boolean;
+} = {}) {
+  const data = shallowRef(initial(false, prepared, official, strict, fixedGroups));
   const chat = createChatMock();
   let version = 0;
   const busy = new Set<string>();
   const retired = new Set<string>();
   let sequence = 6000;
   let epoch = 0;
-  const records = shallowRef<PreviewCall[]>(history(data.value));
+  const records = shallowRef<PreviewCall[]>(fixedGroups ? [] : history(data.value));
+  const meter = createMeter();
   function reset(empty: boolean | "fleet" = false) {
     epoch++;
     version++;
@@ -600,10 +701,9 @@ export function createDemo({ prepared = true, official = false, strict = false }
     personal.clear();
     calls.clear();
     used.clear();
-    groups.reset();
-    resetGuide();
+    meter.reset();
     approvals = [];
-    const state = initial(empty === "fleet", prepared, official, strict);
+    const state = initial(empty === "fleet", prepared, official, strict, fixedGroups);
     if (empty === true) {
       state.channels = state.channels.filter((c) => c.host !== local);
       state.instances = state.instances.filter((p) => p.host !== local);
@@ -615,32 +715,54 @@ export function createDemo({ prepared = true, official = false, strict = false }
       state.models.push(listing("flash-extra"));
     }
     data.value = state;
-    records.value = empty === true ? [] : history(data.value);
+    groups.reset();
+    resetGuide();
+    records.value = fixedGroups || empty === true ? [] : history(data.value);
     chat.controls.selectScenario("complete");
   }
   const personal = new Map<string, PersonalKey[]>();
   const calls = new Map<string, number>();
   const used = new Map<string, string>();
-  function viewKey(key: PersonalKey) {
+  function viewKey(key: PersonalKey, user: string): PersonalKey {
+    const group = groups.groupFor(user, key.groupIdentity);
+    const state = !group
+      ? "removed"
+      : !group.enabled
+        ? "disabled"
+        : key.groupState === "restore"
+          ? "restore"
+          : "active";
     return {
       ...key,
+      ...(fixedGroups
+        ? {
+            groupState: state as PersonalKey["groupState"],
+            groupName:
+              group?.name ??
+              groups.directory.value.find((g) => g.groupIdentity === key.groupIdentity)
+                ?.name,
+            assignments: state === "active" ? groups.bindings(user, group) : {}
+          }
+        : {}),
       enabled: key.enabled !== false,
       expired: !!key.expiresAt && Date.parse(key.expiresAt) <= Date.now(),
       spend: {
         trackingSince: key.createdAt,
         reportingDay: new Date().toISOString().slice(0, 10),
         reportingZone: "UTC",
-        dailyPoints: "0",
-        totalPoints: "0",
+        ...meter.spend(key.keyId),
+        ...(fixedGroups ? { reservedPoints: meter.reserved(user, key.keyId) } : {}),
         available: true,
         activeCalls: calls.get(key.keyId) ?? 0,
         lastUsedAt: used.get(key.keyId)
       }
     };
   }
-  const groups = createGroupAccess(data, personal);
+  const groups = createGroupAccess(data, personal, fixedGroups);
   const { groupUsers, choicesFor } = groups;
   function authorization(user: string) {
+    if (fixedGroups)
+      return `groups:${user}:${groups.version}:${data.value.directory.revision}`;
     const group = groups.groupFor(user);
     return `preview:${group?.groupIdentity}:${group?.revision}:${data.value.directory.revision}`;
   }
@@ -650,12 +772,17 @@ export function createDemo({ prepared = true, official = false, strict = false }
       "guide",
       ["开发环境", "本机客户端"].map((name, i) => ({
         name,
-        assignments: {
-          DeepSeek: "direct",
-          Qwen: "local-qwen",
-          Anthropic: "aggregator",
-          Google: "aggregator"
-        },
+        ...(fixedGroups
+          ? { groupIdentity: groups.directory.value[i]?.groupIdentity }
+          : {}),
+        assignments: fixedGroups
+          ? Object.create(null)
+          : {
+              DeepSeek: "direct",
+              Qwen: "local-qwen",
+              Anthropic: "aggregator",
+              Google: "aggregator"
+            },
         revision: 1,
         keyId: "0000000" + (i + 1) + "-0000-4000-8000-000000000000",
         createdAt: new Date().toISOString()
@@ -689,17 +816,34 @@ export function createDemo({ prepared = true, official = false, strict = false }
     if (path !== "/keys" && !path.startsWith("/keys/"))
       throw new SupplyFailure("channel_denied");
     const keys = personal.get(user) ?? [];
-    if (!body) return keys.map(viewKey);
+    const view = (key: PersonalKey) => viewKey(key, user);
+    if (!body) return keys.map(view);
+    if (fixedGroups) checkFixedWrite(path, body);
     const old = keys.find((k) => k.keyId === path.split("/")[2]);
     if (path !== "/keys" && (!old || old.revision !== body.revision))
       throw new SupplyFailure("revision_conflict");
+    const identity = old?.groupIdentity ?? String(body.groupIdentity ?? "");
+    if (fixedGroups && (!old || path.endsWith("/restore"))) {
+      const g = identity && groups.groupFor(user, identity);
+      if (body.authorization !== authorization(user))
+        throw new SupplyFailure("revision_conflict");
+      if (!g || !g.enabled || !Object.keys(choicesFor(user, g)).length)
+        throw new SupplyFailure("channel_denied");
+      if (old) {
+        if (old.groupState !== "restore") throw new SupplyFailure("revision_conflict");
+        delete old.groupState;
+        old.revision++;
+        groups.keyChanged();
+        return view(old);
+      }
+    }
     if (old && path.endsWith("/revoke")) {
-      groups.keyChanged();
       used.delete(old.keyId);
       personal.set(
         user,
         keys.filter((k) => k !== old)
       );
+      groups.keyChanged(user, old.groupIdentity);
       return;
     }
     if (old && (path.endsWith("/enabled") || path.endsWith("/reset"))) {
@@ -707,12 +851,12 @@ export function createDemo({ prepared = true, official = false, strict = false }
       groups.keyChanged();
       if (path.endsWith("/enabled")) {
         old.enabled = body.enabled === true;
-        return { ...old };
+        return view(old);
       }
       old.secretRevision = (old.secretRevision ?? 1) + 1;
       old.secretResetAt = new Date().toISOString();
       return {
-        key: { ...old },
+        key: view(old),
         token: "xllm_preview" + crypto.randomUUID().replaceAll("-", "").padEnd(36, "0")
       };
     }
@@ -723,17 +867,19 @@ export function createDemo({ prepared = true, official = false, strict = false }
       string
     >;
     if (
-      ((!old || body.assignments) && !Object.keys(assignments).length) ||
-      Object.keys(assignments).length > 100 ||
-      ((!old || body.assignments) &&
-        !Object.entries(assignments).every(([maker, id]) =>
-          Object.values(available[id]?.models ?? {}).includes(maker)
-        ))
+      !fixedGroups &&
+      (((!old || body.assignments) && !Object.keys(assignments).length) ||
+        Object.keys(assignments).length > 100 ||
+        ((!old || body.assignments) &&
+          !Object.entries(assignments).every(([maker, id]) =>
+            Object.values(available[id]?.models ?? {}).includes(maker)
+          )))
     )
       throw new SupplyFailure("channel_denied");
-    const key = {
+    const key: PersonalKey = {
+      ...(fixedGroups ? { groupIdentity: identity } : {}),
       keyId: old?.keyId ?? crypto.randomUUID(),
-      name: String(body.name ?? old?.name),
+      name: String(body.name ?? old?.name).trim(),
       enabled: old?.enabled ?? true,
       secretRevision: old?.secretRevision ?? 1,
       secretResetAt: old?.secretResetAt,
@@ -754,14 +900,20 @@ export function createDemo({ prepared = true, official = false, strict = false }
     };
     groups.keyChanged();
     personal.set(user, [key, ...keys.filter((k) => k !== old)]);
-    const view = { ...key, assignments };
-    return old ? view : { key: view, token: "xllm_preview".padEnd(48, "0") };
+    return old
+      ? view(key)
+      : {
+          key: view(key),
+          token:
+            "xllm_preview" + crypto.randomUUID().replaceAll("-", "").padEnd(36, "0")
+        };
   }
   function source(
     userId: string,
     manager: boolean,
     observe: boolean,
-    canCreateMembers = manager
+    canCreateMembers = manager,
+    simulation?: Simulation
   ): ChatSource {
     const personalMode = strict || groupUsers.some((u) => u.id === userId);
     return {
@@ -775,15 +927,16 @@ export function createDemo({ prepared = true, official = false, strict = false }
             requireQualifiedChannels: strict,
             consumptionEnabled: personalMode || undefined
           };
-        const allowed = new Set(
-          Object.values(choicesFor(userId)).flatMap((c) => Object.keys(c.models))
-        );
+        const text = groups
+          .groupsFor(userId)
+          .flatMap((g) => Object.values(choicesFor(userId, g)));
+        const allowed = new Set(text.flatMap((c) => Object.keys(c.models)));
         const visible = catalogOf(
           { ...state, models: state.models.filter((m) => allowed.has(m.id)) },
           false,
           reference
         );
-        const text = Object.values(choicesFor(userId));
+
         return {
           ...visible,
           playgroundModels: visible.playgroundModels.filter((m) =>
@@ -809,79 +962,129 @@ export function createDemo({ prepared = true, official = false, strict = false }
       ) {
         const startedAt = Date.now(),
           run = epoch;
+        const ref = fixedGroups ? await previewReference() : undefined;
+        signal.throwIfAborted();
+        if (run !== epoch) throw new SupplyFailure("expired");
         const listing = data.value.models.find((m) => m.id === model);
         if (!listing || data.value.directory.actualModels[model]?.kind === "video")
           throw new Error("当前模型无法在 Playground 中对话");
         const key = personal.get(userId)?.find((k) => k.keyId === keyId);
         const maker =
           data.value.directory.actualModels[model]?.modelProvider ?? undefined;
-        const granted = choicesFor(userId);
-        const required = maker && key?.assignments[maker];
+        const group = groups.groupFor(userId, key?.groupIdentity);
+        const granted = choicesFor(userId, group ?? null);
+        const selected = key && viewKey(key, userId);
+        const required = maker && selected?.assignments[maker];
+        const protocol =
+          simulation?.entry === "responses" ? "openai_responses" : "anthropic_messages";
+        if (simulation && (!key || simulation.groupIdentity !== key.groupIdentity))
+          throw new SupplyFailure("channel_denied");
         if (personalMode && !key) throw new Error("请选择支持此模型的个人 Key");
         if (
           keyId &&
           (!required ||
             !maker ||
-            !supports(granted[required], model) ||
+            !supports(granted[required], model, protocol) ||
             granted[required]?.models[model] !== maker)
         )
           throw new Error("该 Key 无法使用此模型");
         if (expectedChannel && required !== expectedChannel)
           throw new Error("渠道已变更，请刷新后另开会话。");
         if (key) {
-          if (key.enabled === false || viewKey(key).expired)
+          if (key.enabled === false || selected?.expired)
             throw new Error("个人 Key 已暂停或过期");
           const active = calls.get(key.keyId) ?? 0;
           if (key.maxConcurrency && active >= key.maxConcurrency)
             throw new Error("这把 Key 的并发已满");
         }
-        const actual = binding(data.value, model, 0, required);
-        const group = groups.groupFor(userId);
+        const failure = simulation?.outcome;
+        const rejected = failure === "rejected";
+        const actual =
+          failure === "timeout" || rejected
+            ? undefined
+            : binding(data.value, model, 0, required, protocol);
+        const keyName = key?.name;
         const quote =
           required && group && maker
             ? {
                 groupId: group.id,
                 groupName: group.name,
                 groupIdentity: group.groupIdentity,
-                multiplier: granted[required].multiplier
+                multiplier: granted[required].multiplier,
+                ...(fixedGroups ? { chargeCredits: !!group.chargeCredits } : {})
               }
             : undefined;
-        const scenario = chat.controls.scenario;
+        const price =
+          quote && maker && required
+            ? (groups.channelPrice(required, model) ??
+              previewPrice(ref ?? (await previewReference()), maker, model))
+            : undefined;
+        signal.throwIfAborted();
+        if (run !== epoch) throw new SupplyFailure("expired");
+
+        const finish =
+          fixedGroups && key && group && price && !rejected
+            ? meter.enter(
+                userId,
+                group,
+                key,
+                price,
+                simulation
+                  ? sampleTokens
+                  : { input: 12, output: 10, cacheRead: 0, cacheCreation: 0 }
+              )
+            : undefined;
+        const scenario = failure ?? chat.controls.scenario;
         let completed = false;
         if (key) {
           calls.set(key.keyId, (calls.get(key.keyId) ?? 0) + 1);
           used.set(key.keyId, new Date(startedAt).toISOString());
         }
         try {
+          if (rejected) {
+            trace.status = 403;
+            trace.messageId = crypto.randomUUID();
+            return;
+          }
           if (!actual) {
             trace.messageId = crypto.randomUUID();
             trace.status = 504;
             throw new Error("模拟请求等待绑定超时，当前没有支持该模型的实例");
           }
           trace.workerId = actual.workerId;
-          await chat.source.stream(model, messages, signal, trace, text);
+          if (simulation) {
+            trace.messageId = crypto.randomUUID();
+            trace.status = 200;
+            trace.inputTokens = sampleTokens.input;
+            await new Promise((resolve) => setTimeout(resolve, 180));
+            signal.throwIfAborted();
+            if (failure === "disconnect") return;
+            if (failure !== "unmetered") trace.outputTokens = sampleTokens.output;
+            trace.stopReason =
+              protocol === "openai_responses" ? "completed" : "end_turn";
+          } else await chat.source.stream(model, messages, signal, trace, text);
           completed = true;
         } finally {
           const finishedAt = Date.now();
-          const price =
-            quote && maker
-              ? previewPrice(await previewReference(), maker, model)
-              : undefined;
           if (run === epoch) {
             if (key) {
               const left = (calls.get(key.keyId) ?? 1) - 1;
               if (left) calls.set(key.keyId, left);
               else calls.delete(key.keyId);
             }
-            const outcome = completed
-              ? "completed"
-              : signal.aborted
+            const outcome = rejected
+              ? "rejected"
+              : failure === "disconnect"
                 ? "interrupted"
-                : !actual
-                  ? "timeout"
-                  : scenario === "upstream"
-                    ? "upstream_error"
-                    : "execution_error";
+                : completed
+                  ? "completed"
+                  : signal.aborted
+                    ? "interrupted"
+                    : !actual
+                      ? "timeout"
+                      : scenario === "upstream"
+                        ? "upstream_error"
+                        : "execution_error";
             trace.workerId = actual?.workerId;
             trace.provider = observe ? actual?.provider : undefined;
             trace.selection = actual ? "independent" : undefined;
@@ -894,13 +1097,13 @@ export function createDemo({ prepared = true, official = false, strict = false }
               ...(key
                 ? {
                     consumptionKeyId: keyId,
-                    consumptionKeyName: key.name,
+                    consumptionKeyName: keyName,
                     requestedApiProvider: required,
                     actualApiProvider: actual ? required : undefined,
                     modelProvider: maker
                   }
                 : {}),
-              entrypoint: "playground",
+              entrypoint: simulation?.entry ?? "playground",
               sequence: ++sequence,
               userId,
               startedAt,
@@ -912,7 +1115,7 @@ export function createDemo({ prepared = true, official = false, strict = false }
               streaming: true,
               messageId: trace.messageId,
               taskId: observe ? "rpc-demo-current" : undefined,
-              submitted: true,
+              submitted: !rejected,
               selection: actual ? "independent" : undefined,
               upstreamStatus: actual ? trace.status : undefined,
               upstreamModel:
@@ -923,14 +1126,27 @@ export function createDemo({ prepared = true, official = false, strict = false }
               terminalWritten: completed,
               writeFailed: false,
               outcome,
-              reason: !actual ? "binding" : undefined,
+              reason: rejected ? "denied" : !actual ? "binding" : undefined,
               tokens: {
                 input: trace.inputTokens ?? null,
                 output: trace.outputTokens ?? null,
-                cacheCreation: null,
-                cacheRead: null
+                cacheCreation: fixedGroups ? 0 : null,
+                cacheRead: simulation ? sampleTokens.cacheRead : fixedGroups ? 0 : null
               }
             };
+            finish?.(row);
+            if (fixedGroups) {
+              const charge = estimate(row);
+              if ("debitStatus" in charge)
+                trace.settlement =
+                  charge.debitStatus === "charged"
+                    ? "扣款 " + charge.debitedPoints + " 积分"
+                    : charge.debitStatus === "free"
+                      ? "免费"
+                      : charge.debitStatus === "observation_only"
+                        ? "仅统计"
+                        : "未扣款";
+            }
             records.value = [row, ...records.value].slice(0, 1000);
           }
         }
@@ -1610,6 +1826,9 @@ export function createDemo({ prepared = true, official = false, strict = false }
           credential: p.credential ? "模拟凭据" : ""
         }))
       },
+      schema: fixedGroups ? 2 : 1,
+      meter: meter.snapshot(),
+      used: [...used],
       groups: groups.snapshot(),
       personal: [...personal],
       records: records.value,
@@ -1641,6 +1860,8 @@ export function createDemo({ prepared = true, official = false, strict = false }
     personal.clear();
     calls.clear();
     used.clear();
+    meter.restore(previous.meter);
+    for (const [id, t] of previous.used ?? []) used.set(id, t);
     for (const [user, keys] of previous.personal) personal.set(user, keys);
     records.value = previous.records;
     customers.clear();
@@ -1658,6 +1879,8 @@ export function createDemo({ prepared = true, official = false, strict = false }
     snapshot,
     restore,
     discoverMagpie,
+    fixedGroups,
+    meter,
     quotaDemo,
     groups,
     get keyGroups() {

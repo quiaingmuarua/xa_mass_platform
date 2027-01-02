@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, watch } from "vue";
-import { usageSelection } from "./selection";
+import { consumptionGroupsKey } from "../shared/context";
+import { inject, computed, defineAsyncComponent, ref, watch } from "vue";
+import { keyId, usageSelection } from "./selection";
 import { useRoute, useRouter } from "vue-router";
 import UsageView from "./UsageView.vue";
 import VideoHistory from "./VideoHistory.vue";
 import UsageHistory from "./UsageHistory.vue";
 
+const fixed = inject(consumptionGroupsKey, false);
 const BusinessReport = defineAsyncComponent(() => import("./BusinessReport.vue"));
 const emit = defineEmits<{ wallet: [id: string, from: string, to: string] }>();
 const { keys, ...context } = defineProps<{
@@ -27,6 +29,12 @@ const route = useRoute(),
 const selected = computed<Record<string, string>>(() =>
   context.tracing ? {} : usageSelection(route.query)
 );
+const overview = computed(
+  () =>
+    fixed &&
+    !context.tracing &&
+    (route.query.view === "overview" || !Object.keys(route.query).length)
+);
 const offerVideo = computed(
   () =>
     !context.tracing &&
@@ -34,7 +42,11 @@ const offerVideo = computed(
 );
 function switchKind(video: boolean) {
   void router.push({
-    query: { kind: video ? "video" : undefined, key: selected.value.key }
+    query: {
+      kind: video ? "video" : undefined,
+      view: fixed && !video ? "history" : undefined,
+      key: selected.value.key
+    }
   });
 }
 const recent = computed(
@@ -63,6 +75,11 @@ function apply(filters: Record<string, string>, dates?: Record<string, string>) 
   // A recent read only replaces the fields that the runtime accepts.
   const query = usageSelection({ ...(dates ?? selected.value), ...filters });
   if (recent.value) query.window = "runtime";
+  if (fixed) {
+    query.view = "history";
+    if (filters.group && keyId.test(filters.group))
+      query.consumptionGroup = filters.group;
+  }
   const path = router.resolve({ query }).fullPath;
   if (path === route.fullPath) return;
   applying = path;
@@ -89,103 +106,114 @@ function toggle() {
 </script>
 <template>
   <div>
-    <div v-if="offerVideo || (!tracing && admin)" class="llm-inline media-tabs">
-      <button
-        class="llm-text"
-        :aria-pressed="route.query.kind !== 'video' && route.query.kind !== 'business'"
-        @click="switchKind(false)"
-      >
-        对话调用
-      </button>
-      <button
-        v-if="admin && !tracing"
-        class="llm-text"
-        :aria-pressed="route.query.kind === 'business'"
-        @click="router.push({ query: { kind: 'business' } })"
-      >
-        业务对账
-      </button>
-      <button
-        v-if="offerVideo"
-        class="llm-text"
-        :aria-pressed="route.query.kind === 'video'"
-        @click="switchKind(true)"
-      >
-        视频任务
-      </button>
-    </div>
-    <template v-if="!tracing && route.query.kind === 'business'">
-      <p v-if="!admin" role="alert">需要模型项目管理权限才能核对业务。</p>
-      <p v-else-if="preview" role="status">
-        业务对账需要已提交的调用，请连接实际服务。
-      </p>
-      <BusinessReport
-        v-else
-        :base="context.base"
-        :can-open-wallet="context.wallet"
-        @wallet="(id, from, to) => emit('wallet', id, from, to)"
-      />
-    </template>
-    <template v-else-if="!tracing && route.query.kind === 'video'">
-      <VideoHistory
-        v-if="offerVideo"
-        :base="base"
-        :admin="admin"
-        :personal="!!context.videoEnabled"
-        :keys="keys"
-        :models="context.videoModels ?? []"
-      />
-      <p v-else role="alert">当前环境未提供视频任务查询。</p>
-    </template>
+    <component :is="fixed.overview" v-if="fixed && overview" :base="context.base" />
     <template v-else>
-      <div class="usage-mode">
-        <span>{{
-          recent ? "本次运行 · 近期样本随重启清空" : "历史明细 · 按完成时间统计"
-        }}</span>
-        <span v-if="selected.callId"
-          >Call ID 精确定位仅适用于历史明细，清除后可查看近期样本。</span
+      <div v-if="offerVideo || (!tracing && admin)" class="llm-inline media-tabs">
+        <button
+          class="llm-text"
+          :aria-pressed="
+            route.query.kind !== 'video' && route.query.kind !== 'business'
+          "
+          @click="switchKind(false)"
         >
-        <button v-else type="button" class="llm-text" @click="toggle">
-          {{ recent ? "返回历史统计" : "本次运行与近期样本" }}
+          对话调用
+        </button>
+        <button
+          v-if="admin && !tracing"
+          class="llm-text"
+          :aria-pressed="route.query.kind === 'business'"
+          @click="router.push({ query: { kind: 'business' } })"
+        >
+          业务对账
+        </button>
+        <button
+          v-if="offerVideo"
+          class="llm-text"
+          :aria-pressed="route.query.kind === 'video'"
+          @click="switchKind(true)"
+        >
+          视频任务
         </button>
       </div>
-      <p v-if="recent && historyOnly">
-        近期样本不按厂商、实际渠道、输出方式或计价状态筛选。返回历史明细后恢复这些条件。
-      </p>
-      <div v-if="!tracing && route.query.key" class="usage-key">
-        <span>个人 Key</span>
-        <template v-if="selected.key">
-          <select
-            v-if="keys.length"
-            aria-label="选择个人 Key"
-            :value="selected.key"
-            @change="choose(($event.target as HTMLSelectElement).value)"
-          >
-            <option v-if="!currentKey" :value="selected.key">{{ selected.key }}</option>
-            <option v-for="key in keys" :key="key.keyId" :value="key.keyId">
-              {{ key.name }} · {{ key.keyId.slice(0, 8) }}
-            </option>
-          </select>
-          <code v-else>{{ selected.key }}</code>
-        </template>
-        <span v-else role="alert">Key ID 无效，请清除后重新选择。</span>
-        <button class="llm-text" type="button" @click="choose('')">清除 Key</button>
-      </div>
-      <template v-if="tracing || !route.query.key || selected.key">
-        <UsageView
-          v-if="recent"
-          :key="visit"
-          v-bind="context"
-          :selection="selected"
-          @apply="apply"
-        />
-        <UsageHistory
+      <template v-if="!tracing && route.query.kind === 'business'">
+        <p v-if="!admin" role="alert">需要模型项目管理权限才能核对业务。</p>
+        <p v-else-if="preview" role="status">
+          业务对账需要已提交的调用，请连接实际服务。
+        </p>
+        <BusinessReport
           v-else
-          :key="visit"
-          v-bind="context"
-          :selection="selected"
-          @apply="apply"
+          :base="context.base"
+          :can-open-wallet="context.wallet"
+          @wallet="(id, from, to) => emit('wallet', id, from, to)"
         />
+      </template>
+      <template v-else-if="!tracing && route.query.kind === 'video'">
+        <VideoHistory
+          v-if="offerVideo"
+          :base="base"
+          :admin="admin"
+          :personal="!!context.videoEnabled"
+          :keys="keys"
+          :models="context.videoModels ?? []"
+        />
+        <p v-else role="alert">当前环境未提供视频任务查询。</p>
+      </template>
+      <template v-else>
+        <div class="usage-mode">
+          <span>{{
+            recent ? "本次运行 · 近期样本随重启清空" : "历史明细 · 按完成时间统计"
+          }}</span>
+          <span v-if="selected.callId"
+            >Call ID 精确定位仅适用于历史明细，清除后可查看近期样本。</span
+          >
+          <button v-else type="button" class="llm-text" @click="toggle">
+            {{ recent ? "返回历史统计" : "本次运行与近期样本" }}
+          </button>
+        </div>
+        <p v-if="recent && historyOnly">
+          近期样本不按厂商、实际渠道、输出方式或计价状态筛选。返回历史明细后恢复这些条件。
+        </p>
+        <div v-if="!tracing && route.query.key" class="usage-key">
+          <span>个人 Key</span>
+          <template v-if="selected.key">
+            <select
+              v-if="keys.length"
+              aria-label="选择个人 Key"
+              :value="selected.key"
+              @change="choose(($event.target as HTMLSelectElement).value)"
+            >
+              <option v-if="!currentKey" :value="selected.key">
+                {{ selected.key }}
+              </option>
+              <option v-for="key in keys" :key="key.keyId" :value="key.keyId">
+                {{ key.name }} · {{ key.keyId.slice(0, 8) }}
+              </option>
+            </select>
+            <code v-else>{{ selected.key }}</code>
+          </template>
+          <span v-else role="alert">Key ID 无效，请清除后重新选择。</span>
+          <button class="llm-text" type="button" @click="choose('')">清除 Key</button>
+        </div>
+        <template v-if="tracing || !route.query.key || selected.key">
+          <UsageView
+            v-if="recent"
+            :key="visit"
+            v-bind="context"
+            :selection="selected"
+            @apply="apply"
+          />
+          <UsageHistory
+            v-else
+            :key="visit"
+            v-bind="context"
+            :selection="
+              fixed && typeof route.query.consumptionGroup === 'string'
+                ? { ...selected, group: route.query.consumptionGroup }
+                : selected
+            "
+            @apply="apply"
+          />
+        </template>
       </template>
     </template>
   </div>

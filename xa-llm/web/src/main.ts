@@ -1,8 +1,8 @@
 import { prepareBrowser, restoreBrowser, type Login } from "@/access-session";
 import { demoKey } from "./preview/key";
 import { apiTransportKey } from "./shared/api";
-import { previewModeKey } from "./shared/context";
-import { createApp } from "vue";
+import { consumptionGroupsKey, previewModeKey } from "./shared/context";
+import { createApp, defineAsyncComponent } from "vue";
 import { createPinia } from "pinia";
 import "element-plus/es/components/drawer/style/css";
 import "element-plus/es/components/message/style/css";
@@ -42,11 +42,14 @@ async function start() {
       dev && new URL(location.href).searchParams.get("quotaDemo") === "1";
     const data = (await import("./preview/data")).createDemo({
       strict: true,
+      fixedGroups: true,
       official: quotaDemo
     });
     const { previewKeys } = await import("./preview");
     const { loadBusinessDemo } = await import("./preview/session");
-    const { createPreviewTransport } = await import("./preview/transport");
+    const { createPreviewTransport, groupActions } = await import(
+      "./preview/transport"
+    );
     if (key === previewKeys.empty) data.reset(true);
     if (key === previewKeys.fleet) data.reset("fleet");
     if (key !== previewKeys.empty && key !== previewKeys.fleet && !quotaDemo)
@@ -54,6 +57,11 @@ async function start() {
     app.provide(demoKey, data);
     app.provide(apiTransportKey, createPreviewTransport(data));
     app.provide(previewModeKey, true);
+    app.provide(consumptionGroupsKey, {
+      ...groupActions,
+      editor: defineAsyncComponent(() => import("./consumption/ConsumptionGroups.vue")),
+      overview: defineAsyncComponent(() => import("./usage/AccountOverview.vue"))
+    });
   }
   app.use(createPinia()).use(router);
   await router.isReady();

@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { onBeforeUnmount, shallowRef, watch } from "vue";
+import { consumptionGroupsKey } from "./context";
+import { inject, onBeforeUnmount, shallowRef, watch } from "vue";
 import { ElPopover } from "element-plus";
 import "element-plus/es/components/popover/style/css";
 import { z } from "zod";
 import { accessReasons, useWorkspaceApi } from "./api";
 const props = defineProps<{ base: string; epoch: number; page: string }>();
+const fixed = inject(consumptionGroupsKey, false);
 const amount = z.string().regex(/^-?\d+(\.\d{1,16})?$/);
 const schema = z.object({
   balance: z.object({
@@ -88,7 +90,8 @@ function label(raw?: string | null) {
       <span v-if="value.balance.heldPoints && value.balance.heldPoints !== '0'"
         >视频预留 {{ value.balance.heldPoints }} 积分</span
       >
-      <span v-if="value.chargeCredits"
+      <span v-if="fixed">全部消费组共用一个钱包。计费方式和并发按所属组生效。</span>
+      <span v-else-if="value.chargeCredits"
         >已启用扣款 · 所有 Key 共享 {{ value.activeCalls }} /
         {{ value.maxConcurrentCalls }} 并发</span
       >
