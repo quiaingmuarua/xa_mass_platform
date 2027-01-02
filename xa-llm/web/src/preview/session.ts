@@ -6,7 +6,20 @@ import type { Demo } from "./data";
 const key = demoStoragePrefix + "business";
 export function loadBusinessDemo(demo: Demo) {
   const raw = sessionStorage.getItem(key);
-  if (raw) demo.restore(JSON.parse(raw));
+  if (raw) {
+    const saved = JSON.parse(raw);
+    if (demo.fixedGroups && saved.schema !== 2) {
+      if (
+        !window.confirm(
+          "当前标签页的旧版 XA LLM 模拟数据不支持消费组。重置本页的模拟配置、Key 和账单后继续？不会修改正式环境。"
+        )
+      ) {
+        document.body.textContent = "已保留旧版模拟数据。刷新页面后可重新选择。";
+        throw new Error("demo_upgrade_cancelled");
+      }
+      sessionStorage.removeItem(key);
+    } else demo.restore(saved);
+  }
   const { users } = demoDirectory().snapshot();
   for (const user of users) {
     if (

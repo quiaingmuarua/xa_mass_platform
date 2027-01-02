@@ -29,6 +29,7 @@ const portion = z.object({
   consumptionPoints: consumption
 });
 const bucket = z.object({
+  debitedPoints: consumption,
   id: z.string().nullish(),
   name: z.string().nullish(),
   groupId: z.string().nullish(),

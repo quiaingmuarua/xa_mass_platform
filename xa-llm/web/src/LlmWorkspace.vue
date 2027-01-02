@@ -149,7 +149,9 @@ const links = computed(() =>
     customers: manageCustomers.value,
     consumption: !!catalog.value?.consumptionEnabled,
     enroll: !!catalog.value?.canCreateMembers,
-    groups: groupsEnabled.value
+    groups: groupsEnabled.value,
+    fixed: !!consumption.fixed,
+    membersTab: tab.value === "consumer-grants"
   })
 );
 const current = computed(() => links.value.find((l) => l.current));
@@ -437,12 +439,12 @@ if (!agent) void session.load();
             :aria-current="
               view === 'providers' && tab === 'model-groups' ? 'page' : undefined
             "
-            >用户组</router-link
+            >{{ consumption.fixed ? "消费组" : "用户组" }}</router-link
           >
           <router-link
             :to="resourceLink('consumer-grants')"
             :aria-current="tab === 'consumer-grants' ? 'page' : undefined"
-            >成员分组</router-link
+            >{{ consumption.fixed ? "成员授权" : "成员分组" }}</router-link
           >
           <router-link
             v-if="catalog?.canCreateMembers"
@@ -477,7 +479,8 @@ if (!agent) void session.load();
           @consumed="consumeIssue"
         />
         <template v-else-if="view === 'providers' && activeTab === 'model-groups'">
-          <GroupManagement
+          <component
+            :is="consumption.fixed ? consumption.fixed.editor : GroupManagement"
             v-if="groupsEnabled"
             :key="tab"
             :members="tab === 'consumer-grants'"

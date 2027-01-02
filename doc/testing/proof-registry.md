@@ -408,10 +408,15 @@ physical effects. State and permission edge cases remain Android Host tests.
   local filtering, read-only observer details,
   alias search and copy, eligible integration examples, model selection during streaming,
   bounded samples, binding comparisons, missing and stale observations, usage scope, paging and cancellation of stale reads.
-  [Group membership](../../xa-llm/web/tests/group-grants.test.ts) cover
+  The [API-mode group tests](../../xa-llm/web/tests/group-grants.test.ts) cover
   single-group replacement, one channel per maker on each key, explicit model subsets,
   recommendation without authorization, stale edits, suspension, restoration,
   unchanged destinations for dispatched calls and explicit reselection on the same key.
+  The [consumption group tests](../../xa-llm/web/tests/consumption-groups.test.ts)
+  exercise the Mock transport with immutable Key membership, maker-specific
+  destinations, per-member group concurrency, explicit restoration, admission
+  pricing and historical debits. Walk through the [local consumer journey](../../frontend/README.md#fixed-consumption-groups-in-the-local-demo)
+  across two logins. Mock receipts cover simulated delivery and accounting only.
   Use the controlled Host proof for real delivery.
   The trace checks separate consumer details from observed routing, scope Host-local
   instances and keep unassigned calls visible. [Recent usage measurements](../../xa-llm/web/tests/usage-metrics.test.ts)

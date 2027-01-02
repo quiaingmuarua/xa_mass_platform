@@ -2,7 +2,17 @@
 import { decide, supports, protocolLabel } from "../consumption/access";
 import { useJourney } from "../shared/journey";
 import { computed, ref, toRefs, watch } from "vue";
-import { eligible, useKeys } from "../consumption/keys";
+import {
+  eligible,
+  useKeys,
+  groupOffers as offersFor,
+  groupModelsList,
+  priceRange,
+  quoteFor,
+  resolution,
+  pendingMaker,
+  type ConsumptionGroup
+} from "../consumption/keys";
 import {
   ArrowRight,
   Search,
@@ -51,7 +61,24 @@ const actionError = ref("");
 watch([selection, () => props.catalog], () => {
   actionError.value = "";
 });
-const { keys, choices, prices, groupGap, load, run, error, busy } = useKeys(props.base);
+const {
+  keys,
+  fixed,
+  summary,
+  official,
+  visible: memberships,
+  scope: groupId,
+  forKey,
+  remember,
+  recall,
+  choices,
+  prices,
+  groupGap,
+  load,
+  run,
+  error,
+  busy
+} = useKeys(props.base);
 const refresh = () => run(load);
 watch(
   () => props.catalog,
@@ -62,12 +89,26 @@ watch(
 );
 const key = computed(() => keys.value.find((k) => k.keyId === selection.value));
 // Until a Key is selected, display free access only when every eligible channel is free.
+const includedGroups = computed(() =>
+  memberships.value.filter((g) => !groupId.value || g.groupIdentity === groupId.value)
+);
+const offerings = computed(() => {
+  const byModel = new Map<string, ConsumptionGroup[]>();
+  for (const g of includedGroups.value)
+    for (const model of groupModelsList(g)) {
+      if (!byModel.has(model)) byModel.set(model, []);
+      byModel.get(model)!.push(g);
+    }
+  return byModel;
+});
 const groupOffers = computed(() => {
   const offers = new Map<
     string,
     { free: boolean; messages: boolean; responses: boolean }
   >();
-  for (const channel of Object.values(choices.value)) {
+  for (const channel of fixed
+    ? includedGroups.value.flatMap((g) => Object.values(g.channels))
+    : Object.values(choices.value)) {
     const free = trim(channel.multiplier) === "0";
     for (const id of Object.keys(channel.models)) {
       offers.set(id, {
@@ -81,12 +122,58 @@ const groupOffers = computed(() => {
   return offers;
 });
 function target(id: string) {
-  return key.value && eligible(key.value, choices.value, id);
+  return key.value && eligible(key.value, forKey(key.value), id);
 }
 const sources = computed(() => modelSources(props.sample));
 const journey = useJourney();
-const { query, filter, list, maker } = toRefs(journey.filters.models);
-function startChat(model: string) {
+const {
+  query,
+  filter,
+  list,
+  maker,
+  group: groupFilter
+} = toRefs(journey.filters.models);
+const activeChat = ref("");
+function startChat(model: string, identity = groupId.value) {
+  if (fixed) {
+    actionError.value = "";
+    const pinned = selection.value || recall("playground", identity);
+    const result = resolution(
+      memberships.value,
+      keys.value,
+      model,
+      "anthropic_messages",
+      identity,
+      pinned
+    );
+    if (result.key) {
+      activeChat.value = "";
+      remember("playground", result.key);
+      emit(
+        "use",
+        model,
+        result.key.keyId,
+        eligible(result.key, forKey(result.key), model)
+      );
+      return;
+    }
+    if (!result.offers.length) {
+      actionError.value =
+        "当前没有可对话的消费组，请在 API Key 页核对授权和待确认的渠道。";
+      return;
+    }
+    if (!pinned && !result.matches.length && result.offers.length === 1) {
+      activeChat.value = "";
+      journey.createFor({
+        model,
+        destination: "playground",
+        group: result.offers[0].groupIdentity
+      });
+      return;
+    }
+    activeChat.value = model;
+    return;
+  }
   actionError.value = "";
   const decision = decide(
     props.catalog,
@@ -114,6 +201,33 @@ watch(
   },
   { immediate: true }
 );
+watch(
+  [key, groupFilter, () => route.query.group, memberships],
+  () => {
+    if (!fixed) return;
+    groupId.value =
+      key.value?.groupIdentity || String(route.query.group || groupFilter.value || "");
+  },
+  { immediate: true }
+);
+function selectGroup(event: Event) {
+  groupFilter.value = (event.target as HTMLSelectElement).value;
+  selection.value = "";
+  maker.value = "";
+  filter.value = "全部模型";
+  if (route.query.group || route.query.keyId) void router.replace("/llm/");
+}
+const chatOptions = computed(() =>
+  resolution(includedGroups.value, keys.value, activeChat.value, "anthropic_messages")
+);
+function chatAs(id: string) {
+  const selected = chatOptions.value.matches.find((k) => k.keyId === id);
+  if (!selected) return;
+  remember("playground", selected);
+  const m = activeChat.value;
+  activeChat.value = "";
+  emit("use", m, id, eligible(selected, forKey(selected), m));
+}
 function inspect(event: MouseEvent, id: string) {
   if (
     (event.target as Element).closest("a, button") ||
@@ -159,6 +273,7 @@ const models = computed(() => {
     return {
       id,
       aliases,
+      offered: offerings.value.get(id) ?? [],
       maker,
       video,
       title: props.catalog.modelDisplayNames?.[id],
@@ -167,11 +282,11 @@ const models = computed(() => {
         id,
         maker,
         video,
-        prices.value[id],
+        fixed ? official.value[id] : prices.value[id],
         props.catalog.modelProfiles?.[id]
       ),
       allowed: grants.has(id),
-      playground: !responses && playground.has(id),
+      playground: (!fixed || hasMessages) && !responses && playground.has(id),
       responses,
       hasResponses,
       channel
@@ -227,18 +342,23 @@ watch(selection, () => {
 const detail = computed(() => models.value.find((m) => m.id === route.query.model));
 const quotes = computed(() => {
   const model = detail.value;
-  if (!model?.allowed || model.video) return [];
+  if (fixed || !model?.allowed || model.video) return [];
   return Object.entries(choices.value).filter(
     ([id, c]) =>
       (!key.value || model.channel === id) && Object.hasOwn(c.models, model.id)
   );
 });
-function guide(model: (typeof models.value)[number], client?: "codex" | "claude") {
+function guide(
+  model: (typeof models.value)[number],
+  client?: "codex" | "claude",
+  identity = groupId.value
+) {
   return {
     path: "/llm/guide",
     query: {
       model: model.id,
       client: client ?? (model.responses ? "codex" : undefined),
+      group: identity || undefined,
       keyId: key.value?.keyId
     }
   };
@@ -249,7 +369,29 @@ function guide(model: (typeof models.value)[number], client?: "codex" | "claude"
     <header class="llm-heading">
       <div class="catalog-title">
         <h2>模型广场</h2>
-        <label v-if="catalog.consumptionEnabled" class="scope">
+        <label
+          v-if="fixed && (memberships.length > 1 || groupId || selection)"
+          class="scope"
+        >
+          <select
+            :value="selection ? 'key' : groupId"
+            aria-label="筛选消费组"
+            @change="selectGroup"
+          >
+            <option v-if="selection" disabled value="key">
+              Key · {{ key?.name || "已失效" }}
+            </option>
+            <option value="">全部消费组</option>
+            <option
+              v-for="g in memberships"
+              :key="g.groupIdentity"
+              :value="g.groupIdentity"
+            >
+              {{ g.name }} · {{ groupModelsList(g).length }} 个模型
+            </option>
+          </select>
+        </label>
+        <label v-if="!fixed && catalog.consumptionEnabled" class="scope">
           <Key />
           <select v-model="selection" aria-label="模型授权范围">
             <option value="">我的用户组</option>
@@ -274,7 +416,22 @@ function guide(model: (typeof models.value)[number], client?: "codex" | "claude"
         </button>
       </div>
     </header>
-    <p v-if="busy" class="llm-muted">正在核对用户组和个人 Key…</p>
+    <div v-if="summary && !error" class="recent-models">
+      <router-link to="/llm/usage"
+        >可用 {{ summary.balance }} 积分 · 今日扣款 {{ summary.paid }} ·
+        {{ summary.today }} 次调用</router-link
+      >
+      <template v-if="summary.recent.some((id) => models.some((m) => m.id === id))">
+        <span>最近使用</span>
+        <router-link
+          v-for="id in summary.recent.filter((id) => models.some((m) => m.id === id))"
+          :key="id"
+          :to="{ path: '/llm/', query: { model: id, keyId: selection || undefined } }"
+          >{{ catalog.modelDisplayNames?.[id] || id }}</router-link
+        >
+      </template>
+    </div>
+    <p v-if="busy" class="llm-muted">正在核对本人授权和个人 Key…</p>
     <p v-else-if="error" role="alert" class="llm-warning">
       {{ error }} <button class="llm-text" @click="refresh">重试</button>
     </p>
@@ -347,15 +504,32 @@ function guide(model: (typeof models.value)[number], client?: "codex" | "claude"
         <div class="summary">
           <ModelTags :tags="m.profile.tags" brief />
         </div>
-        <ModelStats :profile="m.profile" />
-        <div v-if="!list && m.aliases.length" class="aliases">
+        <ModelStats
+          :profile="m.profile"
+          :personal-price="fixed ? priceRange(m.offered, m.id, m.video) : undefined"
+        />
+        <div v-if="fixed" class="access-strip">
+          <span>{{
+            m.offered.length === 1 ? m.offered[0].name : m.offered.length + " 个消费组"
+          }}</span>
+          <span>{{
+            [
+              m.hasResponses ? "Codex" : "",
+              m.playground ? "Claude Code" : "",
+              m.video ? "Seedance" : ""
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          }}</span>
+        </div>
+        <div v-if="!fixed && !list && m.aliases.length" class="aliases">
           <span v-for="alias in m.aliases" :key="alias"
             >别名 <code>{{ alias }}</code
             ><CopyValue :value="alias" label="别名"
           /></span>
         </div>
         <router-link
-          v-if="m.channel && !m.video && choices[m.channel]"
+          v-if="!fixed && m.channel && !m.video && choices[m.channel]"
           class="model-price"
           :aria-label="'查看 ' + m.id + ' 的渠道价格'"
           :to="{ path: '/llm/', query: { model: m.id, keyId: selection || undefined } }"
@@ -364,10 +538,12 @@ function guide(model: (typeof models.value)[number], client?: "codex" | "claude"
           {{ priceSummary(prices[m.id]?.rates, choices[m.channel].multiplier) }}
           <ArrowRight />
         </router-link>
-        <small v-if="m.allowed && m.hasResponses && !m.responses" class="supply"
+        <small
+          v-if="!fixed && m.allowed && m.hasResponses && !m.responses"
+          class="supply"
           >Messages · Responses</small
         >
-        <small v-if="observe && sources.has(m.id)" class="supply"
+        <small v-if="!fixed && observe && sources.has(m.id)" class="supply"
           >采样来源 · {{ [...sources.get(m.id)!].join(" / ") }}</small
         >
         <footer class="actions">
@@ -382,7 +558,7 @@ function guide(model: (typeof models.value)[number], client?: "codex" | "claude"
               }}<TopRight
             /></router-link>
             <button
-              v-if="m.video && catalog.videoEnabled && !m.channel"
+              v-if="!fixed && m.video && catalog.videoEnabled && !m.channel"
               class="llm-button primary-action"
               :disabled="busy || !!error"
               @click="
@@ -392,7 +568,7 @@ function guide(model: (typeof models.value)[number], client?: "codex" | "claude"
               创建 Key
             </button>
             <span
-              v-if="!selection && !m.video && groupOffers.get(m.id)?.free"
+              v-if="!fixed && !selection && !m.video && groupOffers.get(m.id)?.free"
               class="group-free"
               >本组免费</span
             >
@@ -409,6 +585,44 @@ function guide(model: (typeof models.value)[number], client?: "codex" | "claude"
         </footer>
       </article>
     </div>
+    <ElDrawer
+      v-if="activeChat"
+      :model-value="true"
+      title="选择对话身份"
+      size="min(480px,100%)"
+      @close="activeChat = ''"
+    >
+      <div class="choice">
+        <h3>{{ activeChat }}</h3>
+        <section v-for="g in chatOptions.offers" :key="g.groupIdentity">
+          <b>{{ g.name }}</b>
+          <p>{{ quoteFor(g, activeChat).label }}</p>
+          <button
+            v-for="item in chatOptions.matches.filter(
+              (k) => k.groupIdentity === g.groupIdentity
+            )"
+            :key="item.keyId"
+            class="llm-button"
+            @click="chatAs(item.keyId)"
+          >
+            {{ item.name }} · {{ item.keyId.slice(0, 8) }}
+          </button>
+          <button
+            v-if="!chatOptions.matches.some((k) => k.groupIdentity === g.groupIdentity)"
+            class="llm-button primary-action"
+            @click="
+              journey.createFor({
+                model: activeChat,
+                destination: 'playground',
+                group: g.groupIdentity
+              })
+            "
+          >
+            创建 API Key
+          </button>
+        </section>
+      </div>
+    </ElDrawer>
     <div v-if="!visible.length" class="llm-empty">
       {{
         models.length
@@ -471,7 +685,53 @@ function guide(model: (typeof models.value)[number], client?: "codex" | "claude"
             ><CopyValue :value="alias" label="别名"
           /></span>
         </div>
-        <div v-if="detail.allowed" class="detail-actions">
+        <section v-if="fixed" class="choice">
+          <h3>我的消费组</h3>
+          <section v-for="g in detail.offered" :key="g.groupIdentity">
+            <b>{{ g.name }}</b> ·
+            {{ g.channels[offersFor(g, detail.id)!]?.displayName }}
+            <p>{{ quoteFor(g, detail.id).label }}</p>
+            <router-link v-if="pendingMaker(g, detail.id)" to="/llm/keys"
+              >确认渠道变更</router-link
+            >
+            <div v-else class="detail-actions">
+              <router-link
+                v-if="offersFor(g, detail.id, 'openai_responses')"
+                class="llm-button"
+                :to="guide(detail, 'codex', g.groupIdentity)"
+                >配置 Codex</router-link
+              >
+              <template v-if="offersFor(g, detail.id, 'anthropic_messages')">
+                <router-link
+                  class="llm-button"
+                  :to="guide(detail, 'claude', g.groupIdentity)"
+                  >配置 Claude Code</router-link
+                >
+                <button
+                  class="llm-button primary-action"
+                  @click="startChat(detail.id, g.groupIdentity)"
+                >
+                  开始对话
+                </button>
+              </template>
+              <router-link
+                v-if="detail.video"
+                class="llm-button"
+                :to="guide(detail, undefined, g.groupIdentity)"
+                >视频接入</router-link
+              >
+            </div>
+            <details v-if="!detail.video">
+              <summary>基价与缓存费用</summary>
+              <PriceTable
+                :rates="g.prices[detail.id]?.rates"
+                :revision="g.prices[detail.id]?.revision"
+                :multiplier="g.multiplier"
+              />
+            </details>
+          </section>
+        </section>
+        <div v-else-if="detail.allowed" class="detail-actions">
           <button
             v-if="detail.playground"
             class="solid-action"
@@ -529,6 +789,65 @@ function guide(model: (typeof models.value)[number], client?: "codex" | "claude"
   </ElDrawer>
 </template>
 <style scoped>
+.recent-models {
+  display: flex;
+  align-items: center;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--rv-text-secondary);
+}
+.recent-models a {
+  color: var(--rv-primary);
+  text-decoration: none;
+}
+.recent-models a:first-child {
+  margin-right: auto;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.compact .access-strip {
+  display: none;
+}
+.access-strip {
+  padding: 0 20px 12px;
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--rv-text-secondary);
+}
+.access-strip span:last-child {
+  color: var(--rv-primary);
+  font-weight: 500;
+}
+.choice {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.choice > section {
+  padding: 15px 0;
+  border-top: 1px solid var(--rv-border);
+  line-height: 1.6;
+  font-size: 14px;
+}
+.choice p,
+.choice details {
+  color: var(--rv-text-secondary);
+  margin: 8px 0;
+  font-size: 13px;
+}
+.choice summary {
+  cursor: pointer;
+}
+.choice button {
+  margin: 4px 6px 4px 0;
+}
+
 .catalog {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

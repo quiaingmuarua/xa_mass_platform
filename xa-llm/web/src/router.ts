@@ -60,9 +60,14 @@ function fields(page: Page, query: LocationQuery) {
     if (values.client === "http") take("protocol", /^(responses|messages)$/);
     take("channel", /^[a-zA-Z0-9_-]{1,64}$/);
   }
-  if (page === "guide" || page === "models") take("keyId", keyId);
+  if (page === "guide" || page === "models") {
+    take("keyId", keyId);
+    take("group", keyId);
+  }
   if (page === "usage") {
     Object.assign(values, usageSelection(query));
+    take("view", /^(history|overview)$/);
+    take("consumptionGroup", keyId);
     take("kind", /^video$/);
     if (values.kind) {
       take(

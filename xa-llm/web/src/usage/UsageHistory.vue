@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { consumptionGroupsKey } from "../shared/context";
+import {
+  inject,
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef
+} from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { Refresh, Filter, ArrowLeft, ArrowRight } from "@element-plus/icons-vue";
 import { useJourney } from "../shared/journey";
@@ -44,6 +53,7 @@ const route = useRoute(),
   router = useRouter();
 const { request } = useWorkspaceApi();
 const trace = props.tracing && props.observe;
+const fixed = inject(consumptionGroupsKey, false) && !trace;
 const account = trace && props.admin ? useJourney().takeTrace() : undefined;
 const global = ref(!!account);
 const expanded = ref(trace);
@@ -253,7 +263,11 @@ async function readPage(stack: string[] = [], snapshot = "") {
     if (!stack.length) firstPage = data.snapshot;
     previous.value = stack;
     page.value = data;
-    if (target && filters.value.messageId === target && data.rows.length === 1)
+    if (
+      ((target && filters.value.messageId === target) ||
+        (fixed && filters.value.callId)) &&
+      data.rows.length === 1
+    )
       focused.value = data.rows[0];
   } catch (e) {
     if (!signal.aborted) error.value = failure(e);
@@ -305,7 +319,7 @@ async function load(mode: "all" | "group" | "page" = "all", stack: string[] = []
       );
     }
     compare(false);
-    if (props.admin && !trace)
+    if (props.admin && !trace && (!fixed || global.value))
       void get("/usage/storage")
         .then((v) => {
           if (!signal.aborted) health.value = healthSchema.parse(v);
@@ -314,7 +328,13 @@ async function load(mode: "all" | "group" | "page" = "all", stack: string[] = []
           if (!signal.aborted) storageError.value = true;
         });
   }
-  if (trace || exact.value || (!analysis.value && detailed.value)) return;
+  if (
+    trace ||
+    (fixed && !global.value) ||
+    exact.value ||
+    (!analysis.value && detailed.value)
+  )
+    return;
   reportBusy.value = true;
   try {
     const args = new URLSearchParams(query.value);
@@ -402,7 +422,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="usage ledger" :aria-busy="busy">
-    <p v-if="preview" class="llm-muted">
+    <p v-if="preview && !fixed" class="llm-muted">
       模拟记录 · 新调用按发起时的价格和倍率估算，仅供体验，不会扣款。
     </p>
     <header class="llm-heading">
@@ -445,7 +465,7 @@ onBeforeUnmount(() => {
         <Filter />筛选 {{ Object.values(filters).filter(Boolean).length || "" }}
       </button>
       <button
-        v-if="!trace && !exact"
+        v-if="!trace && !exact && (!fixed || global)"
         class="llm-button"
         :aria-pressed="analysis"
         :title="
@@ -493,9 +513,13 @@ onBeforeUnmount(() => {
             aria-label="代理商 ID"
             @input="filters.customerKind = ''"
         /></label>
-        <label v-if="global && groupOptions.length"
-          >用户组{{ trace ? "（本页）" : "（本页及排行）" }}
-          <select v-model="filters.group" aria-label="历史用户组">
+        <label v-if="(global || fixed) && groupOptions.length"
+          >{{ fixed ? "消费组" : "用户组"
+          }}{{ trace || (fixed && !global) ? "（本页）" : "（本页及排行）" }}
+          <select
+            v-model="filters.group"
+            :aria-label="fixed ? '历史消费组' : '历史用户组'"
+          >
             <option value="">全部分组</option>
             <option v-for="g in groupOptions" :key="g.id ?? ''" :value="g.id">
               {{ groupName(g.id, g.name)
@@ -937,7 +961,7 @@ onBeforeUnmount(() => {
       <div class="row">
         <h3>{{ trace ? "历史调用追踪" : "调用明细" }}</h3>
         <small v-if="!trace">
-          {{ aligned ? "按本次累计范围核对" : "已入库明细" }}
+          {{ fixed ? "模拟记录" : aligned ? "按本次累计范围核对" : "已入库明细" }}
           <template v-if="page.readAt">
             · 读取于 {{ stamp(page.readAt, true) }}</template
           >

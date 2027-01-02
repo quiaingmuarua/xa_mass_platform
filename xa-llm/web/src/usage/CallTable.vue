@@ -57,6 +57,7 @@ defineEmits<{ select: [row: Line] }>();
           </td>
           <td :data-label="trace ? 'Host / 实例' : '个人 Key'">
             {{ trace ? (s.call.provider ?? "—") : (s.call.consumptionKeyName ?? "—") }}
+            <small v-if="s.groupName && !trace">{{ s.groupName }}</small>
             <small v-if="global">{{ s.call.userId }}</small>
           </td>
           <td data-label="总耗时">
@@ -70,7 +71,12 @@ defineEmits<{ select: [row: Line] }>();
           <td data-label="实际消费">
             <b>{{ points(s.consumptionPoints, true) }}</b>
             <small>{{ consumptionLabels[s.consumptionPricing] }}</small>
-            <small v-if="s.debitStatus && s.debitStatus !== 'legacy'"
+            <small
+              v-if="
+                s.debitStatus &&
+                s.debitStatus !== 'legacy' &&
+                !(s.debitStatus === 'free' && s.consumptionPricing === 'free')
+              "
               >{{ debitLabels[s.debitStatus] }}
               {{
                 s.debitStatus === "charged" ? points(s.debitedPoints, true) : ""

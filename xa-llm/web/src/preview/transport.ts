@@ -1,7 +1,7 @@
 import type { Management } from "../shared/invitations";
 import { enrollmentPreview } from "./enrollments";
 import { can } from "@/access-policy";
-import { routeChanges, type GroupDraft } from "../consumption/groups";
+import { fixedGrants, routeChanges, type GroupDraft } from "../consumption/groups";
 import { llmIdentity } from "../identity";
 import { previewAgents } from "../preview";
 import { demoDirectory } from "@/demo-directory";
@@ -17,8 +17,18 @@ import type { Demo } from "./data";
 import { previewPrice, previewReference, planLibrary, exportLibrary } from "./library";
 import { libraryPath } from "../reference/library";
 import schema from "../reference/model-library.schema.json";
-import type { Price } from "../shared/pricing";
+import { consumptionRate, componentAmount, trim, type Price } from "../shared/pricing";
+import { createGroupPolicy, memberAccess } from "./groupPolicy";
+import { simulationSchema } from "./meter";
+import type { Diagnostics } from "../chat/source";
+import type { PersonalKey } from "../consumption/keys";
 
+export const groupActions = {
+  confirm: "/consumption/confirm",
+  simulate: "/consumption/simulate",
+  reserve: "/usage/videos/reservation-preview",
+  restore: (id: string) => "/keys/" + id + "/restore"
+};
 function cloneJson<T>(value: T): T {
   return value === undefined ? value : JSON.parse(JSON.stringify(value));
 }
@@ -72,6 +82,8 @@ function confirmationToken(payload: unknown): string {
 export function createPreviewTransport(demo: Demo): WorkspaceTransport {
   const { customers } = demo;
   const enrollments = enrollmentPreview(demo);
+  const policy = createGroupPolicy(demo);
+  const simulated = new Set<string>();
   const invites = new Map<string, Management["invitation"]>();
   const execute: WorkspaceTransport = async (
     _base,
@@ -223,6 +235,44 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       return cloneJson(demo.consumer(userId, pathname, body));
     }
 
+    if (demo.fixedGroups) {
+      if (pathname === "/consumption" && !body)
+        return cloneJson(await memberAccess(demo, userId));
+      if (pathname === groupActions.confirm && body) {
+        demo.groups.confirm(
+          userId,
+          String(body.groupIdentity),
+          String(body.maker),
+          Number(body.revision)
+        );
+        return { saved: true };
+      }
+      if (pathname === groupActions.simulate && body) {
+        const request = simulationSchema.parse(body);
+        const id = userId + "/" + request.requestId;
+        if (simulated.has(id)) throw new WorkspaceApiError("revision_conflict", 409);
+        if (simulated.size >= 1000) simulated.delete(simulated.values().next().value!);
+        simulated.add(id);
+        const trace: Diagnostics = {};
+        try {
+          await demo
+            .source(userId, manager, runtimeView, manager, request)
+            .stream(
+              request.model,
+              [],
+              signal,
+              trace,
+              () => {},
+              undefined,
+              request.keyId,
+              request.channel
+            );
+        } catch (e) {
+          if (trace.status !== 504) throw e;
+        }
+        return { status: trace.status };
+      }
+    }
     // Personal consumption access
     if (pathname === "/consumption" && !body) {
       const group = demo.groups.groupFor(userId);
@@ -261,17 +311,33 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       const counts: Record<string, number> = Object.create(null);
       if (all)
         for (const u of demo.groupUsers) {
-          const id = demo.groups.groupFor(u.id)?.id;
-          if (id) counts[id] = (counts[id] ?? 0) + 1;
+          for (const { id } of demo.groups.groupsFor(u.id))
+            counts[id] = (counts[id] ?? 0) + 1;
         }
       return cloneJson({
         revision: demo.groups.version,
         definitionRevision: demo.data.value.directory.revision,
         recommended: demo.groups.recommended.value,
-        groups: demo.keyGroups.filter((g) => all || g.enabled),
+        groups: demo.keyGroups
+          .filter((g) => all || g.enabled)
+          .map(({ routes, multiplier, ...g }) =>
+            routes
+              ? {
+                  ...g,
+                  channels: fixedGrants(routes, multiplier!, demo.data.value.directory)
+                }
+              : g
+          ),
         counts
       });
     }
+    if (
+      demo.fixedGroups &&
+      (pathname === "/consumption/groups" || pathname === "/consumption/groups/review")
+    )
+      return cloneJson(
+        await policy(userId, eligibility, pathname.endsWith("/review"), body)
+      );
     if (pathname === "/consumption/groups" && !body) {
       return cloneJson({
         revision: demo.groups.version,
@@ -435,7 +501,10 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       return cloneJson(
         demo.keyGroups
           .filter(
-            (g) => g.enabled && (canGrant || g.id === demo.groups.groupFor(userId)?.id)
+            (g) =>
+              g.enabled &&
+              (canGrant ||
+                demo.groups.groupsFor(userId).some((item) => item.id === g.id))
           )
           .map((g) => ({
             id: g.id,
@@ -461,7 +530,7 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
         throw new WorkspaceApiError("agent_unavailable", 409);
       if (
         groupId &&
-        ((!manager && demo.groups.groupFor(userId)?.id !== groupId) ||
+        ((!manager && !demo.groups.groupsFor(userId).some((g) => g.id === groupId)) ||
           !demo.keyGroups.some((g) => g.id === groupId && g.enabled))
       )
         throw new WorkspaceApiError("group_denied", 403);
@@ -493,15 +562,20 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
         }
       };
     }
-    if (pathname === "/usage/videos/quote" && body) {
-      const group = demo.groups.groupFor(userId);
-      const keys = demo.consumer(userId, "/keys") as {
-        keyId: string;
-        assignments: Record<string, string>;
-      }[];
+    const hold = demo.fixedGroups && pathname === groupActions.reserve;
+    if ((pathname === "/usage/videos/quote" || hold) && body) {
+      const key = (demo.consumer(userId, "/keys") as PersonalKey[]).find(
+        (k) => k.keyId === keyId
+      );
+      const group = demo.groups.groupFor(userId, key?.groupIdentity);
       if (
         !group?.channels.video?.videoEnabled ||
-        !keys.some((k) => k.keyId === keyId && k.assignments.ByteDance === "video")
+        !demo
+          .choicesFor(userId, group)
+          .video?.modelsByProtocol?.seedance?.includes(videoModel) ||
+        key?.assignments.ByteDance !== "video" ||
+        key.enabled === false ||
+        key.expired
       )
         throw new WorkspaceApiError("key_required", 403);
       if (
@@ -510,11 +584,23 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
         body.ratio !== "16:9" ||
         body.resolution !== "480p" ||
         (body.content as { type: string }[])[0].type !== "text" ||
-        group.chargeCredits
+        (!demo.fixedGroups && group.chargeCredits)
       )
         throw new WorkspaceApiError("video_price_unavailable", 503);
+      const reservedPoints = group.chargeCredits
+        ? componentAmount(
+            consumptionRate("37", group.channels.video.multiplier),
+            40595
+          )!
+        : "0";
+      const version = demo.fixedGroups ? demo.authorization(userId) : "preview";
+      if (hold) {
+        if (body.version !== version || reservedPoints === "0")
+          throw new WorkspaceApiError("revision_conflict", 409);
+        demo.meter.reserveVideo(userId, key, reservedPoints, signal);
+      }
       return {
-        version: "preview",
+        version,
         upstreamModel: videoModel,
         currency: "CNY",
         resolution: "480p",
@@ -530,8 +616,14 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
         unitPricePoints: "37",
         groupName: group.name,
         multiplier: group.channels.video.multiplier,
-        mode: "observation_only",
-        reservedPoints: "0"
+        groupIdentity: group.groupIdentity,
+        mode:
+          trim(group.channels.video.multiplier) === "0"
+            ? "free"
+            : group.chargeCredits
+              ? "paid"
+              : "observation_only",
+        reservedPoints
       };
     }
     if (
@@ -542,13 +634,12 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       const query = new URLSearchParams(queryString);
       const global = query.get("scope") === "global";
       const model = "doubao-seedance-2-0-fast-260128";
-      const demoKeys = demo.consumer(userId, "/keys") as {
-        keyId: string;
-        assignments: Record<string, string>;
-      }[];
-      const choices = demo.choicesFor(userId);
+      const demoKeys = demo.consumer(userId, "/keys") as PersonalKey[];
       const candidates = demoKeys.filter(
-        (key) => choices[key.assignments.ByteDance]?.models[model] === "ByteDance"
+        (k) =>
+          demo.choicesFor(userId, demo.groups.groupFor(userId, k.groupIdentity))[
+            k.assignments.ByteDance
+          ]?.models[model] === "ByteDance"
       );
       const items = candidates
         .map((key, index) => ({
@@ -601,15 +692,19 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
     if (pathname === "/credits" && !body) {
       const group = demo.groups.groupFor(userId);
       return {
-        balance: {
-          currency: "POINTS",
-          availablePoints: "0",
-          settledPoints: "0",
-          pendingPoints: "0",
-          reservedPoints: "0",
-          reconciling: false
-        },
-        chargeCredits: !!group?.chargeCredits,
+        balance: demo.fixedGroups
+          ? demo.meter.balance(userId)
+          : {
+              currency: "POINTS",
+              availablePoints: "0",
+              settledPoints: "0",
+              pendingPoints: "0",
+              reservedPoints: "0",
+              reconciling: false
+            },
+        chargeCredits: demo.fixedGroups
+          ? demo.groups.groupsFor(userId).some((g) => g.enabled && g.chargeCredits)
+          : !!group?.chargeCredits,
         maxConcurrentCalls: group?.userConcurrency ?? 4,
         activeCalls: 0,
         settlementStatus: "ready"
@@ -631,7 +726,8 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
           runtimeView,
           demo.data.value.models.map((m) => m.id),
           demo.records.value,
-          customers
+          customers,
+          demo.fixedGroups
         )
       );
     }
@@ -682,6 +778,18 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
       const addedByProtocol: Record<string, string[]> = {};
       for (const row of pairs) (addedByProtocol[row.protocol] ??= []).push(row.id);
       const groups = demo.keyGroups.filter((g) => {
+        if (g.routes)
+          return pairs.some(({ protocol, id: model }) => {
+            const route =
+              g.routes?.[
+                demo.data.value.directory.actualModels[model]?.modelProvider ?? ""
+              ];
+            return (
+              route?.channel === id &&
+              (route.scope === "all" || route.models.includes(model)) &&
+              (protocol !== "seedance" || route.videoEnabled)
+            );
+          });
         const grant = g.channels[id];
         return (
           grant &&
@@ -693,14 +801,25 @@ export function createPreviewTransport(demo: Demo): WorkspaceTransport {
         );
       });
       const members = demo.groupUsers.filter((u) =>
-        groups.some((g) => demo.groups.groupFor(u.id)?.id === g.id)
+        groups.some((g) => demo.groups.groupFor(u.id, g.groupIdentity))
       );
       return {
         groups: groups.map((g) => g.name),
         added,
         addedByProtocol,
         members: members.length,
-        keys: members.reduce((n, u) => n + demo.groups.keyCount(u.id), 0),
+        keys: members.reduce(
+          (n, u) =>
+            n +
+            demo.groups
+              .groupsFor(u.id)
+              .filter((g) => groups.includes(g))
+              .reduce(
+                (s, g) => s + demo.groups.keysFor(u.id, g.groupIdentity).length,
+                0
+              ),
+          0
+        ),
         confirmation: "",
         upgradeHosts: [],
         reviewHosts: []

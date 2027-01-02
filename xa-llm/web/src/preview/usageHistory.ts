@@ -4,70 +4,39 @@ import { recentMetrics } from "../usage/metrics";
 import { previewUsage } from "../usage/preview";
 import { accountType } from "./customers";
 
-import {
-  componentAmount,
-  consumptionRate,
-  sumPoints,
-  trim,
-  type Price
-} from "../shared/pricing";
+import { sumPoints } from "../shared/pricing";
+import { estimate, type PreviewCall } from "./meter";
 
-export type PreviewCall = Call & {
-  quote?: {
-    groupId: string;
-    groupIdentity: string;
-    groupName: string;
-    multiplier: string;
-    price: Price;
-  };
-};
-
-// Only calls admitted in this preview carry a price snapshot. Never reprice old samples.
-function estimate({ quote, outcome, tokens }: PreviewCall) {
-  if (!quote)
-    return {
-      price: { revision: 0 },
-      consumptionPricing: "legacy",
-      pricing: outcome === "rejected" ? "not_applicable" : "unpriced"
-    };
-  const { price, multiplier } = quote;
-  const amount = (factor: string) => {
-    const input = componentAmount(
-      consumptionRate(price.rates?.input, factor),
-      tokens.input
-    );
-    const output = componentAmount(
-      consumptionRate(price.rates?.output, factor),
-      tokens.output
-    );
-    return input != null && output != null ? sumPoints([input, output]) : undefined;
-  };
-  const complete = outcome === "completed";
-  const free = trim(multiplier) === "0";
-  const valuePoints = complete && price.rates ? amount("1") : undefined;
-  const consumptionPoints = complete
-    ? free
-      ? "0"
-      : price.rates
-        ? amount(multiplier)
-        : undefined
-    : undefined;
-  const pricing = !complete
-    ? "not_applicable"
-    : !price.rates
-      ? "unpriced"
-      : valuePoints == null
-        ? "incomplete"
-        : "estimated";
-  return {
-    ...quote,
-    pricing,
-    valuePoints,
-    consumptionPoints,
-    chargeCredits: false,
-    debitStatus: !complete ? "not_completed" : free ? "free" : "observation_only",
-    consumptionPricing: complete && free ? "free" : pricing
-  };
+const dayMs = 86400000;
+function interval(p: URLSearchParams, now: number) {
+  const stamp = new Date(now);
+  const today = Date.UTC(
+    stamp.getUTCFullYear(),
+    stamp.getUTCMonth(),
+    stamp.getUTCDate()
+  );
+  const end = today + dayMs;
+  const month = Date.UTC(stamp.getUTCFullYear(), stamp.getUTCMonth(), 1);
+  if (p.has("from") && p.has("to"))
+    return [Date.parse(p.get("from")!), Date.parse(p.get("to")!)];
+  switch (p.get("period")) {
+    case "today":
+      return [today, end];
+    case "yesterday":
+      return [today - dayMs, today];
+    case "7d":
+      return [end - 7 * dayMs, end];
+    case "30d":
+      return [end - 30 * dayMs, end];
+    case "month":
+      return [month, end];
+    case "previous":
+      return [Date.UTC(stamp.getUTCFullYear(), stamp.getUTCMonth() - 1, 1), month];
+    case "15m":
+      return [now - 900000, now + 1];
+    default:
+      return [0, now + 1];
+  }
 }
 export function usagePreview(
   path: string,
@@ -77,10 +46,11 @@ export function usagePreview(
   observe: boolean,
   models: string[],
   calls: PreviewCall[],
-  agents: ReadonlyMap<string, string> = new Map()
+  agents: ReadonlyMap<string, string> = new Map(),
+  fixed = false
 ) {
   const now = Date.now(),
-    zone = "Asia/Shanghai",
+    zone = fixed ? "UTC" : "Asia/Shanghai",
     createdAt = now - 86_400_000;
   if (path === "/usage/storage")
     return {
@@ -111,19 +81,22 @@ export function usagePreview(
   const global = admin && p.get("scope") === "global";
   if (
     !global &&
-    (p.has("group") ||
+    ((!fixed && p.has("group")) ||
       p.has("agentId") ||
       p.has("customerKind") ||
-      ["agent", "group"].includes(p.get("groupBy") ?? ""))
+      (fixed ? ["agent"] : ["agent", "group"]).includes(p.get("groupBy") ?? ""))
   )
     throw new Error("global_only");
   q.set("limit", "100");
   if (q.get("key")) q.set("consumptionKeyId", q.get("key")!);
-  const eligible =
-    p.get("period") === "15m"
+  const [from, to] = interval(p, now);
+  const eligible = fixed
+    ? calls.filter((c) => c.finishedAt >= from && c.finishedAt < to)
+    : p.get("period") === "15m"
       ? calls.filter((c) => c.finishedAt >= now - 900000)
       : calls;
-  const result = previewUsage(q, admin, models, eligible, user, observe);
+  if (fixed) q.delete("cursor");
+  const result = previewUsage(q, admin, models, eligible, user, observe, fixed);
   if (!result.enabled) throw new Error("disabled");
   const fields: Record<string, keyof Call> = {
     channel: "actualApiProvider",
@@ -153,14 +126,23 @@ export function usagePreview(
       (!p.has("worker") || c.workerId === p.get("worker"))
   );
   const snapshot = "preview";
+  const cursor = fixed ? Math.max(0, Number(p.get("cursor")) || 0) : 0;
+  const limit = Math.min(100, Number(p.get("limit")) || 100);
   if (path === "/usage/history")
     return {
       snapshot,
       gap: false,
-      rows: rows.slice(0, Number(p.get("limit")) || 100).map((c) => ({
+      nextCursor:
+        fixed && cursor + limit < rows.length ? String(cursor + limit) : undefined,
+      rows: rows.slice(cursor, cursor + limit).map((c) => ({
+        postingDay: fixed
+          ? new Date(c.finishedAt).toISOString().slice(0, 10)
+          : undefined,
+        finalOutput: fixed ? c.tokens.output != null : undefined,
         callId: "preview-" + c.sequence,
         call: {
           ...c,
+          quote: undefined,
           nativeStop: !!c.nativeStop,
           workerId: observe ? c.workerId : undefined
         },
@@ -182,10 +164,36 @@ export function usagePreview(
     const values = success.map((c) => c.tokens[k]).filter((v) => v != null);
     return { tokens: values.reduce((a, b) => a + b, 0), samples: values.length };
   }
+  const debits = (data: Call[]) =>
+    data.flatMap((c) => {
+      const q = prices.get(c.sequence);
+      return q && "debitedPoints" in q && q.debitedPoints ? [q.debitedPoints] : [];
+    });
+  const charged = debits(rows);
+  const dimension = p.get("groupBy");
   function bucket(id: string | null, subset: Call[]) {
     const good = subset.filter((c) => c.outcome === "completed");
     return {
       id,
+      ...(fixed
+        ? {
+            name:
+              dimension === "group"
+                ? (subset[0] as PreviewCall)?.quote?.groupName
+                : dimension === "key"
+                  ? subset[0]?.consumptionKeyName
+                  : undefined,
+            debitedPoints: sumPoints(debits(subset)),
+            consumptionPoints: sumPoints(
+              good.flatMap((c) => {
+                const q = prices.get(c.sequence);
+                return q && "consumptionPoints" in q && q.consumptionPoints
+                  ? [q.consumptionPoints]
+                  : [];
+              })
+            )
+          }
+        : {}),
       requests: subset.length,
       completed: good.length,
       tokens: good
@@ -201,16 +209,32 @@ export function usagePreview(
         ? accountType(c.userId, agents)
         : String(c[key] ?? "") || null
   );
+  const series = new Map<number, Call[]>();
+  if (fixed && from > 0 && to > from && to - from <= 62 * dayMs) {
+    const step = to - from <= dayMs ? 3600000 : dayMs;
+    for (let t = from; t < to; t += step) series.set(t, []);
+    for (const row of rows)
+      series.get(from + Math.floor((row.finishedAt - from) / step) * step)?.push(row);
+  }
+  const rankings = new Map<string | null, Call[]>();
+  if (analysis || global)
+    ids.forEach((id, i) => {
+      if (!rankings.has(id)) rankings.set(id, []);
+      rankings.get(id)!.push(rows[i]);
+    });
   return {
     snapshot,
     freshness: { status: analysis ? "exact" : "ready", updatedAt: now },
     gap: false,
-    from: createdAt,
-    to: now,
+    from: fixed && from ? from : createdAt,
+    to: fixed ? to : now,
     createdAt,
     zone,
-    truncated: false,
+    truncated: rankings.size > 100,
     totals: {
+      ...(fixed
+        ? { debitedPoints: sumPoints(charged), debitCount: charged.length }
+        : {}),
       requests: rows.length,
       completed: success.length,
       failures: rows.filter((c) => !["completed", "interrupted"].includes(c.outcome))
@@ -245,15 +269,12 @@ export function usagePreview(
       speedP50: analysis ? metric.median : null,
       speedSamples: analysis ? metric.speedSamples : 0
     },
-    ranking:
-      !analysis && !global
-        ? []
-        : [...new Set(ids)].map((id) =>
-            bucket(
-              id,
-              rows.filter((_, i) => ids[i] === id)
-            )
-          ),
-    trend: [bucket(String(createdAt), rows)]
+    ranking: [...rankings]
+      .map(([id, items]) => bucket(id, items))
+      .sort((a, b) => Number(b.debitedPoints ?? 0) - Number(a.debitedPoints ?? 0))
+      .slice(0, 100),
+    trend: fixed
+      ? [...series].map(([t, items]) => bucket(String(t), items))
+      : [bucket(String(createdAt), rows)]
   };
 }

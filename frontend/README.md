@@ -476,7 +476,7 @@ late preparation/call responses stay attached to their original operation.
 SDK guide and task history. Enter through the model or personal Key. Personal
 history can request temporary media links for its owner. Global account
 tracing exposes no customer media. The Preview uses synthetic task rows only.
-In **用户组** review the mapped video prices, multiplier, affected users and
+In API mode under **用户组**, review the mapped video prices, multiplier, affected users and
 Keys before activating a channel. Permission withdrawal preserves accepted
 work and saved Key selections. **视频接入指南** quotes an owned Key on demand.
 **视频任务** separates the original reservation from the confirmed charge and
@@ -539,10 +539,11 @@ input and output reference per million tokens. A selected Key's channel quote
 is separate. Video models have their own specifications and guide.
 The member view never reads the administrator's full reference. Missing
 specifications stay unknown. Cards show structured facts and capability tags.
-The demo uses the same model documents and visible-model projection. Its default group grants Local Qwen with
-a zero multiplier. **本组免费** appears when all eligible channels for the model
-have a zero multiplier. **开始对话** opens Playground or the personal Key flow.
-All authorized chat models are available to Playground. Video stays separate.
+The [consumption group demo](../xa-llm/web/README.md#消费组体验仅前端-mock)
+shows group prices on each model card and the official reference in its
+details. Local Qwen has a zero channel base price. **开始对话** requires
+Messages support for the chosen model in the Key's own group. Codex needs
+Responses. Video has a separate guide.
 Provider management groups built-in accounts by service and remote
 instances by Host. Usage shows each model spelling, response time and token
 consumption. The site shares the current tab key
@@ -551,7 +552,7 @@ leaves the document and discards the conversation after confirmation.
 
 The maker view accepts namespaced IDs. Filter the channel mapping suggestions by
 maker and check the outgoing model name before reusing a model. In the preview,
-the default group explicitly offers `claude-haiku-4.5` via `aggregator`.
+the 经济组 fixture offers `claude-haiku-4.5` via `aggregator`.
 Pi uses that ID. Usage shows the outbound `copilot/claude-haiku-4.5` separately.
 Follow the [model identity rules](../xa-llm/README.md#actual-model-identity)
 when adding more supply.
@@ -633,9 +634,9 @@ Existing `tab=model-providers` links open the same list with maker details
 when requested. Both this list and **API 渠道** (`tab=api-providers`)
 work independently of managed Host availability. Compare
 local references at `tab=channels`. The editor can replace a mapping and
-the affected instance subsets together. The preview keeps simulated
-definitions in memory. Real definitions persist only after explicit save.
-**API 渠道** holds channel definitions and remote approvals. **用户与授权**
+the affected instance subsets together. The Mock keeps a tab-scoped business
+snapshot. Real definitions persist only after explicit save.
+**API 渠道** holds channel definitions and remote approvals. In API mode **用户与授权**
 groups the user group, membership and enrollment views. A delegated creator only sees the enrollment actions they hold.
 Only personal mode enables groups and remote approvals. Membership management
 requires `chat.use`, access to `chat` and `projects.manage` on that Project. These
@@ -673,7 +674,7 @@ The preview starts with shared maker and model definitions and the fixed
 OpenCode Go, DeepSeek Official and Anthropic Official channels. These
 fixtures grant no channels and install no accounts. The Haiku 5.5 fixture shares one actual ID across channels.
 
-Under **用户与授权 → 用户组**, grant a whole channel or restrict it to a subset.
+In API mode under **用户与授权 → 用户组**, grant a whole channel or restrict it to a subset.
 Members can select among multiple channels for a maker. Defaults preselect
 new keys only. Use **成员管理** to create and assign a member in one operation.
 Review every key's coverage separately under **个人 API Key**. A provider
@@ -682,7 +683,7 @@ A channel may serve several makers and a model may appear on several channels.
 Group totals count distinct actual IDs.
 
 For a first-run walkthrough open `/llm/providers?tab=services&preview=empty`
-or choose **空受管 Host** at login. Choose **DeepSeek Official**, select Flash,
+in the development build. Choose **DeepSeek Official**, select Flash,
 a simulated credential and a budget of 4. Save, then enable. The **我自己** path
 lets the administrator create a fixed model subset, review membership separately
 and issue a personal Key. **开放给团队** can create a group or extend one after
@@ -691,12 +692,11 @@ account can start with the same model and capacity choices. Select its own
 credential and adjust the subset before saving. A new account starts disabled.
 
 Open `/llm/?preview=consumer` for a member without personal keys. Try
-`deepseek-pro`, confirm the channel and save the one-time demo token. The
-original model and credential should be selected without sending a prompt.
-To trace one client, open **个人 API Key → 查看消费明细**. Keep the Key
-selected while switching between history, analysis and recent calls. Clear
+`deepseek-pro`, choose a consumption group and save the one-time demo token.
+The original model and credential should be selected without sending a prompt.
+To trace one client, open **API Key → 查看消费明细**. Clear
 the Key to return to all of your calls. See the [query scope](../xa-llm/README.md#historical-usage-and-standard-value).
-Open **使用情况** after the first delivery. The main row includes the result,
+In API mode open **使用情况** after the first delivery. The main row includes the result,
 route, duration and value. Expand token and speed details on demand.
 
 For [online supply](../xa-llm/deployment/README.md#managed-supply) the same
@@ -719,16 +719,16 @@ Add two instances using separate simulated credentials. Follow a model into
 supply, try it in Playground, then open the linked Usage entry.
 A model registered before supply shows a simulated binding timeout.
 Log out and choose a member in the same document to verify the catalog and
-personal visibility. Reset from the preview administrator toolbar or reload
-to restore the fixtures. Never enter a real key or private endpoint. There
+personal visibility. Use **重置演示数据** to restore the fixtures. Never enter a real key or private endpoint. There
 is no Host connection, scheduling simulation or persistent resource write.
 
-Open `/llm/usage?preview=admin` for synthetic personal and global usage.
+Open `/llm/usage?preview=admin` for the simulated wallet after making a call.
+**调用明细** opens individual records and offers administrators a global scope.
 Use `preview=consumer` for personal access. Append `&usage=off`, `empty`,
 `partial` or `error` to exercise the corresponding view. The [usage
 contract](../xa-llm/README.md#usage) defines coverage, retention and access.
 
-A chat manager opens **使用情况 → 业务对账** to compare all user, agency
+In API mode a chat manager opens **使用情况 → 业务对账** to compare all user, agency
 and actual instance totals. Select a row and day to check the original calls.
 Follow **进入钱包对账** with wallet permissions to carry the user and dates
 into Console. [Business reconciliation](../xa-llm/README.md#business-reconciliation)
@@ -787,42 +787,40 @@ at `/llm/keys`. Only issuance displays a token. Selecting an owned ID in Playgro
 uses the platform login and the private workspace Messages operation. Changing keys
 after a turn starts a new conversation. Usage shows the historical selection and
 qualified delivery. Administrators assign groups under **用户与授权** and approve remote
-bindings under **高级管理 → API 渠道**. Try `/llm/keys?preview=admin` in the local preview. Synthetic
-accounts begin with demo channels so existing unscoped simulations remain available.
+bindings under **高级管理 → API 渠道**.
 
-In the local development workspace, open `/llm/?preview=consumer`. Select
-DeepSeek Flash and **配置 Codex**. Issue a Key for the suggested destination,
-save the secret and return to the guide. Switch to Claude Code to reuse that Key.
-Choose Local Qwen in the catalog to add a maker or issue an independent Key.
-Confirm the full authorized model set before saving. The shortcut preserves
-all previous assignments, limits and the secret. A different channel for a
-maker already present requires a separate Key or an explicit edit.
-All keys inherit the member's current group.
-On a channel change Playground opens a fresh conversation. It sends the expected
-destination together with the key ID so a concurrent change cannot redirect
-a draft. The destination header never grants access.
+### Fixed consumption groups in the local demo
 
-Open `/llm/providers?tab=model-groups&preview=admin` for **模型分组**.
-Select individual actual models, or select the visible results for a maker.
-One channel per maker must cover every checked model. The editor keeps a
-conflicting choice visible until the administrator changes it or narrows the
-selection. New models require explicit selection. Starting from a Provider
-account carries its exact subset into the draft.
+Run `pnpm dev:llm` from `frontend` and open the printed origin at `/llm/`.
+Use **管理员** and **普通用户** in the same tab. The demo gives each consumer
+100 simulated points. Its [group rules](../xa-llm/web/README.md#消费组体验仅前端-mock)
+apply only to the Mock transport. A real deployment still uses the API
+contract above.
 
-Under **成员分组**, choose one group or leave the member unassigned.
-Recommendation only suggests a choice. Newly created members begin without a
-group. A platform administrator can assign one after saving the initial login
-credential. Review additions, removals and changes of destination before
-saving. Disabling a group retains its members and suspends access. Restoring
-it checks the current mappings. A channel change affects subsequent calls.
-A dispatched call keeps its original destination and Usage evidence. Start a
-new conversation when destinations change, including in external clients.
+1. Under **消费组**, create or copy a group. Assign one channel per maker,
+   select the models, and review the prices. **渠道基价** changes a channel's
+   rate for every group using that model. Confirm membership separately
+   under **成员授权**. Assign Alice two groups with different DeepSeek routes.
+2. Sign in as **普通用户**. Compare both prices on DeepSeek Flash. Choose
+   **配置 Codex** in the group with Responses, create a Key and save its
+   one-time token. **模拟调用** records a controlled outcome locally. Verify
+   the entry, model, group, channel and delivery receipt. No CLI or upstream
+   is invoked. Use the same Key with Local Qwen if the group offers it.
+3. Select another group's Key or create one to use its service. Each Key
+   keeps its original group for life. **消费总览** groups actual simulated
+   debits by model, group or Key. Open **调用明细** for the historical prices.
+   In the video guide, a quote by itself holds no funds. Try the separate
+   reservation preview with a 480p, 4-second, 16:9 text request. Changing the
+   parameters or leaving the page releases the simulated hold.
+4. Change the DeepSeek route as administrator. Alice confirms the destination
+   once for this maker in this group. Other makers and groups remain usable.
+   Remove and re-add Alice. Restore one Key and check that its siblings
+   still require individual confirmation.
 
-Use the same tab to switch identities. Simulated membership and issued
-credentials survive logout. The secret display and chat session close on
-exit. Resetting a consumer preserves membership. Reloading the page or
-resetting the administrator fixture restores the initial groups and members.
-These actions never submit live management requests.
+Reload preserves the tab's business snapshot and clears conversations,
+drafts, credentials on display and login-scoped selections. Use the explicit
+demo reset to start over. Replacing an incompatible earlier snapshot requires
+confirmation.
 
 For the multi-key development fixture, open `/llm/guide?client=pi&preview=guide`.
 Compare the generated Pi configuration for one maker with the full selection.

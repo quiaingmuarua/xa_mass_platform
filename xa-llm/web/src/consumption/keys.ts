@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { chatSessionKey } from "../chat/session";
-import { assigned, supports } from "./access";
+import { consumptionGroupsKey } from "../shared/context";
+import { assigned, supports, type NativeProtocol } from "./access";
 import {
   computed,
   inject,
@@ -12,7 +13,14 @@ import {
 import { useWorkspaceApi, WorkspaceApiError } from "../shared/api";
 import { grantedModels } from "../shared/protocols";
 import { validId, validModel } from "../supply/summary";
-import { multiplierSchema, priceSchema, type Price } from "../shared/pricing";
+import {
+  multiplierSchema,
+  priceSchema,
+  consumptionRate,
+  freePrice,
+  units,
+  type Price
+} from "../shared/pricing";
 
 const id = z.string().refine(validId);
 const revision = z.number().int().nonnegative();
@@ -50,6 +58,12 @@ export const issued = z.strictObject({
   key: personal,
   token: z.string().regex(/^xllm_[\w-]{43}$/)
 });
+export const groupKey = personal.extend({
+  groupIdentity: z.uuid(),
+  groupName: z.string(),
+  groupState: z.enum(["active", "removed", "disabled", "restore"])
+});
+export const groupIssued = issued.extend({ key: groupKey });
 const channels = z.record(
   id,
   z
@@ -81,6 +95,130 @@ export const accessSchema = z.strictObject({
   defaults: z.record(id, id),
   authorization: z.string()
 });
+const groupAccess = z.object({
+  groupIdentity: z.string().uuid(),
+  name: z.string(),
+  enabled: z.boolean(),
+  chargeCredits: z.boolean(),
+  userConcurrency: revision,
+  active: revision,
+  multiplier: multiplierSchema,
+  channels,
+  prices: z.record(z.string(), priceSchema),
+  pending: z.array(
+    z.object({
+      maker: z.string(),
+      from: id,
+      to: id,
+      models: z.array(z.string()),
+      affected: revision
+    })
+  )
+});
+export type ConsumptionGroup = z.infer<typeof groupAccess>;
+const summarySchema = z.object({
+  recent: z.array(z.string()),
+  today: revision,
+  paid: z.string(),
+  balance: z.string()
+});
+const accessGroups = z.strictObject({
+  revision,
+  authorization: z.string(),
+  groups: z.array(groupAccess),
+  official: z.record(z.string(), priceSchema),
+  summary: summarySchema.optional()
+});
+
+export function groupOffers(
+  group: ConsumptionGroup,
+  model: string,
+  protocol?: NativeProtocol,
+  channel?: string
+) {
+  if (!group.enabled) return;
+  return Object.entries(group.channels).find(
+    ([id, c]) =>
+      (!channel || channel === id) &&
+      Object.hasOwn(c.models, model) &&
+      (!protocol || supports(c, model, protocol))
+  )?.[0];
+}
+export function groupModelsList(group: ConsumptionGroup) {
+  return Object.values(group.channels).flatMap((c) => Object.keys(c.models));
+}
+export function quoteFor(group: ConsumptionGroup, model: string) {
+  const channel = groupOffers(group, model);
+  const rates = group.prices[model]?.rates;
+  const video = !!channel && supports(group.channels[channel], model, "seedance");
+  const free = freePrice(rates, group.multiplier);
+  const input = consumptionRate(rates?.input, group.multiplier),
+    output = consumptionRate(rates?.output, group.multiplier);
+  const label = free
+    ? "免费"
+    : video
+      ? "按视频规格计价"
+      : input != null && output != null
+        ? "输入 " + input + " · 输出 " + output + " 积分 / 百万 Token"
+        : "价格待确认";
+  return {
+    input,
+    output,
+    free,
+    channel,
+    label: group.chargeCredits || free ? label : "仅统计 · " + label
+  };
+}
+export function priceRange(groups: ConsumptionGroup[], model: string, video = false) {
+  const quotes = groups.map((g) => quoteFor(g, model));
+  if (!quotes.length) return "";
+  if (quotes.every((q) => q.free)) return "免费";
+  if (video) return "按视频规格计价";
+  const paid = quotes.filter((q) => !q.free);
+  const range = (field: "input" | "output") => {
+    const values = paid
+      .map((q) => q[field])
+      .filter((v) => v != null)
+      .sort((a, b) => Number(units(a, 10) - units(b, 10)));
+    return values[0] === values.at(-1) ? values[0] : values[0] + "–" + values.at(-1);
+  };
+  const missing = paid.some((q) => q.input == null || q.output == null);
+  return (
+    (paid.length !== quotes.length ? "含免费组 · " : "") +
+    (missing ? "价格待确认" : "入 " + range("input") + " · 出 " + range("output"))
+  );
+}
+export function pendingMaker(g: ConsumptionGroup, m: string) {
+  const channel = groupOffers(g, m);
+  return channel && g.pending.some((p) => p.maker === g.channels[channel].models[m]);
+}
+export function resolution(
+  groups: ConsumptionGroup[],
+  keys: PersonalKey[],
+  model: string,
+  protocol: NativeProtocol,
+  group?: string,
+  keyId?: string,
+  channel?: string
+) {
+  const offers = groups.filter(
+    (g) =>
+      (!group || g.groupIdentity === group) &&
+      groupOffers(g, model, protocol, channel) &&
+      !pendingMaker(g, model)
+  );
+  const byGroup = new Map(offers.map((g) => [g.groupIdentity, g.channels]));
+  const matches = keys.filter((k) => {
+    const channels = k.groupIdentity && byGroup.get(k.groupIdentity);
+    return channels && eligible(k, channels, model);
+  });
+  const key = keyId
+    ? matches.find((k) => k.keyId === keyId)
+    : offers.length === 1 && matches.length === 1
+      ? matches[0]
+      : undefined;
+  return { offers, matches, key, invalid: !!keyId && !key };
+}
 export function initialChoices(choices: Choices, defaults: Record<string, string>) {
   const options = new Map<string, Set<string>>();
   for (const [id, c] of Object.entries(choices))
@@ -95,7 +233,8 @@ export function initialChoices(choices: Choices, defaults: Record<string, string
     ])
   );
 }
-export type PersonalKey = z.infer<typeof personal>;
+export type PersonalKey = z.infer<typeof personal> &
+  Partial<Pick<z.infer<typeof groupKey>, "groupIdentity" | "groupName" | "groupState">>;
 export type KeySeed = { channel: string; models: string[] };
 export type Choices = z.infer<typeof channels>;
 export function eligible(key: PersonalKey, choices: Choices, model: string) {
@@ -108,6 +247,20 @@ export function playgroundChannel(key: PersonalKey, choices: Choices, model: str
   return channel && supports(choices[channel], model) ? channel : undefined;
 }
 function newSnapshot() {
+  const fixed = inject(consumptionGroupsKey, false);
+  const summary = ref<z.infer<typeof summarySchema>>(),
+    official = ref<Record<string, Price>>({});
+  const groups = ref<ConsumptionGroup[]>([]),
+    revision = ref(0);
+  const remembered = new Map<string, string>();
+  function remember(client: string, key: PersonalKey) {
+    if (!key.groupIdentity) return;
+    remembered.set(client + "/" + key.groupIdentity, key.keyId);
+    remembered.set(client + "/", key.keyId);
+  }
+  function recall(client: string, identity = "") {
+    return remembered.get(client + "/" + identity);
+  }
   const defaults = ref<Record<string, string>>({}),
     authorization = ref("");
   const membership = ref<{ name: string; enabled: boolean }>();
@@ -125,6 +278,10 @@ function newSnapshot() {
   }
   function clear() {
     publishKeys([]);
+    groups.value = [];
+    remembered.clear();
+    official.value = {};
+    summary.value = undefined;
     choices.value = {};
     prices.value = {};
     membership.value = undefined;
@@ -138,9 +295,22 @@ function newSnapshot() {
       reader = signal;
       pending = Promise.all([request("/keys"), request("/consumption")])
         .then(([mine, available]) => {
-          const access = accessSchema.parse(available);
-          const list = z.array(personal).parse(mine);
+          const access = fixed
+            ? accessGroups.parse(available)
+            : accessSchema.parse(available);
+          const list = fixed
+            ? groupKey.array().parse(mine)
+            : personal.array().parse(mine);
           if (id === generation && !signal.aborted) {
+            if ("groups" in access) {
+              official.value = access.official;
+              summary.value = access.summary;
+              groups.value = access.groups;
+              revision.value = access.revision;
+              authorization.value = access.authorization;
+              keys.value = list;
+              return;
+            }
             defaults.value = access.defaults;
             authorization.value = access.authorization;
             keys.value = list;
@@ -160,6 +330,13 @@ function newSnapshot() {
   onBeforeUnmount(clear);
   return {
     keys,
+    fixed,
+    groups,
+    revision,
+    remember,
+    recall,
+    summary,
+    official,
     choices,
     prices,
     membership,
@@ -181,7 +358,21 @@ export function useKeys(base: string) {
   const api = useWorkspaceApi();
   const abort = new AbortController();
   const data = inject(snapshot, null) ?? newSnapshot();
-  const { keys, choices } = data;
+  const { keys, fixed, groups } = data;
+  const scope = ref("");
+  const byIdentity = (id?: string) => groups.value.find((g) => g.groupIdentity === id);
+  const chosen = computed(() => byIdentity(scope.value));
+  const choices = computed<Choices>(() =>
+    fixed ? (chosen.value?.channels ?? {}) : data.choices.value
+  );
+  const prices = computed(() =>
+    fixed ? (chosen.value?.prices ?? {}) : data.prices.value
+  );
+  const forKey = (key?: PersonalKey) =>
+    fixed ? (byIdentity(key?.groupIdentity)?.channels ?? {}) : data.choices.value;
+  const visible = computed(() =>
+    groups.value.filter((g) => g.enabled && Object.keys(g.channels).length > 0)
+  );
   const error = ref(""),
     busy = ref(false);
   onBeforeUnmount(() => abort.abort());
@@ -203,7 +394,10 @@ export function useKeys(base: string) {
     const models = new Set(catalog.models),
       playground = new Set(catalog.playgroundModels);
     if (
-      Object.values(choices.value).some((c) =>
+      (fixed
+        ? visible.value.flatMap((g) => Object.values(g.channels))
+        : Object.values(choices.value)
+      ).some((c) =>
         Object.keys(c.models).some(
           (m) =>
             (!models.has(m) && (!supports(c, m, "seedance") || catalog.videoEnabled)) ||
@@ -232,6 +426,12 @@ export function useKeys(base: string) {
     }
   }
   const groupGap = computed(() => {
+    if (fixed)
+      return visible.value.length
+        ? ""
+        : groups.value.length
+          ? "当前消费组已停用或没有可用型号。"
+          : "你还没有加入消费组。";
     if (Object.keys(choices.value).length) return "";
     const g = data.membership.value;
     if (!g) return "你尚未加入用户组。";
@@ -239,11 +439,23 @@ export function useKeys(base: string) {
     return "分组「" + g.name + "」暂时没有可用型号，请核对用户组与渠道映射。";
   });
   return {
+    summary: data.summary,
+    official: data.official,
     groupGap,
+    fixed,
+    groups,
+    scope,
+    chosen,
+    byIdentity,
+    forKey,
+    visible,
+    revision: data.revision,
+    remember: data.remember,
+    recall: data.recall,
     publishKeys: data.publishKeys,
     keys,
     choices,
-    prices: data.prices,
+    prices,
     error,
     busy,
     run,

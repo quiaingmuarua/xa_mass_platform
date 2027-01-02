@@ -93,6 +93,7 @@ const review = z.strictObject({
   recommended: optionalId,
   available: revision
 });
+export const parseDirectory = (value: unknown) => directorySchema.parse(value);
 export function parsePolicy(value: unknown) {
   return groups.parse(value);
 }

@@ -2,7 +2,7 @@ import { mappings, modelIds } from "../shared/protocols";
 import { protocolFor, type ConnectionIntent, type GuideIntent } from "./access";
 import type { Directory } from "../supply/definitions";
 import type { KeySeed } from "./keys";
-import { multiplierSchema } from "../shared/pricing";
+import { multiplierSchema, type Price, type Rates } from "../shared/pricing";
 
 export type Grants = Record<
   string,
@@ -13,7 +13,63 @@ export type Grants = Record<
     videoEnabled?: boolean;
   }
 >;
+export type FixedRoute = {
+  channel: string;
+  scope: "all" | "selected";
+  models: string[];
+  videoEnabled: boolean;
+};
+export type FixedRoutes = Record<string, FixedRoute>;
+export type GroupSettings = {
+  id: string;
+  name: string;
+  description: string;
+  revision: number;
+  enabled: boolean;
+  userConcurrency: number;
+  chargeCredits: boolean;
+  multiplier: string;
+  routes: FixedRoutes;
+};
+export type FixedGroup = GroupSettings & { groupIdentity: string };
+export type GroupDirectory = {
+  revision: number;
+  definitionRevision: number;
+  groups: FixedGroup[];
+  users: {
+    id: string;
+    name: string;
+    eligible: boolean;
+    groups: string[];
+    keys: Record<string, number>;
+  }[];
+  prices: Record<string, Price>;
+};
+export type GroupEdit =
+  | { action: "save"; draft: GroupSettings }
+  | { action: "delete"; identity: string }
+  | { action: "member"; user: string; groups: string[] }
+  | { action: "members"; identity: string; users: string[] }
+  | {
+      action: "price";
+      channel: string;
+      model: string;
+      rates: Rates;
+    };
+export type GroupReview = {
+  title: string;
+  added: string[];
+  removed: string[];
+  switches: { maker: string; from: string; to: string }[];
+  prices: string[];
+  users: number;
+  keys: number;
+  confirmations: number;
+  confirmation: string;
+};
 export type ModelGroup = {
+  routes?: FixedRoutes;
+  multiplier?: string;
   id: string;
   name: string;
   description: string;
@@ -36,8 +92,38 @@ export type GroupStart = {
 };
 export type MakerRoutes = Map<string, Map<string, string[]>>;
 
+// Resolve "all" inside one maker. An aggregator never grants its other makers implicitly.
+export function fixedGrants(
+  routes: FixedRoutes,
+  multiplier: string,
+  d: Directory
+): Grants {
+  const channels: Grants = Object.create(null);
+  for (const [maker, r] of Object.entries(routes)) {
+    const ids = modelIds(d.apiProviders[r.channel]).filter(
+      (m) => d.actualModels[m]?.modelProvider === maker
+    );
+    const selected = ids.filter(
+      (m) =>
+        (r.scope === "all" || r.models.includes(m)) &&
+        (r.videoEnabled || d.actualModels[m].kind !== "video")
+    );
+    const grant = (channels[r.channel] ??= {
+      scope: "selected",
+      models: [],
+      multiplier,
+      videoEnabled: false
+    });
+    grant.models.push(...selected);
+    grant.videoEnabled ||= r.videoEnabled;
+  }
+  return channels;
+}
 export function grants(group: ModelGroup | undefined, d: Directory) {
-  return Object.entries(group?.channels ?? {}).map(([channel, g]) => {
+  const channels = group?.routes
+    ? fixedGrants(group.routes, group.multiplier!, d)
+    : (group?.channels ?? {});
+  return Object.entries(channels).map(([channel, g]) => {
     const models = g.scope === "all" ? modelIds(d.apiProviders[channel]) : g.models;
     const active = g.videoEnabled
       ? models
